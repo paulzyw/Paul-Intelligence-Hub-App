@@ -656,3 +656,181 @@ test('userIsolation helper scopes localStorage keys by user UUID and scrubs cros
 
   delete (globalThis as any).window;
 });
+
+// ============================================================================
+// 5. PIPELINE DASHBOARD KPI METRICS: CALCULATION & PER-USER DB ISOLATION
+// ============================================================================
+
+test('Pipeline Dashboard average active deal size calculation and strict per-user DB persistence', async () => {
+  const migrationSql = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261130_pipeline_dashboard_kpi_metrics.sql'),
+    'utf8'
+  );
+  assert.match(migrationSql, /REVOKE ALL ON TABLE public\.pipeline_dashboard_kpi_metrics FROM anon;/i);
+  assert.match(migrationSql, /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.pipeline_dashboard_kpi_metrics TO authenticated;/i);
+  assert.match(migrationSql, /USING \(created_by = auth\.uid\(\)\)/i);
+  assert.match(migrationSql, /WITH CHECK \(created_by = auth\.uid\(\)\)/i);
+  assert.match(migrationSql, /average_active_deal_size NUMERIC NOT NULL DEFAULT 0/i);
+
+  const {
+    calculateAverageActiveDealSize,
+    persistPipelineDashboardKpis
+  } = await import('../src/apps/revos/pipeline/services/revenueIntelligenceService');
+
+  assert.equal(calculateAverageActiveDealSize(0, 0), 0);
+  assert.equal(calculateAverageActiveDealSize(1_350_000, 3), 450_000);
+  assert.equal(calculateAverageActiveDealSize(1_000_000, 3), 333_333);
+
+  const upsertedRows: Array<{ table: string; row: any; opts: any }> = [];
+  const mockClient = {
+    from: (table: string) => ({
+      upsert: async (row: any, opts: any) => {
+        upsertedRows.push({ table, row, opts });
+        return { error: null };
+      }
+    })
+  };
+
+  // Rejects unauthenticated / workspace_default pseudo-user
+  const wsDefaultRes = await persistPipelineDashboardKpis(
+    {
+      userId: 'workspace_default',
+      scopeKey: 'full_portfolio',
+      activePipelineValue: 900_000,
+      activeDealCount: 3,
+      averageActiveDealSize: 300_000,
+      riskAdjustedForecast: 600_000,
+      avgRiskAdjustedWinability: 67,
+      closedWonRevenue: 0,
+      closedWonCount: 0,
+      closedTotalCount: 0
+    },
+    mockClient
+  );
+  assert.equal(wsDefaultRes.saved, false);
+  assert.equal(wsDefaultRes.skipped, 'UNAUTHENTICATED');
+  assert.equal(upsertedRows.length, 0);
+
+  // Persists strictly scoped to authenticated user ID with computed average_active_deal_size
+  const authRes = await persistPipelineDashboardKpis(
+    {
+      userId: 'uuid-user-a',
+      scopeKey: 'full_portfolio',
+      activePipelineValue: 1_350_000,
+      activeDealCount: 3,
+      averageActiveDealSize: 450_000,
+      riskAdjustedForecast: 810_000,
+      avgRiskAdjustedWinability: 60,
+      closedWonRevenue: 200_000,
+      closedWonCount: 1,
+      closedTotalCount: 2
+    },
+    mockClient
+  );
+  assert.equal(authRes.saved, true);
+  assert.equal(upsertedRows.length, 1);
+  assert.equal(upsertedRows[0].table, 'pipeline_dashboard_kpi_metrics');
+  assert.equal(upsertedRows[0].row.created_by, 'uuid-user-a');
+  assert.equal(upsertedRows[0].row.average_active_deal_size, 450_000);
+  assert.equal(upsertedRows[0].opts.onConflict, 'created_by,scope_key');
+});
+
+test('Pipeline Assessment Heatmap filters jointly by condition and selected PADF dimension', async () => {
+  const { filterPipelineHeatmapRows } = await import(
+    '../src/apps/revos/pipeline/services/revenueIntelligenceService'
+  );
+
+  const sampleRows = [
+    {
+      opportunityName: 'Deal Alpha',
+      customer: 'Acme',
+      cellData: {
+        PA1: { score: 85, semantic: 'STRONG' as const },
+        PA2: { score: 62, semantic: 'MODERATE' as const },
+        PA3: { score: 45, semantic: 'WEAK' as const }
+      }
+    },
+    {
+      opportunityName: 'Deal Beta',
+      customer: 'BetaCo',
+      cellData: {
+        PA1: { score: 60, semantic: 'MODERATE' as const },
+        PA2: { score: 80, semantic: 'STRONG' as const },
+        PA3: { score: 78, semantic: 'STRONG' as const }
+      }
+    },
+    {
+      opportunityName: 'Deal Gamma',
+      customer: 'GammaInc',
+      cellData: {
+        PA1: { score: 0, semantic: 'UNASSESSED' as const },
+        PA2: { score: 0, semantic: 'UNASSESSED' as const },
+        PA3: { score: 0, semantic: 'UNASSESSED' as const }
+      }
+    }
+  ];
+
+  // Condition STRONG across ALL dims -> Alpha and Beta
+  assert.deepEqual(
+    filterPipelineHeatmapRows(sampleRows, {
+      searchQuery: '',
+      conditionFilter: 'STRONG',
+      dimFilter: 'ALL'
+    }).map((r) => r.opportunityName),
+    ['Deal Alpha', 'Deal Beta']
+  );
+
+  // Condition STRONG combined with PA3 -> only Beta (Alpha has PA1=STRONG but PA3=WEAK)
+  assert.deepEqual(
+    filterPipelineHeatmapRows(sampleRows, {
+      searchQuery: '',
+      conditionFilter: 'STRONG',
+      dimFilter: 'PA3'
+    }).map((r) => r.opportunityName),
+    ['Deal Beta']
+  );
+
+  // Condition MODERATE combined with PA2 -> only Alpha
+  assert.deepEqual(
+    filterPipelineHeatmapRows(sampleRows, {
+      searchQuery: '',
+      conditionFilter: 'MODERATE',
+      dimFilter: 'PA2'
+    }).map((r) => r.opportunityName),
+    ['Deal Alpha']
+  );
+
+  // Dim PA1 with condition ALL -> assessed deals only (Alpha, Beta)
+  assert.deepEqual(
+    filterPipelineHeatmapRows(sampleRows, {
+      searchQuery: '',
+      conditionFilter: 'ALL',
+      dimFilter: 'PA1'
+    }).map((r) => r.opportunityName),
+    ['Deal Alpha', 'Deal Beta']
+  );
+
+  // Dim PA1 with condition UNASSESSED -> Deal Gamma
+  assert.deepEqual(
+    filterPipelineHeatmapRows(sampleRows, {
+      searchQuery: '',
+      conditionFilter: 'UNASSESSED',
+      dimFilter: 'PA1'
+    }).map((r) => r.opportunityName),
+    ['Deal Gamma']
+  );
+
+  const { getWinabilityCategoryColorClass } = await import(
+    '../src/apps/revos/pipeline/services/revenueIntelligenceService'
+  );
+  assert.equal(getWinabilityCategoryColorClass(82, true), 'text-emerald-400');
+  assert.equal(getWinabilityCategoryColorClass(75, true), 'text-emerald-400');
+  assert.equal(getWinabilityCategoryColorClass(64, true), 'text-amber-400');
+  assert.equal(getWinabilityCategoryColorClass(55, true), 'text-amber-400');
+  assert.equal(getWinabilityCategoryColorClass(42, true), 'text-red-400');
+  assert.equal(getWinabilityCategoryColorClass(35, true), 'text-red-400');
+  assert.equal(getWinabilityCategoryColorClass(20, true), 'text-red-500');
+  assert.equal(getWinabilityCategoryColorClass(0, false), 'text-text-secondary');
+});
+
+

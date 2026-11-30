@@ -1,0 +1,935 @@
+1. ROLE AND OBJECTIVE
+Act as a Senior Full-Stack Engineer, Software Architect, React/TypeScript Specialist, Supabase Architect, and SaaS Product Engineer.
+Your task is to implement the RevOS Dashboard & Aggregation Workspace directly into the existing RevOS application.
+This is a production implementation task, not a prototype or UI demonstration.
+The Dashboard will become the initial landing page users see after successfully entering RevOS.
+It will serve as the central aggregation and operational workspace connecting the three existing RevOS engines:
+1.	GTMOS – Go-to-Market Operating System.
+2.	Lead Qualification.
+3.	Pipeline Assessment.
+The objective is to provide users with a simple, unified workspace where they can:
+•	Understand the operational status of their three revenue engines.
+•	Monitor important KPIs.
+•	Access their ongoing strategies, leads, and opportunities.
+•	Initiate new activities.
+•	Navigate between the three engines.
+•	Review recent activities across RevOS.
+The Dashboard must dynamically adapt to the user's actual data and adoption stage.
+Critical architectural principle:
+The Dashboard is an aggregation and orchestration layer, NOT a fourth business engine.
+Do not duplicate or reimplement the existing business logic, reasoning mechanisms, assessment methodologies, qualification rules, or data inheritance workflows of the three engines.
+All existing engine functionality must remain intact.
+Your responsibility is to build a production-quality Dashboard that integrates with the existing RevOS architecture.
+________________________________________
+2. EXISTING PROJECT CONTEXT
+RevOS is an existing application with the following technology foundation:
+•	React
+•	Vite
+•	TypeScript
+•	Supabase
+•	Supabase Authentication
+•	Supabase Database
+•	Existing application components, routing, and UI infrastructure
+•	Existing engine-specific workflows and data models
+The three core engines have already been developed.
+Do not assume that their database schemas, table names, component structures, routes, status fields, or business logic follow any naming conventions you might expect.
+You must inspect the actual project implementation.
+The existing RevOS application is the source of truth.
+2.1 Existing Engine Ownership
+GTMOS owns:
+•	GTM strategy records.
+•	GTM strategy configuration.
+•	GTM strategy execution and status.
+•	GTMOS-specific assessment and reasoning outputs.
+Lead Qualification owns:
+•	Lead records.
+•	MQL qualification.
+•	SQL qualification.
+•	Qualification evidence.
+•	Lead qualification status.
+•	SQL-to-Opportunity conversion workflow.
+Pipeline Assessment owns:
+•	Opportunity records.
+•	Opportunity assessment records.
+•	Winability results.
+•	Opportunity SWOT and risk information.
+•	Assessment history.
+•	Opportunity status and outcomes.
+The Dashboard must retrieve information from these existing sources.
+2.2 Existing Cross-Engine Integration
+The existing SQL-to-Opportunity conversion process is particularly important.
+When an eligible SQL is converted into an opportunity, RevOS already has established information and evidence inheritance mechanisms.
+The Dashboard must invoke the existing conversion workflow.
+Do not create a new conversion mechanism or bypass existing inheritance logic.
+________________________________________
+3. PHASE 1 – COMPREHENSIVE PROJECT AUDIT
+Before writing or modifying code, conduct a systematic audit of the existing RevOS project.
+Do not start implementation based on assumptions.
+3.1 Application Architecture Audit
+Inspect and identify:
+•	Project structure.
+•	Application entry points.
+•	Existing routing architecture.
+•	Authentication and authorization implementation.
+•	Existing application shell and navigation.
+•	Shared layouts.
+•	Shared UI components.
+•	Existing design system.
+•	Existing styling conventions.
+•	State management approach.
+•	Data-fetching architecture.
+•	Existing error-handling mechanisms.
+Identify how the Dashboard should integrate into the existing application without introducing unnecessary architectural changes.
+3.2 GTMOS Audit
+Inspect the existing GTMOS implementation and identify:
+•	Authoritative strategy data source.
+•	Strategy record structure.
+•	Strategy ownership and user relationships.
+•	Strategy status fields.
+•	Active versus completed status definitions.
+•	Relevant timestamps.
+•	Existing strategy list and detail routes.
+•	Existing strategy creation workflow.
+Determine which existing data fields can support the Dashboard KPIs and activity panel.
+3.3 Lead Qualification Audit
+Inspect the existing Lead Qualification implementation and identify:
+•	Authoritative lead data source.
+•	Lead ownership and access relationships.
+•	MQL qualification status.
+•	SQL qualification status.
+•	Qualification workflow statuses.
+•	Lead creation workflow.
+•	Lead detail routes.
+•	Existing SQL eligibility rules.
+•	SQL-to-Opportunity conversion mechanism.
+•	Relevant timestamps.
+•	Existing Champion-related data structures and workflows, if any.
+Pay particular attention to how a lead's latest qualification status is stored and retrieved.
+Do not assume that MQL and SQL are independent records if the existing implementation uses a different structure.
+3.4 Pipeline Assessment Audit
+Inspect the existing Pipeline Assessment implementation and identify:
+•	Authoritative opportunity data source.
+•	Opportunity ownership and relationships.
+•	Opportunity status definitions.
+•	Assessment data structure.
+•	Winability calculation and storage.
+•	Assessment history.
+•	Risk classification rules.
+•	High-risk identification mechanism.
+•	Opportunity value fields, if available.
+•	Opportunity creation workflow.
+•	Opportunity detail routes.
+•	Relevant timestamps.
+Determine how to retrieve the latest valid assessment for each opportunity without counting historical assessments as separate opportunities.
+3.5 Activity and Audit Data Audit
+Investigate whether the existing RevOS application already maintains:
+•	Activity logs.
+•	Audit logs.
+•	Creation events.
+•	Update events.
+•	Qualification events.
+•	Opportunity conversion events.
+•	Assessment events.
+Determine whether these sources can support the unified Recent Activities section.
+Do not invent activity records or manufacture historical events.
+3.6 Champion Functionality Audit
+The product specification includes Champion-related references.
+Inspect the existing application to establish:
+•	Whether Champion is an actual persisted entity.
+•	Which engine owns it.
+•	Its data structure and relationships.
+•	Whether a Champion creation workflow exists.
+•	Whether users can create or manage Champions independently.
+Do not create a new Champion database model or workflow merely to satisfy the Dashboard design.
+If Champion functionality is not supported by the current application, document this finding and omit the unsupported creation action from V1.0.
+3.7 Audit Deliverable
+Before implementation, produce a concise technical audit report containing:
+Area	Required Finding
+Application architecture	Relevant components, routes and integration points
+GTMOS	Tables, fields, statuses, creation and detail routes
+Lead Qualification	Tables, fields, qualification statuses and conversion workflow
+Pipeline Assessment	Tables, fields, assessments, winability and risk rules
+Activities	Existing activity and audit sources
+Champion	Existing entity and functionality, if applicable
+Authentication	User identification and access control
+Data security	Relevant RLS and authorization mechanisms
+UI architecture	Existing design system and reusable components
+For each Dashboard requirement, identify the corresponding authoritative data source.
+Important: Once the audit is completed, proceed directly to implementation. Do not stop at the audit report or wait for additional instructions unless a genuine architectural blocker makes implementation unsafe or impossible.
+________________________________________
+4. PHASE 2 – DASHBOARD ARCHITECTURE
+Implement the Dashboard using the existing RevOS architectural conventions.
+4.1 Landing Page Integration
+The Dashboard must become the initial authenticated landing page after users enter RevOS.
+Requirements:
+•	Integrate with existing authentication.
+•	Preserve the existing application shell.
+•	Preserve the existing navigation.
+•	Respect existing routing conventions.
+•	Ensure the Dashboard is not accessible to unauthenticated users if the existing application requires authentication.
+•	Preserve all existing engine routes and functionality.
+Do not replace the existing application architecture merely to introduce the Dashboard.
+4.2 Component Architecture
+Develop modular, reusable React components.
+A recommended conceptual structure is:
+Dashboard/
+│
+├── DashboardPage
+│
+├── DashboardHeader
+│
+├── RevenueEngineOverview
+│   ├── GTMOSKpiCard
+│   ├── LeadQualificationKpiCard
+│   └── PipelineAssessmentKpiCard
+│
+├── OngoingActivities
+│   ├── GTMStrategyPanel
+│   ├── LeadQualificationPanel
+│   └── PipelineAssessmentPanel
+│
+├── QuickActions
+│
+├── RecentActivities
+│
+└── DashboardLoadingAndErrorStates
+This is a suggested component organization, not a requirement to create exactly these files.
+Follow the existing project structure and component conventions.
+Avoid unnecessarily fragmenting components.
+4.3 Dashboard Data Aggregation Layer
+Implement a dedicated Dashboard data aggregation mechanism.
+Its responsibilities should include:
+•	Retrieving summary information from GTMOS.
+•	Retrieving summary information from Lead Qualification.
+•	Retrieving summary information from Pipeline Assessment.
+•	Determining whether relevant records exist.
+•	Retrieving the latest relevant assessment information.
+•	Retrieving recent activities where supported.
+•	Preparing data for Dashboard components.
+The aggregation layer must remain separate from presentation components.
+Do not place complex Supabase queries directly inside individual UI components.
+Use the existing data access architecture where possible.
+4.4 Data Aggregation Principles
+1.	Use authoritative existing engine records.
+2.	Avoid duplicate business records.
+3.	Retrieve only the fields required by the Dashboard.
+4.	Avoid retrieving complete engine datasets.
+5.	Retrieve only the latest relevant assessment for each opportunity.
+6.	Respect user ownership and organizational access.
+7.	Avoid unnecessary database requests.
+8.	Preserve the existing Supabase RLS security model.
+If a database view, RPC, or server-side aggregation mechanism would materially improve performance, evaluate it against the existing architecture before introducing it.
+Do not introduce unnecessary database infrastructure.
+________________________________________
+5. PHASE 3 – IMPLEMENT DASHBOARD UI
+Implement the Dashboard according to the following five-section structure.
+5.1 Section A – Welcome Header
+Title:
+Welcome to RevOS
+Supporting text:
+Your Revenue Operations Workspace.
+Provide a primary action:
++ Create New
+The action opens a dropdown with supported creation workflows:
+•	Create New GTM Strategy.
+•	Add New Lead.
+•	Create New Opportunity, only where supported by the existing workflow.
+•	Create New Champion, only if the existing Champion functionality supports it.
+Each action must navigate to the corresponding existing creation workflow.
+Do not create duplicate forms.
+5.2 Section B – Revenue Engine Overview
+Create three KPI cards.
+Card 1 – GTMOS
+Title:
+GTM Strategy Management
+Display:
+•	Active Strategies.
+•	Completed Strategies.
+•	Strategy Status, where available.
+CTA:
+Open GTMOS →
+Card 2 – Lead Qualification
+Title:
+Lead Qualification
+Display:
+•	Active Leads.
+•	MQLs.
+•	SQLs.
+Optional:
+•	Lead-to-Opportunity Conversion Rate, if the existing data supports a reliable calculation.
+CTA:
+Open Lead Qualification →
+Card 3 – Pipeline Assessment
+Title:
+Pipeline Assessment
+Display:
+•	Active Opportunities.
+•	Average Winability.
+•	High-Risk Opportunities.
+Optional:
+•	Total Pipeline Value, only if reliable opportunity value data is available.
+CTA:
+Open Pipeline Assessment →
+KPI Display Requirements
+Keep the cards visually simple.
+Use:
+•	A clear engine title.
+•	One prominent primary KPI.
+•	Two or three supporting indicators.
+•	A small visual status indicator where useful.
+•	A direct navigation CTA.
+Do not overload the cards.
+Avoid complicated charts, excessive decorative elements, and unnecessary animations.
+KPI Calculation Rules
+Use existing business definitions.
+Specifically:
+Active Strategies
+Count strategies whose existing status represents active work.
+Completed Strategies
+Count strategies whose existing status represents completion.
+Active Leads
+Count leads currently participating in the qualification workflow.
+MQLs / SQLs
+Use the authoritative latest qualification status.
+Avoid counting historical qualification events as separate leads.
+Active Opportunities
+Count opportunities currently under Pipeline Assessment.
+Average Winability
+Calculate the average latest valid winability result for eligible active opportunities.
+Each opportunity must contribute only one latest valid assessment result.
+High-Risk Opportunities
+Use the existing Pipeline Assessment risk classification rules.
+Do not invent a new risk scoring methodology.
+Pipeline Value
+Only display this KPI if the existing opportunity model contains reliable monetary values and currency handling is unambiguous.
+Do not combine different currencies into an apparently meaningful total without an established conversion mechanism.
+________________________________________
+6. SECTION C – MY ONGOING ACTIVITIES
+Implement three compact operational panels.
+6.1 Ongoing GTM Strategies
+Display a maximum of five relevant records.
+Each record should show:
+•	Strategy name.
+•	Business or industry, if available.
+•	Current status.
+•	Last updated date.
+•	Continue Working action.
+Provide:
+View All Strategies →
+Clicking a record opens its existing GTMOS detail page.
+6.2 Leads Under Qualification
+Display a maximum of five relevant records.
+Each record should show:
+•	Lead or company name.
+•	MQL / SQL stage.
+•	Current qualification status.
+•	Last updated date.
+•	Continue Qualification action.
+Provide:
+View All Leads →
+Clicking a record opens its existing Lead Qualification detail page.
+6.3 Opportunities Under Assessment
+Display a maximum of five relevant records.
+Each record should show:
+•	Opportunity name.
+•	Associated company.
+•	Latest winability.
+•	Existing risk classification.
+•	Last assessment date.
+•	Continue Assessment action.
+Provide:
+View All Opportunities →
+Clicking a record opens its existing Pipeline Assessment detail page.
+6.4 Record Ordering
+Prioritize:
+1.	Records requiring attention, where the existing engine provides a reliable attention indicator.
+2.	Recently updated records.
+Avoid introducing a new priority scoring system.
+Only display records relevant to ongoing work.
+Completed strategies, inactive leads, and closed opportunities should not automatically appear as ongoing activities.
+Their historical records remain accessible within the originating engine.
+________________________________________
+7. SECTION D – WHAT WOULD YOU LIKE TO DO NEXT?
+Create a simple Quick Actions section.
+Title:
+What Would You Like to Do Next?
+Initial actions:
+Action 1
+Create New GTM Strategy
+Description:
+Develop a structured go-to-market strategy for your business.
+CTA:
+•	Create GTM Strategy
+Action 2
+Add New Lead
+Description:
+Introduce a potential customer into your qualification workflow.
+CTA:
+•	Add New Lead
+Action 3
+Qualify Lead as Opportunity
+Description:
+Convert an eligible SQL into an opportunity and initiate Pipeline Assessment.
+CTA:
+•	Create Opportunity
+This action must invoke the existing SQL-to-Opportunity workflow.
+Critical requirements:
+•	Identify eligible SQL records using existing qualification rules.
+•	Preserve existing lead-to-opportunity relationships.
+•	Preserve existing information inheritance.
+•	Preserve existing evidence inheritance.
+•	Preserve existing opportunity initialization logic.
+•	Prevent duplicate or invalid conversions according to existing rules.
+If no eligible SQL exists, provide a clear explanation and navigation to Lead Qualification.
+Do not silently create an opportunity without satisfying the existing workflow prerequisites.
+Action 4
+Create New Champion
+Only implement if the Champion audit confirms that this workflow exists.
+Do not invent a new Champion entity.
+7.1 Quick Action Availability
+All actions must respect:
+•	User permissions.
+•	Existing engine capabilities.
+•	Existing workflow prerequisites.
+•	Existing record ownership.
+The Quick Actions section should remain accessible even when the user has no existing records.
+________________________________________
+8. SECTION E – RECENT ACTIVITIES
+Implement a unified Recent Activities section where supported by existing data.
+Title:
+Recent Activities
+Examples:
+GTMOS:
+•	GTM strategy created.
+•	GTM strategy updated.
+•	GTM strategy completed.
+Lead Qualification:
+•	Lead created.
+•	Lead qualified as MQL.
+•	Lead qualified as SQL.
+•	SQL converted into opportunity.
+Pipeline Assessment:
+•	Opportunity created.
+•	Opportunity assessed.
+•	Winability updated.
+•	High-risk issue identified.
+•	Opportunity closed.
+Display:
+•	Activity description.
+•	Related record.
+•	Engine name.
+•	Timestamp.
+Show a maximum of five or six recent activities.
+Order chronologically, newest first.
+Provide:
+View All Activities →
+If no unified activity source exists, investigate whether the existing audit records can be aggregated safely.
+Do not create artificial activity records to populate the interface.
+If a reliable recent activity mechanism cannot be implemented without introducing substantial new infrastructure, document the limitation and deliver the remaining Dashboard functionality without compromising existing architecture.
+________________________________________
+9. PHASE 4 – CONDITIONAL RENDERING AND USER ADOPTION STATES
+This is a critical implementation requirement.
+The Dashboard must dynamically adapt to the user's actual data.
+Do not display a fixed Dashboard containing empty cards and empty activity panels.
+Implement three adoption states.
+9.1 First-Time User State
+Definition:
+The authenticated user has no relevant business records in any of the three engines.
+UI requirements:
+Welcome Header
+Display.
+Revenue Engine Overview
+Do not display operational KPI cards.
+Instead, display three introductory engine cards.
+Card 1:
+GTMOS
+Build your go-to-market strategy using structured revenue methodologies and AI reasoning.
+CTA:
+Create GTM Strategy.
+Card 2:
+Lead Qualification
+Identify, evaluate, and qualify potential customers through structured qualification methodologies.
+CTA:
+Add New Lead.
+Card 3:
+Pipeline Assessment
+Evaluate opportunity winability, identify risks, and strengthen your sales pipeline.
+CTA:
+Explore Pipeline Assessment.
+Do not introduce an unsupported direct opportunity creation workflow.
+Ongoing Activities
+Hide the entire section.
+Quick Actions
+Keep the introductory engine entry points available.
+Recent Activities
+Hide.
+The first-time Dashboard should be welcoming, minimal, and action-oriented.
+9.2 Progressive Adoption State
+Definition:
+The user has records in one or two engines but not all three.
+Example:
+•	3 GTM strategies.
+•	8 leads.
+•	0 opportunities.
+Expected behavior:
+GTMOS KPI card: Display.
+Lead Qualification KPI card: Display.
+Pipeline Assessment KPI card: Hide.
+Ongoing GTM Strategies: Display if relevant active records exist.
+Leads Under Qualification: Display if relevant records exist.
+Opportunities Under Assessment: Hide.
+Quick Actions: Display.
+Recent Activities: Display if reliable activity records exist.
+This behavior must work independently for every engine.
+For example, a user may have Pipeline Assessment opportunities without any GTMOS strategies or Lead Qualification records.
+Do not enforce a mandatory adoption sequence.
+9.3 Active User State
+Definition:
+The user has relevant records in all three engines.
+Expected behavior:
+•	Display all three KPI cards.
+•	Display all applicable ongoing activity panels.
+•	Display Quick Actions.
+•	Display Recent Activities where available.
+The Dashboard should provide a unified operational overview.
+9.4 Independent Engine Rendering
+Implement independent data availability checks.
+Conceptually:
+const hasGTMOSData = ...;
+const hasLeadQualificationData = ...;
+const hasPipelineAssessmentData = ...;
+Use the actual data structures and retrieval logic discovered during the audit.
+Do not implement a single global condition that controls the visibility of all three engines.
+Example:
+IF GTMOS has records:
+    Display GTMOS KPI card
+ELSE:
+    Hide GTMOS KPI card
+
+IF Lead Qualification has records:
+    Display Lead Qualification KPI card
+ELSE:
+    Hide Lead Qualification KPI card
+
+IF Pipeline Assessment has records:
+    Display Pipeline Assessment KPI card
+ELSE:
+    Hide Pipeline Assessment KPI card
+Apply equivalent independent conditions to activity panels.
+9.5 No Records vs. No Active Records
+This distinction must be implemented correctly.
+Scenario A – No Records
+The user has never created relevant records.
+Hide the operational KPI card and activity panel.
+Scenario B – Records Exist but No Active Records
+The user has historical or completed records but no ongoing work.
+Display the relevant KPI card if its metrics remain meaningful.
+Hide the ongoing activity panel.
+Historical records remain accessible through the originating engine.
+Do not classify a user as a first-time user simply because they currently have no active records.
+9.6 State Determination
+Determine adoption based on persisted business records, not:
+•	Number of engine visits.
+•	Browser storage.
+•	Local UI state.
+•	Number of times the Dashboard has been opened.
+The Dashboard must automatically update its presentation when new records are created.
+No manual dashboard configuration should be required.
+________________________________________
+10. PHASE 5 – DATA SECURITY, LOADING AND ERROR HANDLING
+10.1 Authentication
+Use existing Supabase authentication.
+Ensure the Dashboard only retrieves information belonging to the authenticated user or the organizational scope the user is authorized to access.
+10.2 Supabase RLS
+Preserve existing Row Level Security policies.
+Never bypass RLS for Dashboard convenience.
+Do not expose service-role credentials in frontend code.
+Do not introduce insecure queries.
+If a new backend aggregation function is required, follow existing secure patterns.
+10.3 Independent Loading
+Each engine should be able to load independently.
+For example:
+•	GTMOS succeeds.
+•	Lead Qualification succeeds.
+•	Pipeline Assessment fails.
+In this scenario, the successfully loaded sections must still render.
+Do not block the entire Dashboard because one engine has a temporary retrieval error.
+10.4 Loading States
+Implement appropriate loading indicators for:
+•	Dashboard initialization.
+•	KPI cards.
+•	Activity panels.
+•	Recent activities.
+Avoid unnecessary full-page loading screens.
+Use skeleton components or lightweight loading indicators consistent with the existing design system.
+10.5 Error States
+Distinguish clearly between:
+•	No records.
+•	No active records.
+•	Loading.
+•	Data retrieval failure.
+•	Permission denied.
+A failed query must never be interpreted as an empty dataset.
+Provide an appropriate retry mechanism where useful.
+10.6 Data Refresh
+Ensure Dashboard data reflects successful changes made within the engines.
+At minimum, refresh relevant information:
+•	When the user enters the Dashboard.
+•	When the user returns after creating a record.
+•	When the user returns after updating a record.
+•	After successful SQL-to-Opportunity conversion.
+Use the existing query invalidation, state management, or refresh architecture where available.
+Avoid unnecessary continuous polling.
+________________________________________
+11. PHASE 6 – UI/UX AND VISUAL IMPLEMENTATION
+11.1 Visual Direction
+Follow the existing RevOS design system.
+The Dashboard must feel like a natural part of RevOS rather than a separately designed application.
+Design characteristics:
+•	Minimal.
+•	Professional.
+•	Modern enterprise SaaS.
+•	Clear information hierarchy.
+•	Clean spacing.
+•	Consistent typography.
+•	Restrained use of colors.
+•	Minimal visual decoration.
+•	Fast and responsive interactions.
+Avoid creating an unnecessarily complicated dashboard.
+11.2 Layout
+Recommended layout:
+DASHBOARD
+│
+├── Welcome Header
+│   └── Create New
+│
+├── Revenue Engine Overview
+│   ├── GTMOS KPI Card
+│   ├── Lead Qualification KPI Card
+│   └── Pipeline Assessment KPI Card
+│
+├── My Ongoing Activities
+│   ├── Ongoing GTM Strategies
+│   ├── Leads Under Qualification
+│   └── Opportunities Under Assessment
+│
+├── What Would You Like to Do Next?
+│   ├── Create GTM Strategy
+│   ├── Add New Lead
+│   ├── Qualify Lead as Opportunity
+│   └── Create New Champion (if supported)
+│
+└── Recent Activities
+Conditional rendering must determine which components appear.
+Do not reserve large empty spaces for hidden sections.
+11.3 Responsive Behavior
+Desktop:
+•	Three KPI cards in one row.
+•	Compact activity panels in a responsive grid.
+•	Quick Actions in a horizontal arrangement.
+Tablet:
+•	KPI cards arranged in two columns where appropriate.
+•	Activity panels adapt to available width.
+Mobile:
+•	KPI cards stacked vertically.
+•	Activity panels stacked vertically.
+•	Quick Actions presented in a compact grid or list.
+•	No unnecessary horizontal scrolling.
+All controls must remain accessible and usable on touch devices.
+11.4 Animation and Performance
+Use subtle transitions only where they improve the user experience.
+Avoid:
+•	Heavy animation libraries.
+•	Excessive scroll-triggered animations.
+•	Unnecessary chart rendering.
+•	Expensive visual effects.
+•	Large dependencies introduced solely for Dashboard decoration.
+Performance takes priority over decorative effects.
+________________________________________
+12. PHASE 7 – PERFORMANCE OPTIMIZATION
+The Dashboard is the initial authenticated page of RevOS.
+It must load efficiently.
+Requirements:
+1.	Avoid retrieving complete engine datasets.
+2.	Use summary queries for KPIs.
+3.	Limit activity records to five or six.
+4.	Limit each ongoing activity panel to five records.
+5.	Retrieve only necessary columns.
+6.	Avoid duplicate database requests.
+7.	Avoid unnecessary React re-rendering.
+8.	Reuse existing shared components.
+9.	Implement appropriate query caching if supported by the existing architecture.
+10.	Support independent loading and error handling.
+If appropriate, use parallel retrieval for independent engine summaries.
+Do not introduce a new state management library without a demonstrated need.
+The Dashboard must not negatively affect the performance of the existing three engines.
+________________________________________
+13. PHASE 8 – TESTING AND VALIDATION
+Testing is mandatory.
+Do not consider the implementation complete simply because the UI renders.
+13.1 Adoption State Testing
+Create or use suitable test data to validate the following scenarios.
+Test Case 1 – Completely New User
+Data:
+•	No GTMOS strategies.
+•	No leads.
+•	No opportunities.
+Expected:
+•	Welcome Header displayed.
+•	Three introductory engine cards displayed.
+•	No KPI cards displayed.
+•	No ongoing activity panels displayed.
+•	No Recent Activities section displayed.
+•	Creation actions work.
+Test Case 2 – GTMOS Only
+Data:
+•	3 GTMOS strategies.
+•	No leads.
+•	No opportunities.
+Expected:
+•	GTMOS KPI card displayed.
+•	Lead Qualification KPI card hidden.
+•	Pipeline Assessment KPI card hidden.
+•	GTMOS activity panel displayed if active strategies exist.
+•	Other activity panels hidden.
+Test Case 3 – Lead Qualification Only
+Data:
+•	No GTMOS strategies.
+•	8 leads.
+•	No opportunities.
+Expected:
+•	Only Lead Qualification KPI card displayed.
+•	Only the relevant lead activity panel displayed.
+•	Other engine operational sections hidden.
+Test Case 4 – Pipeline Assessment Only
+Data:
+•	No GTMOS strategies.
+•	No leads.
+•	5 opportunities.
+Expected:
+•	Only Pipeline Assessment KPI card displayed.
+•	Relevant opportunity activity panel displayed.
+•	Other engine operational sections hidden.
+Test Case 5 – Progressive Adoption
+Data:
+•	3 GTMOS strategies.
+•	8 leads.
+•	No opportunities.
+Expected:
+•	GTMOS and Lead Qualification KPI cards displayed.
+•	Pipeline Assessment KPI card hidden.
+•	Relevant activity panels displayed independently.
+•	Quick Actions displayed.
+•	Recent Activities displayed if available.
+Test Case 6 – Full Adoption
+Data:
+•	GTMOS strategies.
+•	Lead Qualification records.
+•	Pipeline Assessment opportunities.
+Expected:
+•	All three KPI cards displayed.
+•	All relevant activity panels displayed.
+•	Quick Actions displayed.
+•	Recent Activities displayed.
+Test Case 7 – Historical Records Without Active Records
+Data:
+•	Completed GTMOS strategies.
+•	Historical or completed lead records.
+•	Closed opportunities.
+Expected:
+•	KPI cards displayed where meaningful.
+•	Ongoing activity panels hidden if no active records exist.
+•	Historical records remain accessible in their engines.
+•	User is not classified as a first-time user.
+Test Case 8 – Independent Engine Failure
+Data:
+•	GTMOS query succeeds.
+•	Lead Qualification query fails.
+•	Pipeline Assessment query succeeds.
+Expected:
+•	GTMOS information displayed.
+•	Pipeline Assessment information displayed.
+•	Lead Qualification error handled independently.
+•	No failed query incorrectly classified as an empty engine.
+13.2 KPI Validation
+Verify:
+•	Active strategy counts.
+•	Completed strategy counts.
+•	Lead counts.
+•	MQL and SQL counts.
+•	Active opportunity counts.
+•	Average winability.
+•	High-risk opportunity counts.
+Cross-check Dashboard values against the corresponding engine records.
+Pay particular attention to duplicate counting and historical assessment records.
+13.3 Cross-Engine Workflow Testing
+Verify that:
+1.	A new lead created through the Dashboard appears in Lead Qualification.
+2.	A new GTM strategy created through the Dashboard appears in GTMOS.
+3.	An eligible SQL can be converted using the existing workflow.
+4.	Existing inheritance logic remains intact.
+5.	The resulting opportunity appears in Pipeline Assessment.
+6.	Dashboard KPI values and activity panels update after successful operations.
+13.4 Security Testing
+Verify:
+•	Authenticated access.
+•	Unauthorized access prevention.
+•	User data isolation.
+•	Existing RLS enforcement.
+•	No exposure of sensitive records.
+•	No frontend service-role credentials.
+13.5 Regression Testing
+Run the existing project's available:
+•	TypeScript checks.
+•	ESLint checks.
+•	Build checks.
+•	Automated tests.
+•	Relevant engine-specific tests.
+Verify that all three existing engines continue to work.
+Do not introduce regressions into existing functionality.
+________________________________________
+14. PHASE 9 – PRODUCTION READINESS AUDIT
+After implementation and testing, perform a final audit.
+Review the following categories.
+Category	Validation
+Application integration	Dashboard is the authenticated landing page
+UI implementation	All five sections implemented correctly
+Adoption states	All conditional rendering scenarios work
+KPI accuracy	Values match authoritative engine records
+Data integration	Existing engine data sources are used
+Cross-engine workflows	Existing conversion and inheritance preserved
+Authentication	Existing authentication architecture preserved
+Security	RLS and user access isolation maintained
+Performance	No unnecessary data retrieval
+Error handling	Independent engine failures handled
+Responsive design	Desktop, tablet and mobile validated
+Regression	Existing engine functionality preserved
+Code quality	TypeScript and build checks pass
+14.1 Code Quality Requirements
+Ensure:
+•	No unnecessary duplicated code.
+•	No unused imports.
+•	No avoidable TypeScript any usage.
+•	No hardcoded demonstration KPI values.
+•	No mock data in production components.
+•	No fake activity records.
+•	No placeholder navigation links.
+•	No broken routes.
+•	No insecure data access.
+•	No unnecessary dependencies.
+Use the existing project's coding standards.
+________________________________________
+15. IMPLEMENTATION RULES AND CONSTRAINTS
+These instructions are mandatory throughout the task.
+Rule 1 – Preserve Existing Functionality
+Do not modify existing engine business logic unless a genuine integration requirement makes a change necessary.
+Rule 2 – No Assumed Database Structures
+Inspect the existing Supabase schema and application queries before writing database code.
+Rule 3 – No Duplicate Business Logic
+The Dashboard must consume existing engine results rather than recreate them.
+Rule 4 – No Fake Data
+All displayed production KPIs and records must originate from actual persisted data.
+Rule 5 – No Unnecessary Database Changes
+Do not create new tables, modify existing schemas, or change RLS policies unless technically necessary and justified.
+Rule 6 – No Destructive Changes
+Do not delete or overwrite existing data, components, routes, or functionality without explicit technical necessity.
+Rule 7 – Preserve Existing Design Language
+Reuse existing RevOS UI components, styling, and design conventions wherever possible.
+Rule 8 – No Unnecessary Refactoring
+Limit code changes to the Dashboard and its required integration points.
+Rule 9 – No Unsupported Functionality
+Do not invent Champion functionality or direct opportunity creation workflows that do not exist.
+Rule 10 – Complete Implementation
+Do not stop after producing an architecture proposal, implementation plan, or UI mockup.
+Execute the implementation, validation, and production-readiness audit.
+Rule 11 – Report Actual Results
+Never claim that tests passed, functionality works, or deployment succeeded unless the corresponding operation was actually executed and verified.
+Rule 12 – No Unapproved Production Changes
+Do not deploy to production, alter production data, or perform destructive database operations without explicit authorization.
+________________________________________
+16. IMPLEMENTATION EXECUTION SEQUENCE
+Execute the work in the following order.
+Phase 1 – Repository Audit
+Inspect the existing architecture, database schema, three engines, workflows, UI, routing, and security.
+Deliver the technical audit report.
+Phase 2 – Architecture Validation
+Establish the Dashboard integration architecture, data sources, KPI mapping, component structure, and conditional rendering strategy.
+Resolve any conflicts between the product specification and the actual application.
+Phase 3 – Dashboard Implementation
+Implement:
+•	Dashboard landing page.
+•	Welcome Header.
+•	Three KPI cards.
+•	Ongoing Activities.
+•	Quick Actions.
+•	Recent Activities.
+•	Conditional rendering.
+•	First-time user experience.
+•	Progressive adoption experience.
+•	Active user experience.
+Phase 4 – Data Integration
+Connect all Dashboard components to the actual Supabase data sources and existing engine workflows.
+Phase 5 – Security and Performance
+Validate authentication, RLS, user data isolation, loading behavior, error handling, and performance.
+Phase 6 – Functional Testing
+Execute the adoption state tests, KPI validation, cross-engine workflow tests, and regression tests.
+Phase 7 – Production Readiness Audit
+Review the complete implementation and resolve identified issues.
+Phase 8 – Final Delivery Report
+Provide a comprehensive implementation report.
+________________________________________
+17. REQUIRED FINAL DELIVERY REPORT
+Upon completion, provide a structured report containing:
+A. Implementation Summary
+Describe the Dashboard functionality implemented.
+B. Architecture and File Changes
+List:
+•	New files created.
+•	Existing files modified.
+•	New components.
+•	Data aggregation services.
+•	Relevant routes.
+•	Any database changes.
+Explain the purpose of each significant change.
+C. Data Source Mapping
+Provide a table showing:
+Dashboard Component	Actual Data Source	Calculation / Retrieval Method
+GTMOS KPI	Actual source	Actual method
+Lead Qualification KPI	Actual source	Actual method
+Pipeline Assessment KPI	Actual source	Actual method
+Ongoing Activities	Actual sources	Actual method
+Recent Activities	Actual source	Actual method
+D. Adoption State Validation
+Report the results of each test scenario.
+Clearly identify passed, failed, and untested scenarios.
+E. Cross-Engine Integration
+Confirm whether the existing SQL-to-Opportunity conversion workflow was successfully integrated and tested.
+Describe any limitations.
+F. Security and Performance
+Summarize the authentication, RLS, query efficiency, loading, and error-handling validation.
+G. Regression Testing
+Report actual results for:
+•	TypeScript.
+•	ESLint.
+•	Production build.
+•	Automated tests.
+•	Existing engine functionality.
+H. Outstanding Issues
+List unresolved issues, technical limitations, and any requirements that could not be implemented because the existing architecture does not support them.
+Do not conceal incomplete functionality.
+I. Final Implementation Assessment
+Provide an honest assessment of whether the Dashboard is:
+•	Fully implemented and production-ready.
+•	Implemented with outstanding issues.
+•	Partially implemented.
+•	Blocked by existing architectural limitations.
+________________________________________
+18. FINAL EXECUTION INSTRUCTION
+You are now authorized to inspect and implement the RevOS Dashboard directly within the existing project.
+Treat this prompt as the implementation baseline and the RevOS Dashboard & Aggregation Workspace Product Design Specification v1.0 as the functional product requirement.
+Prioritize architectural compatibility, data accuracy, security, simplicity, performance, and preservation of existing functionality.
+Do not build a superficial dashboard that only looks correct.
+Build a fully integrated, data-driven, production-quality RevOS Dashboard.
+The final result must deliver one unified operational workspace connecting GTMOS, Lead Qualification, and Pipeline Assessment, adapting intelligently to each user's actual engagement with RevOS.
+Begin with the repository audit and proceed through the complete implementation and validation sequence without stopping unnecessarily for intermediate approval.
+Only stop and request clarification if a genuine technical blocker or a potentially destructive architectural decision requires user authorization.

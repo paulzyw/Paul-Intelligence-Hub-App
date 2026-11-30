@@ -255,6 +255,21 @@ export const RevenueIntelligenceInsightsSection: React.FC<
             portfolioContext.portfolio_context.included_opportunity_count,
           assessed_opportunity_count:
             portfolioContext.portfolio_context.assessed_opportunity_count,
+          active_deal_count: portfolioContext.portfolio_performance.totals_by_currency.reduce(
+            (sum, c) => sum + (c.active_deal_count || 0),
+            0
+          ),
+          average_active_deal_size: (() => {
+            const totalActiveVal = portfolioContext.portfolio_performance.totals_by_currency.reduce(
+              (sum, c) => sum + (c.active_value || 0),
+              0
+            );
+            const totalActiveDeals = portfolioContext.portfolio_performance.totals_by_currency.reduce(
+              (sum, c) => sum + (c.active_deal_count || 0),
+              0
+            );
+            return totalActiveDeals > 0 ? Math.round(totalActiveVal / totalActiveDeals) : 0;
+          })(),
           totals_by_currency: portfolioContext.portfolio_performance.totals_by_currency
         },
         reportPayload: report,

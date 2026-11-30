@@ -73,7 +73,144 @@ export interface CurrencyPortfolioSummary {
   opportunity_count: number;
   total_value: number;
   active_value: number;
+  active_deal_count: number;
+  average_active_deal_size: number;
   risk_adjusted_forecast: number;
+}
+
+export interface PipelineDashboardKpiPersistInput {
+  userId?: string | null;
+  scopeKey: string;
+  activePipelineValue: number;
+  activeDealCount: number;
+  averageActiveDealSize: number;
+  riskAdjustedForecast: number;
+  avgRiskAdjustedWinability: number;
+  closedWonRevenue: number;
+  closedWonCount: number;
+  closedTotalCount: number;
+  appliedFilters?: Record<string, unknown>;
+}
+
+export function calculateAverageActiveDealSize(activeValue: number, activeCount: number): number {
+  if (!Number.isFinite(activeValue) || !Number.isFinite(activeCount) || activeCount <= 0) {
+    return 0;
+  }
+  return Math.round(activeValue / activeCount);
+}
+
+export interface HeatmapCellSummary {
+  score: number;
+  semantic: 'STRONG' | 'MODERATE' | 'WEAK' | 'CRITICAL' | 'UNASSESSED';
+}
+
+export interface HeatmapFilterableRow<TCell extends HeatmapCellSummary = HeatmapCellSummary> {
+  opportunityName: string;
+  customer: string;
+  cellData: Record<string, TCell>;
+}
+
+export function filterPipelineHeatmapRows<TRow extends HeatmapFilterableRow>(
+  rows: TRow[],
+  params: {
+    searchQuery: string;
+    conditionFilter: string;
+    dimFilter: string;
+  }
+): TRow[] {
+  const { searchQuery, conditionFilter, dimFilter } = params;
+  const q = searchQuery.toLowerCase().trim();
+
+  return rows.filter((row) => {
+    if (q) {
+      const matchesName =
+        row.opportunityName.toLowerCase().includes(q) ||
+        row.customer.toLowerCase().includes(q);
+      if (!matchesName) return false;
+    }
+
+    if (dimFilter !== 'ALL') {
+      const cell = row.cellData[dimFilter];
+      if (!cell) return false;
+      if (conditionFilter !== 'ALL') {
+        if (cell.semantic !== conditionFilter) return false;
+      } else if (cell.semantic === 'UNASSESSED') {
+        return false;
+      }
+    } else if (conditionFilter !== 'ALL') {
+      const matchesCondition = Object.values(row.cellData).some(
+        (c) => c.semantic === conditionFilter
+      );
+      if (!matchesCondition) return false;
+    }
+
+    return true;
+  });
+}
+
+export function getWinabilityCategoryColorClass(
+  winability: number,
+  isAssessed: boolean
+): string {
+  if (!isAssessed) return 'text-text-secondary';
+  if (winability >= 75) return 'text-emerald-400';
+  if (winability >= 55) return 'text-amber-400';
+  if (winability >= 35) return 'text-red-400';
+  return 'text-red-500';
+}
+
+export async function persistPipelineDashboardKpis(
+  params: PipelineDashboardKpiPersistInput,
+  client: any = supabase
+): Promise<{ saved: boolean; skipped?: string }> {
+  const uid = await resolveAuthenticatedRevOSUserId(params.userId);
+  if (!uid || uid === 'workspace_default') {
+    return { saved: false, skipped: 'UNAUTHENTICATED' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const row = {
+    created_by: uid,
+    scope_key: String(params.scopeKey || 'full_portfolio').trim() || 'full_portfolio',
+    active_pipeline_value: Number.isFinite(params.activePipelineValue) ? params.activePipelineValue : 0,
+    active_deal_count: Math.max(0, Math.round(Number(params.activeDealCount) || 0)),
+    average_active_deal_size: calculateAverageActiveDealSize(
+      params.activePipelineValue,
+      params.activeDealCount
+    ),
+    risk_adjusted_forecast: Number.isFinite(params.riskAdjustedForecast) ? params.riskAdjustedForecast : 0,
+    avg_risk_adjusted_winability: Number.isFinite(params.avgRiskAdjustedWinability)
+      ? params.avgRiskAdjustedWinability
+      : 0,
+    closed_won_revenue: Number.isFinite(params.closedWonRevenue) ? params.closedWonRevenue : 0,
+    closed_won_count: Math.max(0, Math.round(Number(params.closedWonCount) || 0)),
+    closed_total_count: Math.max(0, Math.round(Number(params.closedTotalCount) || 0)),
+    applied_filters: params.appliedFilters && typeof params.appliedFilters === 'object' ? params.appliedFilters : {},
+    updated_at: nowIso
+  };
+
+  try {
+    const { error } = await client
+      .from('pipeline_dashboard_kpi_metrics')
+      .upsert(row, { onConflict: 'created_by,scope_key' });
+
+    if (error) {
+      const msg = String(error.message || '');
+      const code = String(error.code || '');
+      if (
+        code === '42P01' ||
+        code === 'PGRST205' ||
+        msg.includes('does not exist') ||
+        msg.includes('schema cache')
+      ) {
+        return { saved: false, skipped: 'MIGRATION_PENDING' };
+      }
+      return { saved: false, skipped: msg || 'PERSIST_FAILED' };
+    }
+    return { saved: true };
+  } catch {
+    return { saved: false, skipped: 'PERSIST_FAILED' };
+  }
 }
 
 export interface PortfolioIntelligenceOpportunityItem {
@@ -571,12 +708,19 @@ export function buildPortfolioIntelligenceContext(params: {
       opportunity_count: 0,
       total_value: 0,
       active_value: 0,
+      active_deal_count: 0,
+      average_active_deal_size: 0,
       risk_adjusted_forecast: 0
     };
     curAgg.opportunity_count += 1;
     curAgg.total_value += dealValue;
     if (!closed) {
       curAgg.active_value += dealValue;
+      curAgg.active_deal_count += 1;
+      curAgg.average_active_deal_size = calculateAverageActiveDealSize(
+        curAgg.active_value,
+        curAgg.active_deal_count
+      );
       const weight =
         typeof assess?.risk_adjusted_winability === 'number'
           ? Math.max(0, Math.min(100, assess.risk_adjusted_winability)) / 100

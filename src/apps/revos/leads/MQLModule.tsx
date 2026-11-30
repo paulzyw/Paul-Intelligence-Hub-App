@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { CampaignForm } from './components/CampaignForm';
 import { MQL_DynamicEvidenceForm } from './components/MQL_DynamicEvidenceForm';
 import { MQL_LeadQualificationForm } from './components/MQL_LeadQualificationForm';
@@ -77,6 +78,7 @@ const MiniScorePieChart: React.FC<{ score: number; status?: string }> = ({ score
 };
 
 export const MQLModule: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [campaigns, setCampaigns] = useState<MQLCampaign[]>([]);
   const [selectedCampaign, setSelectedCampaign] = useState<MQLCampaign | null>(null);
   const [leads, setLeads] = useState<MQLLead[]>([]);
@@ -179,6 +181,61 @@ export const MQLModule: React.FC = () => {
       }
     }
   }, [loading, leads.length, activeTab, view]);
+
+  const handledDeepLinkRef = useRef<string>('');
+  useEffect(() => {
+    const queryStr = searchParams.toString();
+    if (!queryStr || loading) return;
+    if (handledDeepLinkRef.current === queryStr) return;
+
+    const actionParam = searchParams.get('action');
+    const tabParam = searchParams.get('tab');
+    const leadIdParam = searchParams.get('leadId');
+    const colParam = searchParams.get('col') as 'lead' | 'mql' | 'sql' | 'opp' | null;
+
+    if (!actionParam && !tabParam && !leadIdParam) return;
+    handledDeepLinkRef.current = queryStr;
+
+    if (actionParam === 'add_lead') {
+      openManualAddLead();
+      setSearchParams({}, { replace: true });
+      return;
+    }
+
+    if (actionParam === 'qualify_sql' && leadIdParam) {
+      const targetLead = leads.find((l) => l.id === leadIdParam);
+      if (targetLead) {
+        setActiveTab('lead_canvas');
+        handleEditLeadClick(targetLead, 'sql');
+      } else if (leads.length > 0) {
+        setActiveTab('lead_canvas');
+        setView('lead_canvas');
+      }
+      setSearchParams({}, { replace: true });
+      return;
+    }
+
+    if (leadIdParam) {
+      const targetLead = leads.find((l) => l.id === leadIdParam);
+      if (targetLead) {
+        setActiveTab('lead_canvas');
+        handleEditLeadClick(targetLead, colParam || 'lead');
+      }
+      setSearchParams({}, { replace: true });
+      return;
+    }
+
+    if (tabParam === 'lead_canvas') {
+      if (leads.length > 0) {
+        setActiveTab('lead_canvas');
+        setView('lead_canvas');
+      } else {
+        setActiveTab('campaign');
+        setView('campaign_config');
+      }
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, loading, leads, campaigns]);
 
   const loadInitialData = async () => {
     setLoading(true);

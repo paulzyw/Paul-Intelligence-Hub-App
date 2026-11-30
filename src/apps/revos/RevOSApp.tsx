@@ -87,42 +87,7 @@ const MQLModule = lazyWithRetry(() => import('./leads/MQLModule').then(m => ({ d
 const GTMOSModule = lazyWithRetry(() => import('./gtmos/GTMOSModule').then(m => ({ default: m.GTMOSModule })));
 const PipelineModule = lazyWithRetry(() => import('./pipeline/PipelineModule').then(m => ({ default: m.PipelineModule })));
 const RevOSConsole = lazyWithRetry(() => import('../../pages/RevOSConsole').then(m => ({ default: m.RevOSConsole })));
-
-// Placeholder sub-pages for now
-const RevOSDashboard = () => {
-  const { profile, org } = useRevOS();
-  
-  return (
-    <div className="p-4 sm:p-6 md:p-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold mb-1 sm:mb-2 tracking-tight">RevOS Intelligence Dashboard</h1>
-          <p className="text-text-secondary text-xs sm:text-sm">
-            {org ? `Enterprise Layer: ${org.name}` : 'Personal Workspace'}
-          </p>
-        </div>
-        <div className="flex flex-col items-start sm:items-end gap-2 shrink-0">
-          <div className="flex items-center gap-2 px-3 py-1 sm:px-4 sm:py-2 rounded-full bg-accent/10 border border-accent/20">
-            <div className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
-            <span className="text-[10px] font-bold uppercase tracking-widest text-accent">
-              Role: {profile?.role || 'Guest'}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
-        {[ 'Strategic GTM', 'Lead Quality', 'Win Probability' ].map((item) => (
-          <div key={item} className="p-5 sm:p-6 rounded-2xl border border-border bg-bg-surface group hover:border-accent/30 transition-all">
-            <div className="text-accent text-xs sm:text-sm font-medium mb-1.5 sm:mb-2">{item}</div>
-            <div className="text-xl sm:text-2xl font-bold">-- %</div>
-            <div className="text-[10px] sm:text-xs text-text-secondary mt-1 italic">Initializing Intelligence Layer...</div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
+const RevOSDashboardPage = lazyWithRetry(() => import('./dashboard/RevOSDashboardPage').then(m => ({ default: m.RevOSDashboardPage })));
 
 const RevOSModulePlaceholder = ({ title }: { title: string }) => (
   <div className="p-6 sm:p-8 flex flex-col items-center justify-center min-h-[50vh] sm:h-[60vh] text-center">
@@ -400,7 +365,7 @@ function RevOSContent() {
                 </div>
               }>
                 <Routes>
-                  <Route index element={<RevOSDashboard />} />
+                  <Route index element={<RevOSDashboardPage />} />
                   <Route path="gtmos" element={<GTMOSModule />} />
                   <Route path="leads/*" element={<MQLModule />} />
                   <Route path="pipeline/*" element={<PipelineModule />} />

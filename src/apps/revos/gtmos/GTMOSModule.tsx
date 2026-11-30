@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Compass,
@@ -255,6 +256,7 @@ const invokeGtmApi = async (action: string, payload: Record<string, any> = {}) =
 
 export function GTMOSModule() {
   const { profile, org } = useRevOS();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   // Selected state (starts empty — no hardcoded seed auto-created)
   const [projectsList, setProjectsList] = useState<GTMOSProject[]>([]);
@@ -397,6 +399,34 @@ export function GTMOSModule() {
       setSaveState('idle');
     }
   }, [hasProjects, activeStep]);
+
+  useEffect(() => {
+    const createParam = searchParams.get('create');
+    const projectIdParam = searchParams.get('projectId');
+    const resumeParam = searchParams.get('resume');
+    if (!createParam && !projectIdParam) return;
+    if (isInitialLoading) return;
+
+    if (createParam === 'true') {
+      setActiveStep(1);
+      setShowNewProjDialog(true);
+      setSearchParams({}, { replace: true });
+      return;
+    }
+
+    if (projectIdParam) {
+      const target = projectsList.find((p) => p.id === projectIdParam);
+      if (target) {
+        setCurrentProjectId(target.id);
+        const targetStep =
+          resumeParam === 'true'
+            ? Math.min(Math.max(Number(target.currentStep || 1), 1), 22)
+            : 1;
+        setActiveStep(targetStep);
+      }
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, isInitialLoading, projectsList, setSearchParams]);
 
   useEffect(() => {
     if (!projectPendingDelete) return;
@@ -610,6 +640,9 @@ export function GTMOSModule() {
         });
       if (error) throw error;
       setDbStatusMsg('State Locked into Supabase Cloud');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('gtmos_projects_updated'));
+      }
     } catch (err: any) {
       console.error('Trigger sync error:', err);
       setDbStatusMsg('Saved locally (Offline)');
@@ -791,6 +824,9 @@ export function GTMOSModule() {
       }
 
       setProjectPendingDelete(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('gtmos_projects_updated'));
+      }
     } catch (err: any) {
       console.error('Failed to delete GTMOS strategy:', err);
       setDeleteProjectError(err?.message || 'Unable to delete project from Supabase. Please try again.');

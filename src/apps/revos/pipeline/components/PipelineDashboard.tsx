@@ -83,6 +83,12 @@ import {
   OutlookGranularity
 } from './PipelineRevenueOutlookChart';
 import { PipelineAssessmentSnapshot } from '../../types/pipeline';
+import {
+  calculateAverageActiveDealSize,
+  filterPipelineHeatmapRows,
+  getWinabilityCategoryColorClass,
+  persistPipelineDashboardKpis
+} from '../services/revenueIntelligenceService';
 
 type StageKey =
   | 'Initial Pipeline'
@@ -164,6 +170,53 @@ const BUSINESS_SEGMENT_COLORS = [
   '#ec4899', // pink-500
   '#8b5cf6', // violet-500
   '#f97316'  // orange-500
+];
+
+type PlaybookActionStateKey =
+  | 'NOT_STARTED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'BLOCKED'
+  | 'CANCELLED';
+
+const PLAYBOOK_ACTION_STATE_CONFIG: Array<{
+  key: PlaybookActionStateKey;
+  label: string;
+  color: string;
+  textClass: string;
+  labelDecorationClass?: string;
+}> = [
+  {
+    key: 'NOT_STARTED',
+    label: 'Not Started',
+    color: '#94a3b8', // slate-400 (matches TOWS & Actions NOT_STARTED)
+    textClass: 'text-slate-600 dark:text-slate-300'
+  },
+  {
+    key: 'IN_PROGRESS',
+    label: 'In Progress',
+    color: '#38bdf8', // sky-400 (matches TOWS & Actions IN_PROGRESS)
+    textClass: 'text-sky-600 dark:text-sky-400'
+  },
+  {
+    key: 'COMPLETED',
+    label: 'Completed',
+    color: '#10b981', // emerald-500 (matches TOWS & Actions COMPLETED)
+    textClass: 'text-emerald-600 dark:text-emerald-400'
+  },
+  {
+    key: 'BLOCKED',
+    label: 'Blocked',
+    color: '#ef4444', // red-500 (matches TOWS & Actions BLOCKED)
+    textClass: 'text-red-600 dark:text-red-400'
+  },
+  {
+    key: 'CANCELLED',
+    label: 'Cancelled',
+    color: '#71717a', // zinc-500 (matches TOWS & Actions CANCELLED)
+    textClass: 'text-zinc-500 dark:text-zinc-400',
+    labelDecorationClass: 'line-through'
+  }
 ];
 
 const BusinessSegmentTooltip: React.FC<{
@@ -991,14 +1044,14 @@ export const PipelineDashboard: React.FC = () => {
   const [valuationTab, setValuationTab] = useState<'STAGE' | 'OUTLOOK'>('STAGE');
   const [outlookGranularity, setOutlookGranularity] = useState<OutlookGranularity>('QUARTER');
   const [activeKpiTooltip, setActiveKpiTooltip] = useState<{
-    id: 'riskAdjForecast' | 'avgRiskAdjWin' | 'closedWonRevenue';
+    id: 'riskAdjForecast' | 'avgRiskAdjWin' | 'closedWonRevenue' | 'openPlaybookActions';
     top: number;
     left: number;
     placeBelow: boolean;
   } | null>(null);
 
   const openKpiTooltip = (
-    id: 'riskAdjForecast' | 'avgRiskAdjWin' | 'closedWonRevenue',
+    id: 'riskAdjForecast' | 'avgRiskAdjWin' | 'closedWonRevenue' | 'openPlaybookActions',
     target: HTMLElement
   ) => {
     const rect = target.getBoundingClientRect();
@@ -1013,10 +1066,19 @@ export const PipelineDashboard: React.FC = () => {
             )
           )
         : rect.left;
-    const placeBelow = rect.top < 240;
+    const minTopRequired = id === 'openPlaybookActions' ? 405 : 240;
+    const spaceBelow =
+      typeof window !== 'undefined' ? window.innerHeight - rect.bottom - 16 : 600;
+    const placeBelow = rect.top < minTopRequired;
+    const clampedTop =
+      placeBelow && id === 'openPlaybookActions' && spaceBelow < minTopRequired && typeof window !== 'undefined'
+        ? Math.max(16, window.innerHeight - minTopRequired)
+        : placeBelow
+          ? rect.bottom + 8
+          : rect.top - 8;
     setActiveKpiTooltip({
       id,
-      top: placeBelow ? rect.bottom + 8 : rect.top - 8,
+      top: clampedTop,
       left: clampedLeft,
       placeBelow
     });
@@ -1516,7 +1578,9 @@ export const PipelineDashboard: React.FC = () => {
     criticalRisksCount,
     openActionsCount,
     completedActionsCount,
-    totalActionsCount
+    totalActionsCount,
+    actionStatusBreakdown,
+    actionStatusChartSegments
   } = useMemo(() => {
     const scopedPipeIds = new Set<string>();
     const latestAssessmentByPipe = new Map<string, string>();
@@ -1543,6 +1607,35 @@ export const PipelineDashboard: React.FC = () => {
     );
     const completedActions = scopedActions.filter((a) => a.action_status === 'COMPLETED');
 
+    const statusCounts: Record<PlaybookActionStateKey, number> = {
+      NOT_STARTED: 0,
+      IN_PROGRESS: 0,
+      COMPLETED: 0,
+      BLOCKED: 0,
+      CANCELLED: 0
+    };
+
+    scopedActions.forEach((a) => {
+      const normalized = String(a.action_status || 'NOT_STARTED').toUpperCase() as PlaybookActionStateKey;
+      if (normalized in statusCounts) {
+        statusCounts[normalized] += 1;
+      } else {
+        statusCounts.NOT_STARTED += 1;
+      }
+    });
+
+    const total = scopedActions.length;
+    const breakdown = PLAYBOOK_ACTION_STATE_CONFIG.map((cfg) => {
+      const count = statusCounts[cfg.key];
+      const pct = total > 0 ? Math.round((count / total) * 1000) / 10 : 0;
+      return {
+        ...cfg,
+        count,
+        pct,
+        pctLabel: pct.toFixed(1).replace(/\.0$/, '')
+      };
+    });
+
     return {
       activeRisksCount: activeRisks.length,
       criticalRisksCount: activeRisks.filter(
@@ -1550,7 +1643,9 @@ export const PipelineDashboard: React.FC = () => {
       ).length,
       openActionsCount: openActions.length,
       completedActionsCount: completedActions.length,
-      totalActionsCount: scopedActions.length
+      totalActionsCount: total,
+      actionStatusBreakdown: breakdown,
+      actionStatusChartSegments: breakdown.filter((s) => s.count > 0)
     };
   }, [scopedItems, riskRows, actionRows]);
 
@@ -1560,6 +1655,7 @@ export const PipelineDashboard: React.FC = () => {
     const closedLost = globallyFilteredItems.filter((i) => isClosedLostItem(i));
 
     const activeValue = activeDeals.reduce((sum, i) => sum + (i.estimated_value || 0), 0);
+    const avgActiveDealSize = calculateAverageActiveDealSize(activeValue, activeDeals.length);
     const closedWonValue = closedWon.reduce((sum, i) => sum + (i.estimated_value || 0), 0);
 
     const assessedItems = scopedItems.filter((i) => Boolean(i.pipeline_opp?.latest_assessment));
@@ -1599,6 +1695,7 @@ export const PipelineDashboard: React.FC = () => {
       totalDeals: globallyFilteredItems.length,
       activeCount: activeDeals.length,
       activeValue,
+      avgActiveDealSize,
       riskAdjustedForecast: Math.round(riskAdjustedForecast),
       assessedCount: assessedItems.length,
       avgBaseWin,
@@ -1611,6 +1708,50 @@ export const PipelineDashboard: React.FC = () => {
       winRateByValue
     };
   }, [globallyFilteredItems, scopedItems]);
+
+  const lastPersistedKpiSigRef = useRef<string>('');
+
+  useEffect(() => {
+    if (loading || !currentUserId) return;
+    const scopeKey = hasAnyActiveFilter
+      ? `filtered_${JSON.stringify({
+          scope: scopeFilter,
+          ...globalFilters
+        })}`
+      : 'full_portfolio';
+    const sig = [
+      currentUserId,
+      scopeKey,
+      kpis.activeValue,
+      kpis.activeCount,
+      kpis.avgActiveDealSize,
+      kpis.riskAdjustedForecast,
+      kpis.avgRiskAdjWin,
+      kpis.closedWonValue,
+      kpis.closedWonCount,
+      kpis.closedTotal
+    ].join('|');
+
+    if (lastPersistedKpiSigRef.current === sig) return;
+    lastPersistedKpiSigRef.current = sig;
+
+    void persistPipelineDashboardKpis({
+      userId: currentUserId,
+      scopeKey,
+      activePipelineValue: kpis.activeValue,
+      activeDealCount: kpis.activeCount,
+      averageActiveDealSize: kpis.avgActiveDealSize,
+      riskAdjustedForecast: kpis.riskAdjustedForecast,
+      avgRiskAdjustedWinability: kpis.avgRiskAdjWin,
+      closedWonRevenue: kpis.closedWonValue,
+      closedWonCount: kpis.closedWonCount,
+      closedTotalCount: kpis.closedTotal,
+      appliedFilters: {
+        scopeFilter,
+        ...globalFilters
+      }
+    });
+  }, [loading, currentUserId, hasAnyActiveFilter, scopeFilter, globalFilters, kpis]);
 
   const stageChartData = useMemo(() => {
     return STAGE_ORDER.map((st) => {
@@ -2348,7 +2489,7 @@ export const PipelineDashboard: React.FC = () => {
             {formatCompactCurrency(kpis.activeValue)}
           </div>
           <div className="mt-2 text-[10px] font-mono text-text-secondary">
-            Across {kpis.activeCount} active deal{kpis.activeCount === 1 ? '' : 's'}
+            ave. {formatCompactCurrency(kpis.avgActiveDealSize)} across {kpis.activeCount} deal{kpis.activeCount === 1 ? '' : 's'}
           </div>
         </div>
 
@@ -2664,10 +2805,20 @@ export const PipelineDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-bg-primary/60 border border-border/70">
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono text-text-secondary uppercase">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Open Playbook Actions</span>
+                <div
+                  tabIndex={0}
+                  onMouseEnter={(e) => openKpiTooltip('openPlaybookActions', e.currentTarget)}
+                  onMouseLeave={closeKpiTooltip}
+                  onFocus={(e) => openKpiTooltip('openPlaybookActions', e.currentTarget)}
+                  onBlur={closeKpiTooltip}
+                  className="p-3 rounded-xl bg-bg-primary/60 border border-border/70 hover:border-emerald-400/50 focus:outline-none focus:border-emerald-400/60 transition-colors cursor-help group"
+                >
+                  <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono text-text-secondary uppercase">
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <span className="truncate">Open Playbook Actions</span>
+                    </span>
+                    <Info className="h-3 w-3 text-text-secondary/60 group-hover:text-emerald-400 transition-colors shrink-0" />
                   </div>
                   <div className="text-lg font-black font-mono tabular-nums text-text-primary mt-1">
                     {openActionsCount}
@@ -3284,7 +3435,7 @@ export const PipelineDashboard: React.FC = () => {
                   </span>
                 </div>
               </>
-            ) : (
+            ) : activeKpiTooltip.id === 'closedWonRevenue' ? (
               <>
                 <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-2">
                   <span className="font-black text-text-primary uppercase tracking-wide text-[11px] flex items-center gap-1.5">
@@ -3322,6 +3473,90 @@ export const PipelineDashboard: React.FC = () => {
                   <p className="text-[10px] font-mono text-text-secondary leading-relaxed">
                     Closed Kanban Win Rate (${kpis.closedWonValue.toLocaleString('en-US')} / ${kpis.closedTotalValue.toLocaleString('en-US')})
                   </p>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-2">
+                  <span className="font-black text-text-primary uppercase tracking-wide text-[11px] flex items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                    Open Playbook Actions
+                  </span>
+                  <span className="text-[10px] font-mono font-bold text-text-secondary tabular-nums">
+                    {openActionsCount} open · {totalActionsCount} total
+                  </span>
+                </div>
+
+                {totalActionsCount === 0 ? (
+                  <div className="py-6 flex flex-col items-center justify-center text-center space-y-1">
+                    <CheckCircle2 className="h-6 w-6 text-text-secondary/45" />
+                    <div className="text-xs font-bold text-text-primary">No Playbook Actions</div>
+                    <p className="text-[11px] text-text-secondary">
+                      No TOWS execution actions recorded in the current scope.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="relative h-[184px] w-full">
+                    <div className="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center text-center">
+                      <div className="text-xl font-black font-mono tabular-nums text-text-primary leading-none">
+                        {totalActionsCount}
+                      </div>
+                      <div className="text-[10px] font-mono text-text-secondary mt-1">
+                        total action{totalActionsCount === 1 ? '' : 's'}
+                      </div>
+                    </div>
+                    <div className="relative z-10 h-full w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
+                          <Pie
+                            data={actionStatusChartSegments}
+                            dataKey="count"
+                            nameKey="label"
+                            cx="50%"
+                            cy="50%"
+                            startAngle={90}
+                            endAngle={-270}
+                            innerRadius={62}
+                            outerRadius={82}
+                            paddingAngle={0}
+                            stroke="none"
+                            shape={renderRoundedDonutSector}
+                            isAnimationActive={false}
+                          >
+                            {actionStatusChartSegments.map((entry) => (
+                              <Cell key={entry.key} fill={entry.color} />
+                            ))}
+                          </Pie>
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-2.5 border-t border-border/50 space-y-1.5 text-[11px] font-mono">
+                  {actionStatusBreakdown.map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-2 text-text-secondary leading-[18px]"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <span
+                          className="h-2.5 w-2.5 rounded-sm shrink-0"
+                          style={{ backgroundColor: item.color }}
+                        />
+                        <span
+                          className={`font-semibold truncate ${item.textClass} ${
+                            item.labelDecorationClass || ''
+                          }`}
+                        >
+                          {item.label}
+                        </span>
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        <strong className="text-text-primary">{item.count}</strong> ({item.pctLabel}%)
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </>
             )}
@@ -3420,25 +3655,17 @@ const PipelineAssessmentHeatmapSection: React.FC<{
     });
   }, [scopedItems, riskRows]);
 
+  const visibleDims = useMemo(() => {
+    if (dimFilter === 'ALL') return CANONICAL_PADF_DIMS;
+    const match = CANONICAL_PADF_DIMS.filter((d) => d.shortCode === dimFilter);
+    return match.length > 0 ? match : CANONICAL_PADF_DIMS;
+  }, [dimFilter]);
+
   const filteredRows = useMemo(() => {
-    return rows.filter((row) => {
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesName = row.opportunityName.toLowerCase().includes(q) || row.customer.toLowerCase().includes(q);
-        if (!matchesName) return false;
-      }
-
-      if (conditionFilter !== 'ALL') {
-        const matchesCondition = Object.values(row.cellData).some((c: any) => c.semantic === conditionFilter);
-        if (!matchesCondition) return false;
-      }
-
-      if (dimFilter !== 'ALL') {
-        const cell = row.cellData[dimFilter];
-        if (!cell || cell.semantic === 'UNASSESSED') return false;
-      }
-
-      return true;
+    return filterPipelineHeatmapRows(rows, {
+      searchQuery,
+      conditionFilter,
+      dimFilter
     }).sort((a, b) => {
       if (sortBy === 'VALUE') return b.value - a.value;
       if (sortBy === 'WINABILITY') return b.winability - a.winability;
@@ -3459,23 +3686,34 @@ const PipelineAssessmentHeatmapSection: React.FC<{
   }, [searchQuery, conditionFilter, dimFilter, sortBy, filteredRows.length]);
 
   const renderCellBadge = (semantic: string, score: number) => {
-    let bg = 'bg-bg-primary text-text-secondary border-border/60';
+    const isDimmed = conditionFilter !== 'ALL' && semantic !== conditionFilter;
+    let bg = isDimmed
+      ? 'bg-bg-primary/40 text-text-secondary/35 border-border/30 opacity-45'
+      : 'bg-bg-primary text-text-secondary border-border/60';
     let label = '—';
     if (semantic === 'STRONG') {
-      bg = 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40';
+      bg = isDimmed
+        ? 'bg-bg-primary/40 text-text-secondary/40 border-border/30 opacity-45'
+        : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40';
       label = String(score);
     } else if (semantic === 'MODERATE') {
-      bg = 'bg-amber-500/20 text-amber-400 border-amber-500/40';
+      bg = isDimmed
+        ? 'bg-bg-primary/40 text-text-secondary/40 border-border/30 opacity-45'
+        : 'bg-amber-500/20 text-amber-400 border-amber-500/40';
       label = String(score);
     } else if (semantic === 'WEAK') {
-      bg = 'bg-red-500/20 text-red-400 border-red-500/40';
+      bg = isDimmed
+        ? 'bg-bg-primary/40 text-text-secondary/40 border-border/30 opacity-45'
+        : 'bg-red-500/20 text-red-400 border-red-500/40';
       label = String(score);
     } else if (semantic === 'CRITICAL') {
-      bg = 'bg-red-700/30 text-red-300 border-red-700/60';
+      bg = isDimmed
+        ? 'bg-bg-primary/40 text-text-secondary/40 border-border/30 opacity-45'
+        : 'bg-red-700/30 text-red-300 border-red-700/60';
       label = String(score);
     }
     return (
-      <div className={`h-8 w-full rounded border flex items-center justify-center font-mono text-[11px] font-bold ${bg}`}>
+      <div className={`h-8 w-full rounded border flex items-center justify-center font-mono text-[11px] font-bold transition-opacity ${bg}`}>
         {label}
       </div>
     );
@@ -3549,10 +3787,10 @@ const PipelineAssessmentHeatmapSection: React.FC<{
               <th className="sticky left-0 z-30 bg-bg-surface px-4 py-3 font-bold border-r border-border/60 max-w-[220px]">
                 Opportunity ({filteredRows.length})
               </th>
-              {CANONICAL_PADF_DIMS.map((dim) => (
+              {visibleDims.map((dim) => (
                 <th key={dim.shortCode} className="px-2 py-3 text-center border-r border-border/40 min-w-[90px]" title={dim.name}>
                   <div>{dim.shortCode}</div>
-                  <div className="text-[9px] lowercase tracking-normal text-text-secondary truncate max-w-[85px]">
+                  <div className={`text-[9px] lowercase tracking-normal text-text-secondary ${dimFilter === 'ALL' ? 'truncate max-w-[85px]' : 'px-2'}`}>
                     {dim.name}
                   </div>
                 </th>
@@ -3581,7 +3819,7 @@ const PipelineAssessmentHeatmapSection: React.FC<{
                     </Link>
                   </td>
 
-                  {CANONICAL_PADF_DIMS.map((dim) => {
+                  {visibleDims.map((dim) => {
                     const cell = row.cellData[dim.shortCode] || { score: 0, semantic: 'UNASSESSED', narrative: null, dbRow: null };
                     return (
                       <td
@@ -3606,7 +3844,14 @@ const PipelineAssessmentHeatmapSection: React.FC<{
                   })}
 
                   <td className="px-3 py-2 text-center font-mono">
-                    <span className="font-bold text-accent">{row.winability}%</span>
+                    <span
+                      className={`font-bold ${getWinabilityCategoryColorClass(
+                        row.winability,
+                        Boolean(row.assess)
+                      )}`}
+                    >
+                      {row.winability}%
+                    </span>
                   </td>
                 </tr>
               );
@@ -3614,7 +3859,7 @@ const PipelineAssessmentHeatmapSection: React.FC<{
 
             {paginatedRows.length === 0 && (
               <tr>
-                <td colSpan={10} className="py-12 text-center text-xs text-text-secondary">
+                <td colSpan={visibleDims.length + 2} className="py-12 text-center text-xs text-text-secondary">
                   No opportunities match the heatmap search or filter criteria.
                 </td>
               </tr>

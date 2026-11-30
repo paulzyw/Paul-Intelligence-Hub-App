@@ -1192,7 +1192,7 @@ export const PriorityInterventionsSection: React.FC<PriorityInterventionsSection
               </div>
 
               {/* Scrollable Modal Body */}
-              <div className="flex-1 overflow-y-auto space-y-4 pr-1.5 mt-4 text-xs">
+              <div className="flex-1 overflow-y-auto custom-scrollbar-vertical space-y-4 pr-1.5 mt-4 text-xs">
                 {/* Key Snapshot Metrics */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="p-3 bg-bg-primary rounded-xl border border-border/50">

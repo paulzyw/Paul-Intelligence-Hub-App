@@ -1,0 +1,683 @@
+1. Product Vision and Purpose
+1.1 Product Vision
+The RevOS Dashboard is the central workspace presented to users immediately after they enter RevOS.
+It serves as an integrated operational interface that brings together the three core RevOS engines:
+1.	GTM Strategy Management (GTMOS)
+2.	Lead Qualification
+3.	Pipeline Assessment
+Rather than functioning as an independent business intelligence tool or a fourth operational engine, the Dashboard provides users with a consolidated view of their revenue operations, enabling them to:
+•	Understand the current status of their activities across the three engines.
+•	Monitor important operational KPIs.
+•	Access ongoing strategies, leads, and opportunities.
+•	Initiate new activities and workflows.
+•	Navigate between the three engines.
+•	Understand recent developments across their revenue operations.
+1.2 Core Design Principle
+One Revenue Workspace. Three Integrated Engines. One Unified Operational View.
+The Dashboard should provide a consistent entry point into RevOS while preserving the independent functionality and specialized workflows of each engine.
+1.3 Primary User Questions
+The Dashboard should enable users to answer three questions immediately:
+1.	What is happening across my three revenue engines?
+2.	What activities are currently ongoing and require my attention?
+3.	What can I do next?
+All dashboard components should contribute directly to answering at least one of these questions.
+________________________________________
+2. Product Architecture and Scope
+2.1 Three Integrated Engines
+The Dashboard aggregates information from the following engines.
+A. GTMOS
+Purpose:
+Develop and manage structured go-to-market strategies.
+Dashboard information:
+•	Active GTM strategies.
+•	Completed GTM strategies.
+•	Strategy status.
+•	Strategy name and associated business.
+•	Last updated date.
+B. Lead Qualification
+Purpose:
+Evaluate and qualify leads through structured MQL and SQL and Opportunity qualification methodologies.
+Dashboard information:
+•	Active leads.
+•	MQL records.
+•	SQL records.
+•	Opportunity records.
+•	Lead qualification status.
+•	Lead conversion activities.
+•	Leads qualified as opportunities.
+C. Pipeline Assessment
+Purpose:
+Evaluate opportunity winability, monitor pipeline health, identify risks, and manage opportunities through to their final outcomes.
+Dashboard information:
+•	Active opportunities.
+•	Average winability.
+•	High-risk opportunities.
+•	Pipeline value, where available.
+•	Opportunity assessment status.
+•	Last assessment date.
+2.2 Dashboard Architectural Boundary
+The Dashboard is an aggregation and orchestration layer.
+It must NOT:
+•	Reimplement GTMOS reasoning logic.
+•	Reimplement MQL or SQL or Opportunity qualification logic.
+•	Reimplement Pipeline Assessment reasoning and assessment logic.
+•	Maintain independent copies of engine business records.
+•	Introduce alternative KPI calculations that conflict with the underlying engines.
+The Dashboard retrieves and aggregates information from the existing engine data sources.
+All business logic, assessment results, and underlying records remain owned by their respective engines.
+2.3 Cross-Engine Workflow
+The Dashboard should facilitate cross-engine workflows.
+The primary operational relationship is:
+GTM Strategy Development
+↓
+Lead Identification and Qualification
+↓
+MQL
+↓
+SQL
+↓
+Qualified Opportunity
+↓
+Pipeline Assessment
+↓
+Closed Won / Closed Lost
+This represents a potential operational progression, not a mandatory sequence.
+Users must remain able to access and use each engine independently.
+When an SQL is qualified as an opportunity, the existing Lead Qualification-to-Pipeline Assessment integration must be respected, including the established information and evidence inheritance mechanisms.
+The Dashboard must not create a parallel conversion process.
+________________________________________
+3. Dashboard Information Architecture
+The Dashboard consists of five primary sections.
+Section	Component	Primary Purpose
+1	Welcome Header & Quick Actions	Entry point and navigation
+2	Revenue Engine Overview	Consolidated KPI visibility
+3	My Ongoing Activities	Access ongoing work
+4	Start Something New	Initiate new workflows
+5	Recent Activities	Understand recent developments
+The display of Sections 2, 3, and 5 is conditional on available user data.
+Sections 1 and 4 remain available regardless of the user's adoption stage.
+________________________________________
+4. Section 1 – Welcome Header & Quick Actions
+4.1 Purpose
+Provide a personalized entry point into RevOS and immediate access to frequently used actions.
+4.2 UI Components
+Welcome Message
+Title:
+Welcome to RevOS
+Supporting text:
+Your Revenue Operations Workspace.
+Optional dynamic welcome text:
+"Manage your revenue strategies, qualify leads, and strengthen your sales pipeline in one integrated workspace."
+Primary Action
+Button:
+•	Create New
+The button opens a dropdown containing available creation actions.
+Initial actions:
+•	Create New GTM Strategy
+•	Add New Lead
+•	Create New Opportunity, where supported by the existing Pipeline Assessment workflow
+•	Create New Champion, if supported by the existing Champion data model
+The creation actions must navigate to the corresponding existing engine workflows.
+The Dashboard should not introduce duplicate creation forms.
+________________________________________
+5. Section 2 – Revenue Engine Overview
+5.1 Purpose
+Provide a consolidated operational snapshot of the three engines.
+This section contains three KPI cards:
+1.	GTMOS
+2.	Lead Qualification
+3.	Pipeline Assessment
+Each card provides a small number of meaningful indicators and a direct navigation link to its engine.
+5.2 GTMOS KPI Card
+Card Title: GTM Strategy Management
+Primary indicators:
+•	Active Strategies
+•	Completed Strategies
+•	Strategy Status
+Recommended presentation:
+•	Number of active strategies.
+•	Number of completed strategies.
+•	Small status indicator or progress visualization.
+CTA:
+Open GTMOS →
+Clicking the card navigates to the GTMOS workspace.
+5.3 Lead Qualification KPI Card
+Card Title: Lead Qualification
+Primary indicators:
+•	Active Leads
+•	MQLs
+•	SQLs
+Optional indicator:
+•	Lead-to-Opportunity Conversion Rate.
+CTA:
+Open Lead Qualification →
+Clicking the card navigates to the Lead Qualification workspace.
+5.4 Pipeline Assessment KPI Card
+Card Title: Pipeline Assessment
+Primary indicators:
+•	Active Opportunities
+•	Average Winability
+•	High-Risk Opportunities
+Optional indicator:
+•	Total Pipeline Value, when reliable opportunity value data is available.
+CTA:
+Open Pipeline Assessment →
+Clicking the card navigates to the Pipeline Assessment workspace.
+5.5 KPI Calculation Principles
+All KPI values must be retrieved from authoritative engine records.
+The Dashboard must not independently recalculate assessment results.
+Specific rules:
+Active Strategies
+Count of strategies whose underlying status represents active work.
+Completed Strategies
+Count of strategies whose underlying status represents completion.
+Active Leads
+Count of leads currently participating in the qualification workflow.
+MQLs / SQLs
+Count of leads whose latest authoritative qualification status is MQL or SQL, respectively.
+Active Opportunities
+Count of opportunities currently under Pipeline Assessment.
+Average Winability
+Average of the latest valid winability assessment for eligible active opportunities.
+Historical assessments must not be counted as additional opportunities.
+High-Risk Opportunities
+Count of active opportunities whose latest assessment identifies them as high risk according to the existing Pipeline Assessment rules.
+Important:
+The exact status mapping, calculation eligibility, and aggregation rules must be aligned with the existing engine data models before implementation.
+The Dashboard must not invent new business definitions.
+________________________________________
+6. Section 3 – My Ongoing Activities
+6.1 Purpose
+Provide users with direct access to their ongoing work across the three engines.
+This section contains three activity panels.
+A. Ongoing GTM Strategies
+Display:
+•	Strategy Name
+•	Associated Business / Industry, where available
+•	Current Status
+•	Last Updated
+•	Continue Working →
+Recommended display:
+Maximum 3–5 records.
+CTA:
+View All Strategies →
+B. Leads Under Qualification
+Display:
+•	Lead / Company Name
+•	Qualification Stage (MQL / SQL)
+•	Current Qualification Status
+•	Last Updated
+•	Continue Qualification →
+Recommended display:
+Maximum 3–5 records.
+CTA:
+View All Leads →
+C. Opportunities Under Assessment
+Display:
+•	Opportunity Name
+•	Associated Company
+•	Latest Winability
+•	Risk Status
+•	Last Assessment Date
+•	Continue Assessment →
+Recommended display:
+Maximum 3–5 records.
+CTA:
+View All Opportunities →
+6.2 Record Selection and Ordering
+Records should be ordered according to their latest relevant activity.
+The initial recommendation is:
+•	Recently updated records first.
+•	Records requiring attention should be visually identifiable.
+•	Completed or closed records should not appear in ongoing activity panels unless specifically relevant to an existing workflow.
+6.3 Navigation
+Clicking an individual record should navigate directly to its corresponding detail page in the originating engine.
+The Dashboard should preserve the record's identity and context during navigation.
+________________________________________
+7. Section 4 – Start Something New
+7.1 Purpose
+Enable users to initiate new activities without first navigating through the individual engines.
+Section title:
+What Would You Like to Do Next?
+7.2 Initial Action Cards
+Four proposed actions:
+Action 1 – Create New GTM Strategy
+Description:
+Develop a structured go-to-market strategy for your business.
+CTA:
+•	Create GTM Strategy
+Destination:
+Existing entry point within GTMOS engine.
+Action 2 – Add New Lead
+Description:
+Introduce a potential customer into your lead qualification workflow.
+CTA:
+•	Add New Lead
+Destination:
+Existing entry point within lead qualification engine.
+Action 3 – Qualify Lead as Opportunity
+Description:
+Convert a qualified SQL into an opportunity and initiate Pipeline Assessment.
+CTA:
+•	Create Opportunity
+Destination:
+Existing entry point within pipeline assessment engine.
+The workflow must preserve existing information inheritance, evidence inheritance, and opportunity initialization logic.
+
+Action 4 – Create New Champion
+Description:
+Create or introduce a new champion record within the relevant RevOS workflow.
+CTA:
+•	Create Champion
+Destination:
+Existing Champion creation workflow, subject to confirmation of the Champion entity's ownership and data model.
+The Dashboard must not introduce a separate Champion management system.
+
+7.3 Action Availability
+Actions should be available according to the user's permissions and the underlying workflow prerequisites.
+For example:
+•	Create GTM Strategy: Available to authorized users.
+•	Add New Lead: Available to authorized users.
+•	Qualify Lead as Opportunity: Requires an eligible SQL.
+•	Create Champion: Requires the relevant Champion functionality and permissions.
+________________________________________
+8. Section 5 – Recent Activities
+8.1 Purpose
+Provide a consolidated chronological view of important activities across the three engines.
+Section title:
+Recent Activities
+8.2 Activity Examples
+GTMOS:
+•	New GTM strategy created.
+•	GTM strategy updated.
+•	GTM strategy completed.
+Lead Qualification:
+•	New lead added.
+•	Lead qualified as MQL.
+•	Lead qualified as SQL.
+•	SQL converted into opportunity.
+Pipeline Assessment:
+•	New opportunity created.
+•	Opportunity assessment completed.
+•	Opportunity winability updated.
+•	Significant opportunity risk identified.
+•	Opportunity marked Closed Won or Closed Lost.
+8.3 Activity Presentation
+Each activity should contain:
+•	Activity description.
+•	Associated record.
+•	Originating engine.
+•	Date and time.
+Recommended display:
+Five most recent activities.
+CTA:
+View All Activities →
+8.4 Activity Data Source
+The Dashboard should consume existing activity or audit records wherever available.
+If a unified activity aggregation mechanism does not currently exist, its implementation should be evaluated separately.
+The Dashboard must not create artificial activity records merely to populate this section.
+________________________________________
+9. User Adoption States & Conditional Dashboard Rendering
+This is one of the most important requirements of the entire specification.
+The Dashboard must dynamically adapt to the user's actual engagement with the three engines.
+The system must not display empty KPI cards, empty activity panels, or meaningless operational statistics.
+Three primary adoption states are defined.
+9.1 State A – First-Time User
+Definition:
+The user has no relevant business records in any of the three engines.
+This includes:
+•	No GTM strategies.
+•	No Champion records, where applicable.
+•	No leads.
+•	No pipeline opportunities.
+Dashboard presentation:
+Welcome Header
+Displayed.
+Revenue Engine Overview
+The three operational KPI cards are not displayed.
+Instead, present three introductory engine cards.
+Card 1:
+GTMOS
+Build your go-to-market strategy using structured revenue methodologies and AI reasoning.
+CTA: Create GTM Strategy.
+Card 2:
+Lead Qualification
+Identify, evaluate, and qualify potential customers through structured qualification methodologies.
+CTA: Add New Lead.
+Card 3:
+Pipeline Assessment
+Evaluate opportunity winability, identify risks, and strengthen your sales pipeline.
+CTA: Create Opportunity.
+My Ongoing Activities
+Hidden.
+Start Something New
+Displayed through the three introductory engine cards or equivalent creation entry points.
+Recent Activities
+Hidden.
+The first-time user experience should be clean, welcoming, and focused on helping users begin.
+9.2 State B – Progressive Adoption
+Definition:
+The user has started using one or more engines, but has not yet created records in all three.
+For example:
+•	3 GTM strategies.
+•	8 leads.
+•	0 pipeline opportunities.
+The Dashboard must display information independently for each engine.
+Presentation:
+Revenue Engine Overview:
+•	GTMOS KPI Card: Display.
+•	Lead Qualification KPI Card: Display.
+•	Pipeline Assessment KPI Card: Hide operational KPI card.
+My Ongoing Activities:
+•	Ongoing GTM Strategies: Display when applicable.
+•	Leads Under Qualification: Display when applicable.
+•	Opportunities Under Assessment: Hide when no eligible records exist.
+For an engine without data, do not display an empty operational panel.
+The user can still access the corresponding engine through the main navigation and creation actions.
+The same rule applies to every combination of engine adoption.
+9.3 State C – Active User
+Definition:
+The user has relevant records across all three engines.
+Dashboard presentation:
+•	Display all three KPI cards.
+•	Display applicable ongoing activity panels.
+•	Display Start Something New actions.
+•	Display Recent Activities when activity records are available.
+The Dashboard now becomes a consolidated operational workspace.
+9.4 Independent Rendering Logic
+Adoption state must not be determined by a single global condition.
+Instead, each engine should have an independent data availability state.
+Example:
+Engine	Has Records	KPI Card	Activity Panel
+GTMOS	Yes	Display	Display if active records exist
+Lead Qualification	Yes	Display	Display if relevant leads exist
+Pipeline Assessment	No	Hide	Hide
+This approach supports all possible combinations of engine adoption.
+9.5 Important Distinction: No Data vs. No Active Data
+The system must distinguish between:
+No Records
+The user has never created relevant records.
+Records Exist but No Active Records
+The user has historical or completed records but no ongoing activities.
+In the second situation:
+•	The KPI card may still be displayed.
+•	The ongoing activity panel should be hidden if there are no active records.
+•	Historical records remain accessible through the corresponding engine.
+This distinction is important for users whose work has been completed.
+9.6 Adoption State Transition
+The Dashboard should automatically transition between adoption states as users create, update, and complete records.
+No manual configuration should be required.
+For example:
+First-Time User
+↓
+User creates first GTM strategy
+↓
+Progressive Adoption
+↓
+User creates leads
+↓
+Progressive Adoption
+↓
+User converts SQL into opportunity
+↓
+Active User
+These transitions should be based on persisted records, not merely on the number of times an engine has been opened.
+________________________________________
+10. Navigation and Interaction Design
+10.1 Primary Navigation
+The Dashboard must provide clear navigation to:
+•	Dashboard
+•	GTMOS
+•	Lead Qualification
+•	Pipeline Assessment
+Existing RevOS navigation and routing conventions should be preserved.
+10.2 Record Navigation
+Every record displayed on the Dashboard must link to its originating engine record.
+Navigation should preserve the correct record ID and user context.
+10.3 Creation Navigation
+Creation actions must reuse existing engine workflows.
+The Dashboard should act as an entry point, not as a replacement for the engine's creation interface.
+10.4 Quick Action Behavior
+Quick actions should provide immediate navigation to the relevant creation workflow.
+Where prerequisites are required, the system should validate them before initiating the workflow.
+________________________________________
+11. UI/UX Design Requirements
+11.1 Overall Design Direction
+The Dashboard should follow the existing RevOS visual identity.
+Design characteristics:
+•	Clean and minimal.
+•	Professional SaaS interface.
+•	Modern enterprise-oriented appearance.
+•	Clear information hierarchy.
+•	Limited visual decoration.
+•	Consistent spacing and typography.
+•	Minimal animation.
+•	Strong emphasis on readability.
+The Dashboard should not look like a conventional CRM dashboard overloaded with charts and widgets.
+11.2 Layout
+Recommended desktop layout:
+Header
+Welcome message and primary creation action.
+First Content Row
+Three KPI cards arranged horizontally.
+Second Content Area
+Three operational activity panels.
+These can be arranged in a responsive grid or stacked layout depending on available width.
+Third Content Area
+Quick action cards.
+Fourth Content Area
+Recent activity timeline.
+The actual vertical arrangement must prioritize operational visibility and avoid excessive scrolling.
+11.3 KPI Card Design
+Each KPI card should contain:
+•	Engine name.
+•	Primary KPI.
+•	Supporting KPI indicators.
+•	Small visual status indicator where meaningful.
+•	Navigation CTA.
+Avoid large charts, complicated graphs, or excessive numerical information.
+11.4 Activity Panel Design
+Each record should be presented as a compact row.
+Use:
+•	Record name.
+•	Relevant status.
+•	Last updated date.
+•	Navigation affordance.
+Avoid displaying unnecessary descriptive text.
+11.5 Status Visualization
+Use consistent status indicators across the Dashboard.
+Examples:
+•	Active.
+•	In Progress.
+•	Completed.
+•	Attention Required.
+•	High Risk.
+The status labels and colors should follow the existing RevOS design system wherever possible.
+11.6 Responsive Design
+Desktop:
+•	Three KPI cards in one row.
+•	Activity panels arranged in a compact grid.
+•	Quick actions arranged horizontally.
+Tablet:
+•	KPI cards arranged in two columns or another balanced responsive configuration.
+•	Activity panels adapt to available width.
+Mobile:
+•	KPI cards stacked vertically.
+•	Activity panels stacked vertically.
+•	Quick actions arranged in a compact grid or vertical list.
+•	Avoid horizontal scrolling.
+•	Maintain readable KPI values and touch-friendly controls.
+________________________________________
+12. Data Integration & Technical Requirements
+12.1 Data Sources
+The Dashboard must retrieve information from the existing RevOS data architecture.
+Expected sources:
+Dashboard Information	Authoritative Source
+GTM strategies	GTMOS data
+Strategy status	GTMOS data
+Champion records	Existing Champion data model
+Leads	Lead Qualification data
+MQL / SQL / Opportunity status	Lead Qualification data
+Lead conversion	Existing conversion workflow records
+Pipeline Opportunities	Pipeline Assessment data
+Winability	Pipeline Assessment results
+Opportunity risks	Pipeline Assessment results
+Recent activities	Existing activity/audit records
+The exact database tables, views, relationships, and status fields must be verified against the current Supabase schema and application implementation.
+This specification does not prescribe new database table names.
+12.2 Data Aggregation
+The Dashboard should use a unified aggregation approach to retrieve information from the three engines.
+The implementation should:
+•	Minimize unnecessary database requests.
+•	Avoid loading complete engine records when only summary information is needed.
+•	Retrieve only the latest relevant assessment results.
+•	Support pagination or limited record retrieval for activity panels.
+•	Respect the existing Supabase authentication and authorization architecture.
+12.3 User Data Isolation
+All Dashboard data must respect existing user ownership and organizational access permissions.
+Users must only see records they are authorized to access.
+The implementation must not rely solely on frontend filtering for data security.
+Supabase Row Level Security and existing authorization mechanisms must remain effective.
+12.4 Loading States
+The Dashboard should support:
+•	Initial loading state.
+•	Individual section loading.
+•	Graceful loading of independent engine data.
+A temporary failure in one engine must not prevent the other engine sections from rendering.
+12.5 Empty and Error States
+The system must distinguish:
+1.	No records exist.
+2.	Records exist but no active records are available.
+3.	Data is still loading.
+4.	Data retrieval failed.
+5.	The user does not have permission to access the relevant records.
+A retrieval error must never be interpreted as an empty dataset.
+Where one engine fails to load, the other successfully loaded sections should remain available.
+12.6 Data Refresh
+The Dashboard should refresh relevant data when:
+•	The user first enters the Dashboard.
+•	The user returns from an engine after creating or updating records.
+•	Relevant operations have completed successfully.
+A manual refresh mechanism may be provided if consistent with the existing application architecture.
+________________________________________
+13. Performance Requirements
+The Dashboard is the initial page users encounter when entering RevOS.
+Therefore, performance is important.
+Requirements:
+•	Avoid loading unnecessary engine-level details.
+•	Use lightweight aggregation queries.
+•	Load only the records required for dashboard presentation.
+•	Avoid redundant requests.
+•	Avoid blocking the entire Dashboard while waiting for one engine.
+•	Minimize heavy charts and animation libraries.
+•	Use existing application components and shared utilities wherever possible.
+The Dashboard should prioritize fast initial rendering and progressive data presentation.
+________________________________________
+14. Future Extensibility – Revenue Intelligence
+Revenue Intelligence is not part of Dashboard V1.0 implementation.
+However, the architecture should accommodate its future integration.
+As previously conceptualized, Revenue Intelligence will function as an intelligence layer across the three core engines.
+It will analyze:
+•	GTM strategies and their execution outcomes.
+•	Lead qualification results and conversion performance.
+•	Pipeline health and opportunity outcomes.
+•	Relationships between strategic decisions and actual revenue results.
+In a future version, the Dashboard may introduce a section:
+RevOS Revenue Insights
+Potential insights:
+•	GTM strategy execution is progressing, but lead conversion remains below expectations.
+•	Several opportunities show deteriorating winability.
+•	Pipeline risks indicate a potential revenue achievement gap.
+•	Qualification patterns reveal weaknesses in a particular target segment.
+These insights should be generated through the Revenue Intelligence reasoning architecture.
+V1.0 must not implement speculative or independently calculated AI insights.
+The current Dashboard should simply provide an architectural foundation for this future capability.
+________________________________________
+15. Acceptance Criteria
+The Dashboard V1.0 implementation must satisfy the following requirements.
+A. First-Time User Experience
+1.	A user without records in any engine sees the first-time Dashboard experience.
+2.	Empty KPI cards are not displayed.
+3.	Empty activity panels are not displayed.
+4.	Three engine entry points are available.
+5.	Users can initiate supported creation workflows.
+B. Progressive Adoption
+1.	The Dashboard identifies available records independently for each engine.
+2.	An engine with records displays its relevant KPI card.
+3.	An engine without records does not display an empty KPI card.
+4.	Activity panels appear only when relevant records exist.
+5.	A user can have different adoption states across the three engines.
+C. Active User Experience
+1.	All three KPI cards appear when corresponding records exist.
+2.	KPI values reflect authoritative engine data.
+3.	Ongoing records are displayed correctly.
+4.	Users can navigate directly to individual records.
+5.	Recent activities are displayed chronologically.
+D. Cross-Engine Integration
+1.	The Dashboard provides access to all three engines.
+2.	The SQL-to-Opportunity action uses the existing conversion workflow.
+3.	Existing information and evidence inheritance are preserved.
+4.	The Dashboard does not duplicate engine business logic.
+E. Security and Performance
+1.	User data isolation is respected.
+2.	Existing Supabase RLS policies remain effective.
+3.	One engine's loading failure does not block the others.
+4.	Data errors are distinguished from empty states.
+5.	Dashboard loading does not require loading complete engine datasets.
+F. Responsive Experience
+1.	The Dashboard works on desktop, tablet, and mobile.
+2.	KPI cards adapt to screen width.
+3.	Activity panels remain readable.
+4.	No unnecessary horizontal scrolling is introduced.
+________________________________________
+16. V1.0 Implementation Scope and Exclusions
+Included
+•	Dashboard welcome section.
+•	Three engine KPI cards.
+•	Ongoing GTM strategy panel.
+•	Lead qualification activity panel.
+•	Pipeline opportunity activity panel.
+•	Quick creation actions.
+•	Recent activity timeline.
+•	Conditional dashboard rendering.
+•	First-time user experience.
+•	Progressive adoption experience.
+•	Active user experience.
+•	Cross-engine navigation.
+•	Responsive UI.
+•	Data aggregation and error handling.
+Excluded
+•	Revenue Intelligence reasoning and insights.
+•	New GTMOS functionality.
+•	New Lead Qualification functionality.
+•	New Pipeline Assessment functionality.
+•	Independent business intelligence engine.
+•	Advanced revenue forecasting.
+•	Advanced customizable dashboards.
+•	User-configurable KPI builders.
+•	Complex graphical analytics.
+•	New Champion management engine.
+________________________________________
+17. Final Product Design Principles
+The following principles govern the entire Dashboard implementation.
+Principle 1 – Unified Workspace
+The Dashboard is the central entry point for all three RevOS engines.
+Principle 2 – Operational Simplicity
+Display only information that helps users understand their operations or take action.
+Principle 3 – Progressive Information Disclosure
+Dashboard content adapts automatically to the user's actual data and adoption stage.
+Principle 4 – Independent Engine Visibility
+The availability of information in one engine must not determine the visibility of another engine's information.
+Principle 5 – Action-Oriented Design
+Users should be able to resume ongoing work or initiate new workflows without unnecessary navigation.
+Principle 6 – Preserve Engine Ownership
+All business logic and authoritative records remain within their respective engines.
+Principle 7 – Future-Ready Architecture
+The Dashboard should accommodate the future Revenue Intelligence layer without introducing unnecessary complexity into V1.0.
+________________________________________
+18. Product Definition Summary
+The RevOS Dashboard is the unified operational workspace that connects GTMOS, Lead Qualification, and Pipeline Assessment.
+It provides users with a consolidated view of their revenue operations, visibility into ongoing activities, and direct access to important workflows.
+Its presentation dynamically adapts to the user's actual engagement with RevOS, ensuring that new users receive clear starting points while experienced users receive meaningful operational information.
+The Dashboard does not replace the three engines. It connects them, makes their activities visible, and enables users to coordinate their revenue operations through one integrated workspace.
+End of Specification.

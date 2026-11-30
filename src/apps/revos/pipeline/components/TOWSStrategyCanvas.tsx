@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Compass,
+  Check,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   RefreshCw,
   Calendar,
@@ -54,6 +56,65 @@ const TOWS_QUADRANTS: Array<{
   }
 ];
 
+type ActionStatus = PipelineAction['action_status'];
+
+const ACTION_STATUS_ORDER: ActionStatus[] = [
+  'NOT_STARTED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'BLOCKED',
+  'CANCELLED'
+];
+
+const ACTION_STATUS_META: Record<
+  ActionStatus,
+  {
+    codeLabel: string;
+    filterLabel: string;
+    buttonClass: string;
+    optionClass: string;
+    dotClass: string;
+    textDecoration?: string;
+  }
+> = {
+  NOT_STARTED: {
+    codeLabel: 'NOT_STARTED',
+    filterLabel: 'Not Started',
+    buttonClass: 'bg-slate-500/15 border-slate-500/35 text-slate-600 dark:text-slate-300',
+    optionClass: 'text-slate-600 dark:text-slate-300 hover:bg-slate-500/10',
+    dotClass: 'bg-slate-400'
+  },
+  IN_PROGRESS: {
+    codeLabel: 'IN_PROGRESS',
+    filterLabel: 'In Progress',
+    buttonClass: 'bg-sky-500/15 border-sky-500/40 text-sky-600 dark:text-sky-400',
+    optionClass: 'text-sky-600 dark:text-sky-400 hover:bg-sky-500/10',
+    dotClass: 'bg-sky-400'
+  },
+  COMPLETED: {
+    codeLabel: 'COMPLETED',
+    filterLabel: 'Completed',
+    buttonClass: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400',
+    optionClass: 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10',
+    dotClass: 'bg-emerald-400'
+  },
+  BLOCKED: {
+    codeLabel: 'BLOCKED',
+    filterLabel: 'Blocked',
+    buttonClass: 'bg-red-500/15 border-red-500/40 text-red-600 dark:text-red-400',
+    optionClass: 'text-red-600 dark:text-red-400 hover:bg-red-500/10',
+    dotClass: 'bg-red-400'
+  },
+  CANCELLED: {
+    codeLabel: 'CANCELLED',
+    filterLabel: 'Cancelled',
+    buttonClass: 'bg-zinc-500/15 border-zinc-500/35 text-zinc-500 dark:text-zinc-400',
+    optionClass: 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-500/10',
+    dotClass: 'bg-zinc-400',
+    textDecoration: 'line-through'
+  }
+};
+
 export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
   strategies,
   actions,
@@ -62,9 +123,43 @@ export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
 }) => {
   const [savingStrategyId, setSavingStrategyId] = useState<string | null>(null);
   const [savingActionId, setSavingActionId] = useState<string | null>(null);
-  const [actionStatusFilter, setActionStatusFilter] = useState<'ALL' | PipelineAction['action_status']>('ALL');
+  const [actionStatusFilter, setActionStatusFilter] = useState<'ALL' | ActionStatus>('ALL');
+  const [openFilterMenu, setOpenFilterMenu] = useState<boolean>(false);
+  const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const filterMenuRef = useRef<HTMLDivElement>(null);
+  const actionMenuContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!openFilterMenu && !openActionMenuId) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (openFilterMenu && filterMenuRef.current && !filterMenuRef.current.contains(target)) {
+        setOpenFilterMenu(false);
+      }
+      if (
+        openActionMenuId &&
+        actionMenuContainerRef.current &&
+        !actionMenuContainerRef.current.contains(target)
+      ) {
+        setOpenActionMenuId(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenFilterMenu(false);
+        setOpenActionMenuId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openFilterMenu, openActionMenuId]);
 
   const handleStrategyStatus = async (
     strat: PipelineStrategy,
@@ -228,17 +323,93 @@ export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
             </p>
           </div>
 
-          <select
-            value={actionStatusFilter}
-            onChange={(e) => setActionStatusFilter(e.target.value as any)}
-            className="px-3 py-1.5 bg-bg-primary border border-border rounded-xl text-xs text-text-primary focus:outline-none focus:border-accent self-start sm:self-auto"
-          >
-            <option value="ALL">All Actions ({actions.length})</option>
-            <option value="NOT_STARTED">Not Started</option>
-            <option value="IN_PROGRESS">In Progress</option>
-            <option value="COMPLETED">Completed</option>
-            <option value="BLOCKED">Blocked</option>
-          </select>
+          <div className="relative self-start sm:self-auto" ref={filterMenuRef}>
+            <button
+              type="button"
+              onClick={() => setOpenFilterMenu((prev) => !prev)}
+              aria-haspopup="listbox"
+              aria-expanded={openFilterMenu}
+              aria-label="Filter Priority Action Execution Plan by status"
+              className={`inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold focus:outline-none focus:border-accent cursor-pointer transition-colors min-w-[158px] ${
+                actionStatusFilter === 'ALL'
+                  ? 'bg-bg-primary border-border text-text-primary hover:border-text-secondary/40'
+                  : ACTION_STATUS_META[actionStatusFilter].buttonClass
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                {actionStatusFilter !== 'ALL' && (
+                  <span
+                    className={`h-2 w-2 rounded-full shrink-0 ${ACTION_STATUS_META[actionStatusFilter].dotClass}`}
+                  />
+                )}
+                <span
+                  className={
+                    actionStatusFilter !== 'ALL'
+                      ? ACTION_STATUS_META[actionStatusFilter].textDecoration || ''
+                      : ''
+                  }
+                >
+                  {actionStatusFilter === 'ALL'
+                    ? `All Actions (${actions.length})`
+                    : ACTION_STATUS_META[actionStatusFilter].filterLabel}
+                </span>
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 opacity-80 transition-transform ${openFilterMenu ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {openFilterMenu && (
+              <div
+                role="listbox"
+                aria-label="Action status filter options"
+                className="absolute right-0 mt-1.5 w-48 rounded-xl border border-border bg-bg-surface shadow-2xl p-1.5 z-40 space-y-0.5"
+              >
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={actionStatusFilter === 'ALL'}
+                  onClick={() => {
+                    setActionStatusFilter('ALL');
+                    setOpenFilterMenu(false);
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    actionStatusFilter === 'ALL'
+                      ? 'bg-accent/15 text-accent'
+                      : 'text-text-primary hover:bg-bg-primary'
+                  }`}
+                >
+                  <span>All Actions ({actions.length})</span>
+                  {actionStatusFilter === 'ALL' && <Check className="h-3.5 w-3.5 shrink-0" />}
+                </button>
+                {ACTION_STATUS_ORDER.map((statusKey) => {
+                  const meta = ACTION_STATUS_META[statusKey];
+                  const isSelected = actionStatusFilter === statusKey;
+                  return (
+                    <button
+                      key={statusKey}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        setActionStatusFilter(statusKey);
+                        setOpenFilterMenu(false);
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        isSelected ? meta.buttonClass : meta.optionClass
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span className={`h-2 w-2 rounded-full shrink-0 ${meta.dotClass}`} />
+                        <span className={meta.textDecoration || ''}>{meta.filterLabel}</span>
+                      </span>
+                      {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
         {filteredActions.length === 0 ? (
@@ -246,14 +417,21 @@ export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
             No execution actions match the selected filter.
           </div>
         ) : (
-          <div className="space-y-3">
-            {filteredActions.map((act) => {
+          <div className="space-y-3" ref={actionMenuContainerRef}>
+            {filteredActions.map((act, idx) => {
               const isSaving = savingActionId === act.action_id;
               const noteVal = noteDrafts[act.action_id] ?? act.completion_notes ?? '';
+              const currentMeta =
+                ACTION_STATUS_META[act.action_status] ?? ACTION_STATUS_META.NOT_STARTED;
+              const isMenuOpen = openActionMenuId === act.action_id;
+              const openUpward = idx > 1 && idx === filteredActions.length - 1;
+
               return (
                 <div
                   key={act.action_id}
-                  className="p-4 bg-bg-primary border border-border/70 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  className={`p-4 bg-bg-primary border border-border/70 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative ${
+                    isMenuOpen ? 'z-30' : ''
+                  }`}
                 >
                   <div className="space-y-1.5 flex-1">
                     <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono text-text-secondary">
@@ -296,21 +474,71 @@ export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
                       placeholder="Execution notes..."
                       className="px-3 py-1.5 bg-bg-surface border border-border rounded-xl text-xs text-text-primary focus:outline-none focus:border-accent sm:w-48"
                     />
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={act.action_status}
+                    <div className="flex items-center gap-2 relative">
+                      <button
+                        type="button"
                         disabled={isSaving}
-                        onChange={(e) =>
-                          handleActionStatus(act, e.target.value as PipelineAction['action_status'])
+                        onClick={() =>
+                          setOpenActionMenuId((prev) =>
+                            prev === act.action_id ? null : act.action_id
+                          )
                         }
-                        className="px-3 py-1.5 bg-bg-surface border border-border rounded-xl text-xs font-mono font-semibold text-text-primary focus:outline-none focus:border-accent cursor-pointer"
+                        aria-haspopup="listbox"
+                        aria-expanded={isMenuOpen}
+                        aria-label={`Action state: ${currentMeta.codeLabel}`}
+                        className={`inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold focus:outline-none focus:border-accent cursor-pointer transition-colors min-w-[152px] disabled:opacity-60 ${currentMeta.buttonClass}`}
                       >
-                        <option value="NOT_STARTED">NOT_STARTED</option>
-                        <option value="IN_PROGRESS">IN_PROGRESS</option>
-                        <option value="COMPLETED">COMPLETED</option>
-                        <option value="BLOCKED">BLOCKED</option>
-                        <option value="CANCELLED">CANCELLED</option>
-                      </select>
+                        <span className="inline-flex items-center gap-2">
+                          <span className={`h-2 w-2 rounded-full shrink-0 ${currentMeta.dotClass}`} />
+                          <span className={currentMeta.textDecoration || ''}>
+                            {currentMeta.codeLabel}
+                          </span>
+                        </span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 opacity-80 transition-transform ${
+                            isMenuOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {isMenuOpen && (
+                        <div
+                          role="listbox"
+                          aria-label="Select action state"
+                          className={`absolute right-0 w-44 rounded-xl border border-border bg-bg-surface shadow-2xl p-1.5 z-50 space-y-0.5 ${
+                            openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                          }`}
+                        >
+                          {ACTION_STATUS_ORDER.map((statusKey) => {
+                            const meta = ACTION_STATUS_META[statusKey];
+                            const isSelected = act.action_status === statusKey;
+                            return (
+                              <button
+                                key={statusKey}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                onClick={() => {
+                                  setOpenActionMenuId(null);
+                                  if (statusKey !== act.action_status) {
+                                    handleActionStatus(act, statusKey);
+                                  }
+                                }}
+                                className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                  isSelected ? meta.buttonClass : meta.optionClass
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-2">
+                                  <span className={`h-2 w-2 rounded-full shrink-0 ${meta.dotClass}`} />
+                                  <span className={meta.textDecoration || ''}>{meta.codeLabel}</span>
+                                </span>
+                                {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
                       {isSaving && <RefreshCw className="h-3.5 w-3.5 text-accent animate-spin" />}
                     </div>
                   </div>
