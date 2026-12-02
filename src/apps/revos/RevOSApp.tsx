@@ -13,7 +13,8 @@ import {
   Loader2,
   Lock,
   Command,
-  Shield
+  Shield,
+  BrainCircuit
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { RevOSProvider, useRevOS } from './context/RevOSContext';
@@ -88,6 +89,7 @@ const GTMOSModule = lazyWithRetry(() => import('./gtmos/GTMOSModule').then(m => 
 const PipelineModule = lazyWithRetry(() => import('./pipeline/PipelineModule').then(m => ({ default: m.PipelineModule })));
 const RevOSConsole = lazyWithRetry(() => import('../../pages/RevOSConsole').then(m => ({ default: m.RevOSConsole })));
 const RevOSDashboardPage = lazyWithRetry(() => import('./dashboard/RevOSDashboardPage').then(m => ({ default: m.RevOSDashboardPage })));
+const RevenueIntelligenceModule = lazyWithRetry(() => import('./intelligence/RevenueIntelligenceModule').then(m => ({ default: m.RevenueIntelligenceModule })));
 
 const RevOSModulePlaceholder = ({ title }: { title: string }) => (
   <div className="p-6 sm:p-8 flex flex-col items-center justify-center min-h-[50vh] sm:h-[60vh] text-center">
@@ -105,6 +107,7 @@ const navigation = [
   { name: 'GTMOS', path: 'gtmos', icon: Target },
   { name: 'Lead Qualification', path: 'leads', icon: UserCheck },
   { name: 'Pipeline Assessment', path: 'pipeline', icon: PieChart },
+  { name: 'Revenue Intelligence', path: 'revenue-intelligence', icon: BrainCircuit },
   { name: 'Settings', path: 'settings', icon: Settings },
 ];
 
@@ -369,6 +372,7 @@ function RevOSContent() {
                   <Route path="gtmos" element={<GTMOSModule />} />
                   <Route path="leads/*" element={<MQLModule />} />
                   <Route path="pipeline/*" element={<PipelineModule />} />
+                  <Route path="revenue-intelligence/*" element={<RevenueIntelligenceModule />} />
                   <Route path="settings" element={<RevOSModulePlaceholder title="Settings" />} />
                   <Route 
                     path="console/*" 

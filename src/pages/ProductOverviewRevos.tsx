@@ -19,6 +19,7 @@ import {
 import { Link } from 'react-router-dom';
 import { cn } from '../lib/utils';
 import Threads from '../components/Threads';
+import { HeroLayer1Svg } from '../components/HeroLayer1Svg';
 
 const challenges = [
   "Fragmented GTM execution",
@@ -191,12 +192,21 @@ const renderMatrixIcon = (value: string) => {
   return null;
 };
 
+// Adjust horizontal percentage (50% = center, 100% = right edge) to tune Layer 1's right-biased position.
+const HERO_LAYER1_OBJECT_POSITION = 'object-[70%_50%]';
+// Adjust seconds per full 360-degree rotation for each gear (higher = slower/subtler; 0 = paused).
+const HERO_INTELLIGENCE_ROTATE_DURATION_SEC = 50; // clockwise
+const HERO_LEAD_ROTATE_DURATION_SEC = 25; // clockwise
+const HERO_GTM_ROTATE_DURATION_SEC = 15; // counter-clockwise
+const HERO_PIPELINE_ROTATE_DURATION_SEC = 8; // counter-clockwise
+
 export function ProductOverviewRevos() {
   const [activeTab, setActiveTab] = useState<'differences' | 'comparisons'>('differences');
-  const [heroImgSrc, setHeroImgSrc] = useState<string>(() =>
-    `/images/hero_image_ai.webp?v=${import.meta.env.DEV ? Date.now() : '1'}`
+  const [heroLayer0Src, setHeroLayer0Src] = useState<string>(() =>
+    `/images/hero_layer0.svg?v=${import.meta.env.DEV ? Date.now() : '1'}`
   );
-  const [heroImgHidden, setHeroImgHidden] = useState<boolean>(false);
+  const [heroLayer0Hidden, setHeroLayer0Hidden] = useState<boolean>(false);
+  const heroBgRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [isScrolled, setIsScrolled] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -209,6 +219,45 @@ export function ProductOverviewRevos() {
   const [hoveredCapability, setHoveredCapability] = useState<string | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState<{ top: number; left: number; placement: 'left' | 'right' }>({ top: 0, left: 0, placement: 'right' });
   const [hoveredIcon, setHoveredIcon] = useState<{ value: string; top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    const el = heroBgRef.current;
+    if (!el) return;
+
+    const match = HERO_LAYER1_OBJECT_POSITION.match(/\[([^_\]]+)_/);
+    if (match) {
+      el.style.setProperty('--hero-layer1-x', match[1]);
+    }
+
+    const gearConfigs: Array<[string, string, number]> = [
+      ['--hero-gear-duration', '--hero-gear-state', HERO_INTELLIGENCE_ROTATE_DURATION_SEC],
+      ['--hero-lead-duration', '--hero-lead-state', HERO_LEAD_ROTATE_DURATION_SEC],
+      ['--hero-gtm-duration', '--hero-gtm-state', HERO_GTM_ROTATE_DURATION_SEC],
+      ['--hero-pipeline-duration', '--hero-pipeline-state', HERO_PIPELINE_ROTATE_DURATION_SEC],
+    ];
+    let hasActiveGear = false;
+    for (const [durationVar, stateVar, sec] of gearConfigs) {
+      if (sec > 0) {
+        el.style.setProperty(durationVar, `${sec}s`);
+        el.style.setProperty(stateVar, 'running');
+        hasActiveGear = true;
+      } else {
+        el.style.setProperty(stateVar, 'paused');
+      }
+    }
+
+    el.classList.toggle('hero-gear-paused', !hasActiveGear);
+    if (!hasActiveGear || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        el.classList.toggle('hero-gear-paused', !entry.isIntersecting);
+      },
+      { threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     fetch('/business_capability_explanation.json')
@@ -292,31 +341,31 @@ export function ProductOverviewRevos() {
       {/* SECTION 1: Hero Section */}
       <section className="relative z-20 bg-bg-hero-primary pt-32 pb-0">
         {/* Background Layers clipped strictly to the Hero Section bounds */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          {/* Layer 0: Hero background image at the bottom */}
-          {!heroImgHidden && (
+        <div
+          ref={heroBgRef}
+          className="hero-bg-container absolute inset-0 overflow-hidden pointer-events-none"
+        >
+          {/* Layer 0: Hero background SVG at the bottom */}
+          {!heroLayer0Hidden && (
             <img
-              src={heroImgSrc}
+              src={heroLayer0Src}
               alt=""
               aria-hidden="true"
               loading="eager"
               decoding="async"
               onError={() => {
-                if (!heroImgSrc.startsWith('/public/images/')) {
-                  setHeroImgSrc(`/public/images/hero_image_ai.webp?v=${import.meta.env.DEV ? Date.now() : '1'}`);
+                if (!heroLayer0Src.startsWith('/public/images/')) {
+                  setHeroLayer0Src(`/public/images/hero_layer0.svg?v=${import.meta.env.DEV ? Date.now() : '1'}`);
                 } else {
-                  setHeroImgHidden(true);
+                  setHeroLayer0Hidden(true);
                 }
               }}
-              className="absolute inset-0 z-0 h-full w-full object-cover object-[70%_50%] lg:object-right pointer-events-none select-none"
+              className="absolute inset-0 z-0 h-full w-full object-cover object-center blur-[4px] pointer-events-none select-none"
             />
           )}
 
-          {/* Layer 1: bg-hero-primary gradient from left (100% at 0% -> 90% at 60% -> 0% at 100%) */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 z-[1] pointer-events-none bg-[linear-gradient(to_right,var(--bg-hero-primary)_5%,color-mix(in_srgb,var(--bg-hero-primary)_85%,transparent)_40%,color-mix(in_srgb,var(--bg-hero-primary)_0%,transparent)_100%)]"
-          />
+          {/* Layer 1: Hero foreground SVG with accent-colored rotating #intelligence gear */}
+          <HeroLayer1Svg className="hero-layer1-cover" />
         </div>
 
         <div className="mx-auto max-w-7xl px-6 lg:px-8 text-center relative z-10">
@@ -331,7 +380,7 @@ export function ProductOverviewRevos() {
             </h2>
             <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-text-hero-primary mb-6 max-w-3xl leading-[1.1]">
               AI-Native Revenue Intelligence for <br className="hidden md:block" /> 
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-text-hero-primary via-accent to-text-hero-primary bg-[length:200%_auto] animate-gradient">
+              <span className="text-text-hero-primary">
                 Complex B2B Growth
               </span>
             </h1>

@@ -52,7 +52,8 @@ const WORKSPACE_CACHE_PREFIXES = [
   'sql_opportunity_table_deleted_ids',
   'qualification_executive_insights_',
   'revos_gtmos_projects_',
-  'revos_gtmos_active_id_'
+  'revos_gtmos_active_id_',
+  'revos_revenue_intelligence_'
 ];
 
 export const clearAllRevOSWorkspaceCaches = (): void => {

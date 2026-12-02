@@ -833,4 +833,151 @@ test('Pipeline Assessment Heatmap filters jointly by condition and selected PADF
   assert.equal(getWinabilityCategoryColorClass(0, false), 'text-text-secondary');
 });
 
+test('Revenue Intelligence module enforces strict per-user scope and cache isolation across account switches', async () => {
+  const storageMap = new Map<string, string>();
+  const listeners = new Map<string, Array<(e: any) => void>>();
+  const dispatched: string[] = [];
+  const originalWindow = (globalThis as any).window;
+  const originalCustomEvent = (globalThis as any).CustomEvent;
+
+  (globalThis as any).window = {
+    localStorage: {
+      get length() {
+        return storageMap.size;
+      },
+      key: (idx: number) => Array.from(storageMap.keys())[idx] ?? null,
+      getItem: (key: string) => storageMap.get(key) ?? null,
+      setItem: (key: string, val: string) => storageMap.set(key, val),
+      removeItem: (key: string) => storageMap.delete(key)
+    },
+    dispatchEvent: (ev: any) => {
+      dispatched.push(String(ev?.type || ''));
+      for (const fn of listeners.get(ev?.type) || []) fn(ev);
+      return true;
+    },
+    addEventListener: (type: string, fn: (e: any) => void) => {
+      const arr = listeners.get(type) || [];
+      arr.push(fn);
+      listeners.set(type, arr);
+    },
+    removeEventListener: (type: string, fn: (e: any) => void) => {
+      listeners.set(type, (listeners.get(type) || []).filter((x) => x !== fn));
+    }
+  };
+  (globalThis as any).CustomEvent = class {
+    type: string;
+    detail: any;
+    constructor(type: string, init?: { detail?: any }) {
+      this.type = type;
+      this.detail = init?.detail;
+    }
+  };
+
+  const { supabase } = await import('../src/lib/supabase');
+  const originalGetSession = supabase.auth.getSession;
+  const originalGetUser = supabase.auth.getUser;
+  let mockSessionUserId: string | null = null;
+
+  (supabase.auth as any).getSession = async () => ({
+    data: {
+      session: mockSessionUserId ? { user: { id: mockSessionUserId, email: `${mockSessionUserId}@example.com` } } : null
+    },
+    error: null
+  });
+  (supabase.auth as any).getUser = async () => ({
+    data: {
+      user: mockSessionUserId ? { id: mockSessionUserId, email: `${mockSessionUserId}@example.com` } : null
+    },
+    error: null
+  });
+
+  const isolation = await import('../src/apps/revos/utils/userIsolation');
+  const revIntel = await import(
+    '../src/apps/revos/intelligence/services/revenueIntelligenceLayerService'
+  );
+
+  try {
+    isolation.setActiveRevOSUserId(null);
+    const observedUsers: Array<string | null> = [];
+    const unsubscribe = revIntel.subscribeRevenueIntelligenceUserChange((uid) => {
+      observedUsers.push(uid);
+    });
+
+    assert.equal(revIntel.isValidAuthenticatedRevOSUserId(null), false);
+    assert.equal(revIntel.isValidAuthenticatedRevOSUserId(''), false);
+    assert.equal(revIntel.isValidAuthenticatedRevOSUserId('workspace_default'), false);
+    assert.equal(revIntel.isValidAuthenticatedRevOSUserId('uuid-user-a'), true);
+
+    // Without a real Supabase session, even passing an explicit user ID fails closed
+    mockSessionUserId = null;
+    const unauthScope = await revIntel.resolveRevenueIntelligenceUserScope('uuid-user-a');
+    assert.deepEqual(unauthScope, { authorized: false, userId: null });
+    assert.equal(
+      revIntel.writeRevenueIntelligenceScopedState('feedback_draft', { note: 'leak' }, 'workspace_default'),
+      false
+    );
+    assert.equal(
+      revIntel.readRevenueIntelligenceScopedState('feedback_draft', 'workspace_default'),
+      null
+    );
+
+    // Authenticated session for User A succeeds only for User A
+    mockSessionUserId = 'uuid-user-a';
+    isolation.setActiveRevOSUserId('uuid-user-a');
+    const scopeA = await revIntel.resolveRevenueIntelligenceUserScope('uuid-user-a');
+    assert.deepEqual(scopeA, { authorized: true, userId: 'uuid-user-a' });
+
+    // Spoofed/different profile ID cannot override active authenticated user
+    const mismatchedScope = await revIntel.resolveRevenueIntelligenceUserScope('uuid-user-b');
+    assert.deepEqual(mismatchedScope, { authorized: false, userId: null });
+
+    assert.equal(
+      revIntel.writeRevenueIntelligenceScopedState(
+        'patterns_cache',
+        { owner: 'user-a', signal: 'Strong ICP conversion' },
+        'uuid-user-a'
+      ),
+      true
+    );
+    assert.equal(
+      storageMap.has('revos_u_uuid-user-a__revos_revenue_intelligence_patterns_cache'),
+      true
+    );
+    assert.equal(
+      revIntel.readRevenueIntelligenceScopedState('patterns_cache', 'uuid-super-admin'),
+      null
+    );
+
+    // Switching account to super_admin or user B scrubs User A's cached state completely
+    mockSessionUserId = 'uuid-super-admin';
+    isolation.setActiveRevOSUserId('uuid-super-admin');
+    assert.equal(
+      storageMap.has('revos_u_uuid-user-a__revos_revenue_intelligence_patterns_cache'),
+      false
+    );
+    assert.equal(
+      revIntel.readRevenueIntelligenceScopedState('patterns_cache', 'uuid-user-a'),
+      null
+    );
+    assert.deepEqual(observedUsers, ['uuid-user-a', 'uuid-super-admin']);
+
+    unsubscribe();
+  } finally {
+    isolation.setActiveRevOSUserId(null);
+    (supabase.auth as any).getSession = originalGetSession;
+    (supabase.auth as any).getUser = originalGetUser;
+    if (originalWindow === undefined) {
+      delete (globalThis as any).window;
+    } else {
+      (globalThis as any).window = originalWindow;
+    }
+    if (originalCustomEvent === undefined) {
+      delete (globalThis as any).CustomEvent;
+    } else {
+      (globalThis as any).CustomEvent = originalCustomEvent;
+    }
+  }
+});
+
+
 

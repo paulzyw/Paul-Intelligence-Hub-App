@@ -719,3 +719,93 @@ html.dark .custom-scrollbar-horizontal-neutral::-webkit-scrollbar-thumb:hover,
   }
 }
 
+/* ProductOverviewRevos Hero Layer 1 positioning & GPU-composited gear rotation */
+@keyframes heroGearRotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes heroGearRotateCCW {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+.hero-bg-container {
+  container-type: size;
+  contain: layout style paint;
+}
+
+.hero-layer1-cover {
+  position: absolute;
+  top: 50%;
+  left: var(--hero-layer1-x, 70%);
+  z-index: 1;
+  width: max(100cqw, calc(100cqh * 2540 / 947));
+  height: max(100cqh, calc(100cqw * 947 / 2540));
+  transform: translate(calc(-1 * var(--hero-layer1-x, 70%)), -50%);
+  pointer-events: none;
+  user-select: none;
+}
+
+.hero-intelligence-gear {
+  fill: var(--accent);
+  transform-box: view-box;
+  transform-origin: 1936.15px 471.3px;
+  backface-visibility: hidden;
+  will-change: transform;
+  animation: heroGearRotate var(--hero-gear-duration, 45s) linear infinite;
+  animation-play-state: var(--hero-gear-state, running);
+}
+
+.hero-pipeline-gear {
+  transform-box: view-box;
+  transform-origin: 1717.52px 409.33px;
+  backface-visibility: hidden;
+  will-change: transform;
+  animation: heroGearRotateCCW var(--hero-pipeline-duration, 26s) linear infinite;
+  animation-play-state: var(--hero-pipeline-state, running);
+}
+
+.hero-lead-gear {
+  transform-box: view-box;
+  transform-origin: 1797.63px 281.21px;
+  backface-visibility: hidden;
+  will-change: transform;
+  animation: heroGearRotate var(--hero-lead-duration, 36s) linear infinite;
+  animation-play-state: var(--hero-lead-state, running);
+}
+
+.hero-gtm-gear {
+  transform-box: view-box;
+  transform-origin: 2029.12px 286.66px;
+  backface-visibility: hidden;
+  will-change: transform;
+  animation: heroGearRotateCCW var(--hero-gtm-duration, 30s) linear infinite;
+  animation-play-state: var(--hero-gtm-state, running);
+}
+
+.hero-gear-paused .hero-intelligence-gear,
+.hero-gear-paused .hero-pipeline-gear,
+.hero-gear-paused .hero-lead-gear,
+.hero-gear-paused .hero-gtm-gear {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-intelligence-gear,
+  .hero-pipeline-gear,
+  .hero-lead-gear,
+  .hero-gtm-gear {
+    animation: none;
+  }
+}
+
+
