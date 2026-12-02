@@ -19,7 +19,8 @@ import {
 import { Link } from 'react-router-dom';
 import { cn } from '../lib/utils';
 import Threads from '../components/Threads';
-import { HeroLayer1Svg } from '../components/HeroLayer1Svg';
+import { RevosHeroLayer1Svg, type HeroGearId } from '../components/RevosHeroLayer1Svg';
+import { RevosHeroGearTooltip, type HoveredHeroGearState } from '../components/RevosHeroGearTooltip';
 
 const challenges = [
   "Fragmented GTM execution",
@@ -219,6 +220,7 @@ export function ProductOverviewRevos() {
   const [hoveredCapability, setHoveredCapability] = useState<string | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState<{ top: number; left: number; placement: 'left' | 'right' }>({ top: 0, left: 0, placement: 'right' });
   const [hoveredIcon, setHoveredIcon] = useState<{ value: string; top: number; left: number } | null>(null);
+  const [hoveredHeroGear, setHoveredHeroGear] = useState<HoveredHeroGearState | null>(null);
 
   useEffect(() => {
     const el = heroBgRef.current;
@@ -268,6 +270,75 @@ export function ProductOverviewRevos() {
       .then(data => setExplanations(data))
       .catch(err => console.error('Error fetching explanations:', err));
   }, []);
+
+  useEffect(() => {
+    if (!hoveredHeroGear) return;
+    const dismiss = () => setHoveredHeroGear(null);
+    window.addEventListener('scroll', dismiss, { passive: true });
+    return () => window.removeEventListener('scroll', dismiss);
+  }, [hoveredHeroGear]);
+
+  const handleHeroGearEnter = (id: HeroGearId, e: React.MouseEvent<SVGGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+
+    const isIntelligence = id === 'intelligence';
+    const tooltipWidth = isIntelligence ? 224 : 280;
+    const tooltipHeight = isIntelligence ? 76 : 148;
+    const gap = 14;
+
+    let left: number;
+    let top = rect.top + rect.height / 2 - tooltipHeight / 2;
+    let placement: 'left' | 'right' | 'top' | 'bottom' = 'left';
+
+    if (isIntelligence) {
+      if (rect.right + tooltipWidth + gap <= viewportWidth - 12) {
+        left = rect.right + gap;
+        placement = 'right';
+      } else if (rect.left - tooltipWidth - gap >= 12) {
+        left = rect.left - tooltipWidth - gap;
+        placement = 'left';
+      } else {
+        left = rect.left + rect.width / 2 - tooltipWidth / 2;
+        top = rect.top - tooltipHeight - gap;
+        placement = 'top';
+      }
+    } else if (id === 'gtm') {
+      if (rect.right + tooltipWidth + gap <= viewportWidth - 12) {
+        left = rect.right + gap;
+        placement = 'right';
+      } else if (rect.left - tooltipWidth - gap >= 12) {
+        left = rect.left - tooltipWidth - gap;
+        placement = 'left';
+      } else {
+        left = rect.left + rect.width / 2 - tooltipWidth / 2;
+        top = rect.bottom + gap;
+        placement = 'bottom';
+      }
+    } else {
+      if (rect.left - tooltipWidth - gap >= 12) {
+        left = rect.left - tooltipWidth - gap;
+        placement = 'left';
+      } else if (rect.right + tooltipWidth + gap <= viewportWidth - 12) {
+        left = rect.right + gap;
+        placement = 'right';
+      } else {
+        left = rect.left + rect.width / 2 - tooltipWidth / 2;
+        top = rect.bottom + gap;
+        placement = 'bottom';
+      }
+    }
+
+    left = Math.max(12, Math.min(left, viewportWidth - tooltipWidth - 12));
+    top = Math.max(12, Math.min(top, viewportHeight - tooltipHeight - 12));
+
+    setHoveredHeroGear({ id, top, left, placement });
+  };
+
+  const handleHeroGearLeave = () => {
+    setHoveredHeroGear(null);
+  };
 
   const handleIconMouseEnter = (e: React.MouseEvent<HTMLElement>, value: string) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -365,20 +436,25 @@ export function ProductOverviewRevos() {
           )}
 
           {/* Layer 1: Hero foreground SVG with accent-colored rotating #intelligence gear */}
-          <HeroLayer1Svg className="hero-layer1-cover" />
+          <RevosHeroLayer1Svg
+            className="hero-layer1-cover"
+            hoveredGear={hoveredHeroGear?.id ?? null}
+            onGearEnter={handleHeroGearEnter}
+            onGearLeave={handleHeroGearLeave}
+          />
         </div>
 
-        <div className="mx-auto max-w-7xl px-6 lg:px-8 text-center relative z-10">
+        <div className="mx-auto max-w-7xl px-6 lg:px-8 text-center relative z-10 pointer-events-none">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6 }}
-            className="relative z-30 text-left"
+            className="relative z-30 text-left pointer-events-none"
           >
-            <h2 className="text-sm font-bold tracking-[0.2em] uppercase text-accent mb-4">
+            <h2 className="text-sm font-bold tracking-[0.2em] uppercase text-accent mb-4 w-fit pointer-events-auto">
               Intelligence System
             </h2>
-            <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-text-hero-primary mb-6 max-w-3xl leading-[1.1]">
+            <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-text-hero-primary mb-6 max-w-3xl leading-[1.1] w-fit pointer-events-auto">
               AI-Native Revenue Intelligence for <br className="hidden md:block" /> 
               <span className="text-text-hero-primary">
                 Complex B2B Growth
@@ -398,7 +474,7 @@ export function ProductOverviewRevos() {
                 {/*<div className="absolute inset-0 bg-gradient-to-b from-bg-primary/20 via-transparent to-bg-primary/40 pointer-events-none" />
               </div>*/}
               
-              <p className="relative z-10 text-lg md:text-xl text-text-hero-secondary max-w-2xl leading-relaxed font-medium">
+              <p className="relative z-10 text-lg md:text-xl text-text-hero-secondary max-w-2xl leading-relaxed font-medium w-fit pointer-events-auto">
                 RevOS transforms go-to-market strategy, qualification intelligence, and enterprise opportunity execution into one adaptive intelligence system.
               </p>
             </div>
@@ -406,7 +482,7 @@ export function ProductOverviewRevos() {
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-start gap-4">
               <Link 
                 to="/product/revos" 
-                className="group relative px-8 py-4 bg-accent text-black font-bold rounded-full overflow-hidden transition-all hover:scale-105 active:scale-95"
+                className="pointer-events-auto group relative px-8 py-4 bg-accent text-black font-bold rounded-full overflow-hidden transition-all hover:scale-105 active:scale-95"
               >
                 <div className="relative z-10 flex items-center gap-2">
                   Explore RevOS <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
@@ -1230,6 +1306,9 @@ export function ProductOverviewRevos() {
           })()
         )}
       </AnimatePresence>
+
+      {/* Hero Layer 1 Interactive Gear Tooltip */}
+      <RevosHeroGearTooltip hoveredGear={hoveredHeroGear} />
     </div>
   );
 }

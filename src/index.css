@@ -799,13 +799,60 @@ html.dark .custom-scrollbar-horizontal-neutral::-webkit-scrollbar-thumb:hover,
   animation-play-state: paused;
 }
 
+.hero-gear-trigger {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.hero-intelligence-gear,
+.hero-pipeline-gear,
+.hero-lead-gear,
+.hero-gtm-gear {
+  transition: filter 220ms ease;
+}
+
+.hero-gear-trigger:hover .hero-intelligence-gear,
+.hero-intelligence-gear.hero-gear-hovered {
+  filter: brightness(1.16) drop-shadow(0 0 18px color-mix(in srgb, var(--accent) 65%, transparent));
+}
+
+.hero-gear-trigger:hover .hero-gtm-gear,
+.hero-gtm-gear.hero-gear-hovered {
+  filter: brightness(1.14) drop-shadow(0 0 15px rgba(197, 215, 4, 0.55));
+}
+
+.hero-gear-trigger:hover .hero-lead-gear,
+.hero-lead-gear.hero-gear-hovered {
+  filter: brightness(1.16) drop-shadow(0 0 16px rgba(10, 159, 222, 0.65));
+}
+
+.hero-gear-trigger:hover .hero-pipeline-gear,
+.hero-pipeline-gear.hero-gear-hovered {
+  filter: brightness(1.35) drop-shadow(0 0 14px rgba(56, 189, 248, 0.6));
+}
+
+@keyframes aiOrbitalSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ai-tooltip-orbital {
+  animation: aiOrbitalSpin 12s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hero-intelligence-gear,
   .hero-pipeline-gear,
   .hero-lead-gear,
-  .hero-gtm-gear {
+  .hero-gtm-gear,
+  .ai-tooltip-orbital {
     animation: none;
   }
 }
+
 
 

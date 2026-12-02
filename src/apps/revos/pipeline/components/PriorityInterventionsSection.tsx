@@ -97,6 +97,16 @@ interface InterventionRow {
     targetDate?: string;
     source: string;
   }>;
+  towsActions: Array<{
+    id: string;
+    title: string;
+    priority: PriorityTier;
+    status?: string;
+    owner?: string;
+    impact?: string;
+    targetDate?: string;
+    source: string;
+  }>;
   openActionsCount: number;
   priority: PriorityTier;
   priorityRank: number;
@@ -399,6 +409,28 @@ export const PriorityInterventionsSection: React.FC<PriorityInterventionsSection
 
       // Extract Recommended Actions across DB open actions, AI recommended_next_actions, winning strategies, executive summary, and risk mitigations
       const dealActions = actionRows.filter((a) => pid && a.pipeline_id === pid);
+      const sortedDealActions = [...dealActions].sort((a, b) => {
+        const aClosed = a.action_status === 'COMPLETED' || a.action_status === 'CANCELLED' ? 1 : 0;
+        const bClosed = b.action_status === 'COMPLETED' || b.action_status === 'CANCELLED' ? 1 : 0;
+        if (aClosed !== bClosed) return aClosed - bClosed;
+        const pDiff =
+          priorityTierRank(normalizePriorityTier(b.priority)) -
+          priorityTierRank(normalizePriorityTier(a.priority));
+        if (pDiff !== 0) return pDiff;
+        return String(a.target_date || '9999').localeCompare(String(b.target_date || '9999'));
+      });
+
+      const towsActions: InterventionRow['towsActions'] = sortedDealActions.map((a) => ({
+        id: a.action_id,
+        title: String(a.action_description || '').trim() || 'Untitled Action',
+        priority: normalizePriorityTier(a.priority),
+        status: a.action_status,
+        owner: a.action_owner,
+        impact: a.strategic_objective,
+        targetDate: a.target_date,
+        source: 'TOWS & Actions'
+      }));
+
       const openActions = dealActions
         .filter((a) => a.action_status !== 'COMPLETED' && a.action_status !== 'CANCELLED')
         .sort((a, b) => {
@@ -579,6 +611,7 @@ export const PriorityInterventionsSection: React.FC<PriorityInterventionsSection
         recommendedAction,
         recommendedActionSource,
         allActions,
+        towsActions,
         openActionsCount: openActions.length,
         priority,
         priorityRank,
@@ -1324,16 +1357,16 @@ export const PriorityInterventionsSection: React.FC<PriorityInterventionsSection
                   </div>
                 )}
 
-                {/* Full Recommended Actions & Playbook List */}
-                {reviewRow.allActions.length > 0 && (
-                  <div className="p-3.5 rounded-xl bg-bg-primary/70 border border-border/50 space-y-2">
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-text-secondary block">
-                      Action Plan &amp; Playbook Interventions ({reviewRow.allActions.length})
-                    </span>
+                {/* Recommended Actions (TOWS & Actions Execution Plan) */}
+                <div className="p-3.5 rounded-xl bg-bg-primary/70 border border-border/50 space-y-2">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-text-secondary block">
+                    Recommended Actions ({reviewRow.towsActions.length})
+                  </span>
+                  {reviewRow.towsActions.length > 0 ? (
                     <div className="space-y-2">
-                      {reviewRow.allActions.slice(0, 6).map((act, idx) => (
+                      {reviewRow.towsActions.map((act) => (
                         <div
-                          key={idx}
+                          key={act.id}
                           className="p-2.5 rounded-lg border border-border/60 bg-bg-surface/60 space-y-1"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
@@ -1360,8 +1393,12 @@ export const PriorityInterventionsSection: React.FC<PriorityInterventionsSection
                         </div>
                       ))}
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <p className="text-text-secondary">
+                      No actions defined in TOWS &amp; Actions under this opportunity.
+                    </p>
+                  )}
+                </div>
               </div>
 
               {/* Modal Footer */}
