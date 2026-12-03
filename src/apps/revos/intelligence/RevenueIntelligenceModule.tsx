@@ -1,63 +1,71 @@
-import React, { useEffect, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowRight,
+  BookmarkCheck,
   BrainCircuit,
+  CheckCircle2,
   Lock,
-  PieChart,
+  Play,
   RefreshCw,
-  ShieldCheck,
-  Target,
-  TrendingUp,
-  UserCheck
+  Save,
+  X
 } from 'lucide-react';
 import { useRevOS } from '../context/RevOSContext';
-import {
-  isValidAuthenticatedRevOSUserId,
-  resolveRevenueIntelligenceUserScope,
-  subscribeRevenueIntelligenceUserChange
-} from './services/revenueIntelligenceLayerService';
+import { useRevenueIntelligence } from './hooks/useRevenueIntelligence';
+import type { RITabId } from './services/revenueIntelligenceService';
+import type { RIInsightRecord } from './types/revenueIntelligence.types';
+import { AnalysisConfigModal } from './components/AnalysisConfigModal';
+import { CrossEngineTab } from './components/CrossEngineTab';
+import { HistoryTab } from './components/HistoryTab';
+import { InsightDetailDrawer } from './components/InsightDetailDrawer';
+import { OutcomesTab } from './components/OutcomesTab';
+import { OverviewTab } from './components/OverviewTab';
+import { PipelineTab } from './components/PipelineTab';
+import { QualificationTab } from './components/QualificationTab';
+import { RecommendationsActionsTab } from './components/RecommendationsActionsTab';
+import { StrategicTab } from './components/StrategicTab';
+import { formatDateTime } from './components/riFormatters';
+
+const NAV_TABS: Array<{ id: RITabId; label: string }> = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'strategic', label: 'Strategic' },
+  { id: 'qualification', label: 'Qualification' },
+  { id: 'pipeline', label: 'Pipeline' },
+  { id: 'outcomes', label: 'Outcomes' },
+  { id: 'cross_engine', label: 'Cross-Engine' },
+  { id: 'recommendations', label: 'Recommendations & Actions' },
+  { id: 'history', label: 'History' }
+];
 
 export const RevenueIntelligenceModule: React.FC = () => {
   const { profile, org } = useRevOS();
-  const [authorizedUserId, setAuthorizedUserId] = useState<string | null>(() =>
-    isValidAuthenticatedRevOSUserId(profile?.id) ? profile.id : null
-  );
-  const [verifyingScope, setVerifyingScope] = useState<boolean>(true);
+  const ri = useRevenueIntelligence(profile?.id ?? null);
 
-  useEffect(() => {
-    let active = true;
+  const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [selectedInsight, setSelectedInsight] = useState<RIInsightRecord | null>(null);
+  const moduleTopRef = useRef<HTMLDivElement | null>(null);
 
-    const verifyScope = async () => {
-      setVerifyingScope(true);
-      const scope = await resolveRevenueIntelligenceUserScope(profile?.id ?? null);
-      if (!active) return;
-      setAuthorizedUserId(scope.authorized ? scope.userId : null);
-      setVerifyingScope(false);
-    };
+  const handleNavigateRecommendations = () => {
+    ri.setActiveTab('recommendations');
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        let el: HTMLElement | null = moduleTopRef.current?.parentElement ?? null;
+        while (el) {
+          if (el.scrollTop > 0) {
+            el.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+          el = el.parentElement;
+        }
+      });
+    }
+  };
 
-    verifyScope();
-
-    const unsubscribe = subscribeRevenueIntelligenceUserChange((nextUserId) => {
-      if (!active) return;
-      if (!isValidAuthenticatedRevOSUserId(nextUserId)) {
-        setAuthorizedUserId(null);
-      } else if (!profile?.id || nextUserId === profile.id) {
-        setAuthorizedUserId(nextUserId);
-      } else {
-        setAuthorizedUserId(null);
-      }
-    });
-
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [profile?.id]);
-
-  if (verifyingScope) {
+  if (ri.verifyingScope) {
     return (
-      <div className="p-6 sm:p-8 flex flex-col items-center justify-center min-h-[50vh] text-text-secondary space-y-3">
+      <div className="p-6 sm:p-8 flex flex-col items-center justify-center min-h-[55vh] text-text-secondary space-y-3">
         <RefreshCw className="h-6 w-6 animate-spin text-accent" />
         <span className="text-xs font-mono uppercase tracking-wider">
           Verifying Isolated Workspace Scope...
@@ -66,16 +74,14 @@ export const RevenueIntelligenceModule: React.FC = () => {
     );
   }
 
-  if (!authorizedUserId || !profile?.id || authorizedUserId !== profile.id) {
+  if (!ri.authorizedUserId || !profile?.id || ri.authorizedUserId !== profile.id) {
     return (
       <div className="p-6 sm:p-8 flex flex-col items-center justify-center min-h-[55vh] text-center">
-        <div className="max-w-md w-full p-6 sm:p-8 rounded-2xl border border-red-500/25 bg-bg-surface space-y-3">
-          <Lock className="h-9 w-9 text-red-500 mx-auto" />
-          <h1 className="text-lg font-bold text-text-primary">
-            Authentication Required
-          </h1>
+        <div className="max-w-md w-full p-6 sm:p-8 rounded-2xl border border-rose-500/30 bg-bg-surface space-y-3">
+          <Lock className="h-9 w-9 text-rose-500 mx-auto" />
+          <h1 className="text-lg font-bold text-text-primary">Authentication Required</h1>
           <p className="text-xs text-text-secondary leading-relaxed">
-            Revenue Intelligence enforces strict per-user workspace isolation. Sign in with an authenticated RevOS account to access this layer.
+            Revenue Intelligence enforces strict per-user workspace isolation. Sign in with an authenticated RevOS account to access your cross-engine intelligence layer.
           </p>
           <Link
             to="/auth"
@@ -89,123 +95,287 @@ export const RevenueIntelligenceModule: React.FC = () => {
     );
   }
 
+  // Keep drawer insight synchronized with updates such as newly persisted feedback
+  const resolvedDrawerInsight = selectedInsight
+    ? ri.activeRun?.insights.find((i) => i.insight_uid === selectedInsight.insight_uid) ||
+      selectedInsight
+    : null;
+
+  const canSaveActiveRun = Boolean(ri.activeRun && !ri.activeRun.is_saved);
+
   return (
-    <div className="p-4 sm:p-6 md:p-8 max-w-6xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
+    <div ref={moduleTopRef} className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto space-y-6">
+      {/* Page Header & Action Controls */}
+      <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-5">
         <div className="space-y-1.5 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] sm:text-xs font-mono font-bold uppercase tracking-[0.2em] text-accent inline-flex items-center gap-1.5">
-              <BrainCircuit className="h-4 w-4 text-accent shrink-0" />
+          <div className="flex items-center gap-2 text-xs font-mono text-text-secondary flex-wrap">
+            <BrainCircuit className="h-4 w-4 text-accent shrink-0" />
+            <span className="font-bold uppercase tracking-wider text-accent">
               Cross-Engine Intelligence Layer
             </span>
+            <span>·</span>
+            <span>{org ? org.name : 'Personal Workspace'}</span>
+            {ri.activeRun && (
+              <>
+                <span>·</span>
+                <span
+                  className={
+                    ri.activeRun.is_saved
+                      ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                      : 'text-amber-600 dark:text-amber-400 font-semibold'
+                  }
+                >
+                  {ri.activeRun.is_saved
+                    ? `Saved ${formatDateTime(ri.activeRun.saved_at)}`
+                    : 'Unsaved Preview'}
+                </span>
+              </>
+            )}
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-text-primary">
             Revenue Intelligence
           </h1>
           <p className="text-xs sm:text-sm text-text-secondary max-w-2xl">
-            {org ? `Enterprise Layer: ${org.name}` : 'Personal Workspace'} · Cross-engine pattern discovery and optimization feedback across GTMOS, Lead Qualification, and Pipeline Assessment.
+            Synthesizes cross-engine signals across GTMOS, Lead Qualification (MQL / SQL / OQ), and Pipeline Assessment while grounding every finding in verifiable workspace records.
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-border bg-bg-surface text-[11px] font-mono text-text-secondary shrink-0 self-start sm:self-auto">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />
-          <span>Isolated Workspace</span>
-        </div>
-      </div>
+        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+          <button
+            type="button"
+            disabled={ri.refreshingReadiness || ri.isRunningAnalysis}
+            onClick={() => ri.refreshReadiness()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:bg-bg-primary disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${ri.refreshingReadiness ? 'animate-spin' : ''}`} />
+            Refresh Telemetry
+          </button>
 
-      {/* Main Placeholder Overview Card */}
-      <div className="p-6 sm:p-8 rounded-2xl border border-border bg-bg-surface space-y-6">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <div className="p-3.5 rounded-2xl bg-accent/10 border border-accent/25 text-accent shrink-0">
-              <BrainCircuit className="h-7 w-7" />
-            </div>
-            <div className="space-y-2 max-w-2xl">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-bold text-text-primary">
-                  Revenue Pattern Learning &amp; Optimization Feedback
-                </h2>
-                <span className="px-2 py-0.5 rounded-md border border-accent/30 bg-accent/10 text-accent text-[10px] font-mono font-bold uppercase tracking-wider">
-                  Module Placeholder
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
-                This layer is reserved to analyze end-to-end commercial signals across your GTMOS strategies, Lead Qualification funnels, and Pipeline Assessment outcomes—identifying recurring positive drivers, diagnosing friction or failure patterns, and generating targeted optimization guidance.
-              </p>
-            </div>
+          {ri.activeRun && (
+            <button
+              type="button"
+              disabled={!canSaveActiveRun || ri.isSavingAnalysis || ri.isRunningAnalysis}
+              onClick={() => ri.saveActiveRun()}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+                canSaveActiveRun
+                  ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
+                  : 'border border-border bg-bg-surface text-text-secondary opacity-65 cursor-default'
+              }`}
+            >
+              {ri.activeRun.is_saved ? (
+                <>
+                  <BookmarkCheck className="h-3.5 w-3.5" />
+                  Saved
+                </>
+              ) : (
+                <>
+                  <Save className="h-3.5 w-3.5" />
+                  {ri.isSavingAnalysis ? 'Saving...' : 'Save Insights'}
+                </>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={ri.isRunningAnalysis}
+            onClick={() => setConfigModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity whitespace-nowrap shrink-0"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {ri.isRunningAnalysis ? 'Analyzing...' : 'Run Analysis'}
+          </button>
+        </div>
+      </header>
+
+      {/* Banners */}
+      {ri.errorMessage && (
+        <div className="flex items-start justify-between gap-3 p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{ri.errorMessage}</span>
           </div>
+          <button
+            type="button"
+            onClick={ri.clearError}
+            className="p-0.5 hover:opacity-75"
+            aria-label="Dismiss error"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
+      )}
 
-        {/* Cross-Engine Signal Scope Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-          <Link
-            to="/product/revos/gtmos"
-            className="p-4 rounded-xl border border-border bg-bg-primary/50 hover:border-accent/45 hover:bg-accent/5 transition-all group space-y-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-xs font-bold text-text-primary group-hover:text-accent transition-colors">
-                <Target className="h-4 w-4 text-accent shrink-0" />
-                GTMOS Engine
-              </span>
-              <ArrowRight className="h-3.5 w-3.5 text-text-secondary group-hover:text-accent group-hover:translate-x-0.5 transition-all" />
-            </div>
-            <p className="text-[11px] text-text-secondary leading-relaxed">
-              Strategic positioning, readiness signals, and market execution assumptions scoped exclusively to your account.
-            </p>
-          </Link>
-
-          <Link
-            to="/product/revos/leads"
-            className="p-4 rounded-xl border border-border bg-bg-primary/50 hover:border-accent/45 hover:bg-accent/5 transition-all group space-y-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-xs font-bold text-text-primary group-hover:text-accent transition-colors">
-                <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                Lead Qualification Engine
-              </span>
-              <ArrowRight className="h-3.5 w-3.5 text-text-secondary group-hover:text-accent group-hover:translate-x-0.5 transition-all" />
-            </div>
-            <p className="text-[11px] text-text-secondary leading-relaxed">
-              MQL, SQL, and Opportunity conversion trajectories revealing high-yield ICP segments and drop-off points.
-            </p>
-          </Link>
-
-          <Link
-            to="/product/revos/pipeline"
-            className="p-4 rounded-xl border border-border bg-bg-primary/50 hover:border-accent/45 hover:bg-accent/5 transition-all group space-y-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-xs font-bold text-text-primary group-hover:text-accent transition-colors">
-                <PieChart className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                Pipeline Assessment Engine
-              </span>
-              <ArrowRight className="h-3.5 w-3.5 text-text-secondary group-hover:text-accent group-hover:translate-x-0.5 transition-all" />
-            </div>
-            <p className="text-[11px] text-text-secondary leading-relaxed">
-              PADF health dimensions, winability outcomes, SWOT risks, and playbook execution feedback across active and closed deals.
-            </p>
-          </Link>
-        </div>
-
-        {/* Strict Isolation Notice */}
-        <div className="p-4 rounded-xl border border-border/70 bg-bg-primary/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <TrendingUp className="h-4 w-4 text-accent shrink-0 mt-0.5" />
-            <div className="text-xs text-text-secondary leading-relaxed">
-              <span className="font-semibold text-text-primary">Strict Multi-Tenant Isolation Active:</span>{' '}
-              Pattern learning models, positive/negative operational feedback, and workspace intelligence remain strictly bound to your authenticated user identity with zero cross-user or admin bypass access.
-            </div>
+      {ri.statusNotice && (
+        <div className="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{ri.statusNotice}</span>
           </div>
-          <Link
-            to="/product/revos"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-accent hover:underline shrink-0"
+          <button
+            type="button"
+            onClick={ri.clearNotice}
+            className="p-0.5 hover:opacity-75"
+            aria-label="Dismiss notice"
           >
-            Back to Dashboard
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+            <X className="h-4 w-4" />
+          </button>
         </div>
-      </div>
+      )}
+
+      {/* Sub-Navigation Tabs */}
+      <nav
+        aria-label="Revenue Intelligence Views"
+        className="flex items-center gap-1.5 overflow-x-auto border-b border-border pb-2"
+      >
+        {NAV_TABS.map((tab) => {
+          const active = ri.activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => ri.setActiveTab(tab.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                active
+                  ? 'bg-accent text-black font-bold'
+                  : 'text-text-secondary hover:text-text-primary hover:bg-bg-surface'
+              }`}
+            >
+              {tab.label}
+              {tab.id === 'history' && ri.savedAnalyses.length > 0
+                ? ` (${ri.savedAnalyses.length})`
+                : ''}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Active View Body */}
+      {ri.initialLoading ? (
+        <div className="p-10 rounded-2xl border border-border bg-bg-surface flex flex-col items-center justify-center gap-3 text-text-secondary">
+          <RefreshCw className="h-6 w-6 animate-spin text-accent" />
+          <span className="text-xs font-mono">
+            Loading cross-engine readiness, metrics, and saved intelligence runs...
+          </span>
+        </div>
+      ) : (
+        <main>
+          {ri.activeTab === 'overview' && (
+            <OverviewTab
+              kpis={ri.displayKpis}
+              maturity={ri.displayMaturity}
+              activeRun={ri.activeRun}
+              onOpenConfigModal={() => setConfigModalOpen(true)}
+              onSelectInsight={setSelectedInsight}
+              onNavigateRecommendations={handleNavigateRecommendations}
+            />
+          )}
+
+          {ri.activeTab === 'strategic' && (
+            <StrategicTab
+              kpis={ri.displayKpis}
+              maturity={ri.displayMaturity}
+              activeRun={ri.activeRun}
+              onSelectInsight={setSelectedInsight}
+            />
+          )}
+
+          {ri.activeTab === 'qualification' && (
+            <QualificationTab
+              kpis={ri.displayKpis}
+              maturity={ri.displayMaturity}
+              activeRun={ri.activeRun}
+              onSelectInsight={setSelectedInsight}
+            />
+          )}
+
+          {ri.activeTab === 'pipeline' && (
+            <PipelineTab
+              kpis={ri.displayKpis}
+              maturity={ri.displayMaturity}
+              activeRun={ri.activeRun}
+              onSelectInsight={setSelectedInsight}
+            />
+          )}
+
+          {ri.activeTab === 'outcomes' && (
+            <OutcomesTab
+              kpis={ri.displayKpis}
+              maturity={ri.displayMaturity}
+              activeRun={ri.activeRun}
+              onSelectInsight={setSelectedInsight}
+            />
+          )}
+
+          {ri.activeTab === 'cross_engine' && (
+            <CrossEngineTab
+              kpis={ri.displayKpis}
+              maturity={ri.displayMaturity}
+              activeRun={ri.activeRun}
+              onSelectInsight={setSelectedInsight}
+            />
+          )}
+
+          {ri.activeTab === 'recommendations' && (
+            <RecommendationsActionsTab
+              activeRun={ri.activeRun}
+              actions={ri.actions}
+              mutatingRecommendationUid={ri.mutatingRecommendationUid}
+              mutatingActionUid={ri.mutatingActionUid}
+              onDecideRecommendation={ri.decideRecommendation}
+              onCreateAction={ri.createAction}
+              onUpdateActionStatus={ri.updateActionStatus}
+              onDeleteAction={ri.deleteAction}
+              onRecordOutcome={ri.recordActionOutcome}
+            />
+          )}
+
+          {ri.activeTab === 'history' && (
+            <HistoryTab
+              savedAnalyses={ri.savedAnalyses}
+              activeRun={ri.activeRun}
+              authorizedUserId={ri.authorizedUserId}
+              loadingRunId={ri.loadingRunId}
+              deletingRunId={ri.deletingRunId}
+              onLoadRun={async (analysisId) => {
+                const loaded = await ri.loadSavedAnalysis(analysisId);
+                if (loaded) ri.setActiveTab('overview');
+                return loaded;
+              }}
+              onDeleteRun={ri.deleteSavedAnalysis}
+            />
+          )}
+        </main>
+      )}
+
+      {/* Config & Run Modal */}
+      <AnalysisConfigModal
+        open={configModalOpen}
+        onClose={() => setConfigModalOpen(false)}
+        initialConfig={ri.lastConfig}
+        liveKpis={ri.liveKpis}
+        liveMaturity={ri.liveMaturity}
+        isRunning={ri.isRunningAnalysis}
+        runningStageIndex={ri.runningStageIndex}
+        onExecute={async (config) => {
+          const generated = await ri.runAnalysis(config);
+          if (generated) {
+            setConfigModalOpen(false);
+            ri.setActiveTab('overview');
+          }
+        }}
+      />
+
+      {/* Insight Detail Drawer */}
+      <InsightDetailDrawer
+        insight={resolvedDrawerInsight}
+        evidenceRegistry={ri.activeRun?.evidence_registry || []}
+        analysisId={ri.activeRun?.analysis_id}
+        isSavedRun={Boolean(ri.activeRun?.is_saved)}
+        submittingFeedbackUid={ri.submittingFeedbackUid}
+        onClose={() => setSelectedInsight(null)}
+        onSubmitFeedback={ri.submitFeedback}
+      />
     </div>
   );
 };
