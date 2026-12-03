@@ -35,6 +35,7 @@ import { PipelineIntelligenceWorkspace } from './PipelineIntelligenceWorkspace';
 import { OpportunityHandoverDetail } from './OpportunityHandoverDetail';
 import { InitialOpportunityContextSummary } from './InitialOpportunityContextSummary';
 import { PipelineForm } from './PipelineForm';
+import { isCreatedOpportunitySource } from '../utils/sourceCategory';
 
 const resolveIsCreatedSource = (
   opp?: PipelineOpportunity | null,
@@ -46,7 +47,11 @@ const resolveIsCreatedSource = (
   )
     .trim()
     .toLowerCase();
-  return rawSource === 'created' || opp?.source_system === 'RevOS_Pipeline_Direct_Creation';
+  return (
+    isCreatedOpportunitySource({ opportunity: opp, handoverDetail: handover }) ||
+    rawSource === 'created' ||
+    opp?.source_system === 'RevOS_Pipeline_Direct_Creation'
+  );
 };
 
 export interface OpportunityToPipelineProps {
@@ -196,12 +201,20 @@ export const OpportunityToPipeline: React.FC<OpportunityToPipelineProps> = ({
         setHandoverDetail(handoverRes || null);
 
         if (createdSource || resolveIsCreatedSource(opportunity, handoverRes)) {
+          let effectiveSummaryRes = summaryRes;
+          if (!createdSource && !effectiveSummaryRes && opportunity.pipeline_id) {
+            effectiveSummaryRes = await PipelineDataService.getInitialOpportunityContextSummaryStatus(
+              opportunity.pipeline_id
+            ).catch(() => null);
+            if (!mounted) return;
+          }
+
           const resolvedPayload =
-            summaryRes?.summary ??
+            effectiveSummaryRes?.summary ??
             (handoverRes?.initial_opportunity_context_summary as InitialOpportunityContextSummaryPayload | null) ??
             null;
           const resolvedStatus: InitialSummaryStatus =
-            summaryRes?.summary_status ||
+            effectiveSummaryRes?.summary_status ||
             handoverRes?.summary_status ||
             (resolvedPayload?.summary_sections ? 'READY' : 'NOT_GENERATED');
 
@@ -209,27 +222,29 @@ export const OpportunityToPipeline: React.FC<OpportunityToPipelineProps> = ({
           setSummaryPayload(resolvedPayload);
           setSummaryVersion(
             Number(
-              summaryRes?.summary_version ??
+              effectiveSummaryRes?.summary_version ??
                 handoverRes?.summary_version ??
                 resolvedPayload?.summary_metadata?.version ??
                 0
             )
           );
           setSummaryGeneratedAt(
-            summaryRes?.summary_generated_at ??
+            effectiveSummaryRes?.summary_generated_at ??
               handoverRes?.summary_generated_at ??
               resolvedPayload?.summary_metadata?.generated_at ??
               null
           );
           setSummaryHistory(
-            Array.isArray(summaryRes?.summary_history)
-              ? summaryRes.summary_history
+            Array.isArray(effectiveSummaryRes?.summary_history)
+              ? effectiveSummaryRes.summary_history
               : Array.isArray(handoverRes?.summary_history)
                 ? handoverRes.summary_history
                 : []
           );
-          setSummaryIsStale(Boolean(summaryRes?.is_stale ?? handoverRes?.is_stale));
-          setSummaryError(summaryRes?.summary_error ?? handoverRes?.summary_error ?? null);
+          setSummaryIsStale(Boolean(effectiveSummaryRes?.is_stale ?? handoverRes?.is_stale));
+          setSummaryError(
+            effectiveSummaryRes?.summary_error ?? handoverRes?.summary_error ?? null
+          );
           setSavedSummaryMessage(null);
           setSaveSummaryError(null);
         } else {
@@ -474,7 +489,9 @@ export const OpportunityToPipeline: React.FC<OpportunityToPipelineProps> = ({
       <div ref={rootContainerRef} className="p-10 flex flex-col items-center justify-center min-h-[55vh] space-y-3">
         <RefreshCw className="h-7 w-7 text-accent animate-spin" />
         <p className="text-xs font-mono text-text-secondary uppercase tracking-wider">
-          Hydrating PADIF v1.0 Upstream Inheritance & SWOT Matrix...
+          {opportunityId.startsWith('PIPE_DIRECT_')
+            ? 'Loading Initial Opportunity Context Summary & Pipeline Form...'
+            : 'Hydrating PADIF v1.0 Upstream Inheritance & SWOT Matrix...'}
         </p>
       </div>
     );

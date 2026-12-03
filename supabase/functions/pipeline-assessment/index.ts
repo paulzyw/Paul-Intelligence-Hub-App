@@ -6069,8 +6069,14 @@ ${serializedContext}`;
       const startIso = new Date().toISOString();
 
       // Ensure handover detail row exists and transition summary_status -> GENERATING
+      const ownerId =
+        normalizeTextField(pipelineOpp?.created_by) ||
+        normalizeTextField(authCheck?.actorUserId) ||
+        null;
+
       const generatingBasePayload: Record<string, any> = {
         pipeline_id: effectivePipeId,
+        ...(ownerId ? { created_by: ownerId } : {}),
         source: 'Created',
         source_module: handoverRow?.source_module || 'RevOS_Pipeline_Direct_Creation',
         framework_version: handoverRow?.framework_version || 'DIRECT_CREATION_v1.0',
@@ -6090,6 +6096,7 @@ ${serializedContext}`;
         await supabase.from('pipeline_opportunity_handover_details').upsert(
           {
             pipeline_id: effectivePipeId,
+            ...(ownerId ? { created_by: ownerId } : {}),
             source_module: handoverRow?.source_module || 'RevOS_Pipeline_Direct_Creation',
             framework_version: handoverRow?.framework_version || 'DIRECT_CREATION_v1.0',
             handover_lifecycle_state: handoverRow?.handover_lifecycle_state || 'CREATED',

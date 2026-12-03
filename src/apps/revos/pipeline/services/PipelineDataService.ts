@@ -35,6 +35,11 @@ import {
   scopedStorageKey,
   setScopedStorageItem
 } from '../../utils/userIsolation';
+import {
+  isCreatedOpportunitySource,
+  isSyntheticShadowPipelineOpportunity,
+  resolveOpportunitySourceCategory
+} from '../utils/sourceCategory';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isValidUuid = (id?: string | null): id is string => typeof id === 'string' && UUID_REGEX.test(id);
@@ -214,52 +219,84 @@ export class PipelineDataService {
     }
 
     // 1. Check if pipeline_opportunities already has this record for the active user
+    //    Always prioritize an exact pipeline_id match before falling back to opportunity_id / lead_id,
+    //    so synthetic shadow rows that stored a PIPE_DIRECT_* ID in opportunity_id/lead_id cannot hijack lookup.
     let existingPipe: any = null;
-    const lookupFilters = [`pipeline_id.eq.${primaryId}`, `opportunity_id.eq.${primaryId}`];
-    if (leadIdHint) {
-      lookupFilters.push(`lead_id.eq.${leadIdHint}`);
-    } else {
-      lookupFilters.push(`lead_id.eq.${primaryId}`);
-    }
-
-    const { data: pipeMatches, error: pipeErr } = await supabase
+    const { data: exactPipe, error: exactPipeErr } = await supabase
       .from('pipeline_opportunities')
       .select('*')
       .eq('created_by', userId)
-      .or(lookupFilters.join(','))
-      .order('created_at', { ascending: false })
-      .limit(1);
+      .eq('pipeline_id', primaryId)
+      .maybeSingle();
 
-    if (!pipeErr && pipeMatches && pipeMatches.length > 0) {
-      existingPipe = pipeMatches[0];
+    if (exactPipeErr) {
+      throw new Error(`Failed to load pipeline opportunity (${primaryId}): ${exactPipeErr.message}`);
+    }
+
+    if (exactPipe && !isSyntheticShadowPipelineOpportunity(exactPipe)) {
+      existingPipe = exactPipe;
+    }
+
+    if (!existingPipe) {
+      const lookupFilters = [`opportunity_id.eq.${primaryId}`];
+      if (leadIdHint) {
+        lookupFilters.push(`lead_id.eq.${leadIdHint}`);
+      } else {
+        lookupFilters.push(`lead_id.eq.${primaryId}`);
+      }
+
+      const { data: pipeMatches, error: pipeErr } = await supabase
+        .from('pipeline_opportunities')
+        .select('*')
+        .eq('created_by', userId)
+        .or(lookupFilters.join(','))
+        .order('created_at', { ascending: false });
+
+      if (pipeErr) {
+        throw new Error(`Failed to resolve pipeline opportunity (${primaryId}): ${pipeErr.message}`);
+      }
+
+      const validMatches = (pipeMatches || []).filter(
+        (row: any) => !isSyntheticShadowPipelineOpportunity(row)
+      );
+      if (validMatches.length > 0) {
+        existingPipe =
+          validMatches.find((row: any) => isCreatedOpportunitySource({ opportunity: row })) ||
+          validMatches[0];
+      }
     }
 
     if (existingPipe) {
-      const [healedPipe, { data: inheritance }] = await Promise.all([
+      const resolvedPipeSource = resolveOpportunitySourceCategory({ opportunity: existingPipe });
+      const [healedPipe, inheritanceRes] = await Promise.all([
         this.resolveCommercialPipelineStage(existingPipe),
-        supabase
-          .from('pipeline_inheritance')
-          .select('*')
-          .eq('pipeline_id', existingPipe.pipeline_id)
-          .maybeSingle()
+        resolvedPipeSource === 'Created'
+          ? Promise.resolve({ data: null })
+          : supabase
+              .from('pipeline_inheritance')
+              .select('*')
+              .eq('pipeline_id', existingPipe.pipeline_id)
+              .maybeSingle()
       ]);
+
+      const finalSource = resolveOpportunitySourceCategory({ opportunity: healedPipe });
 
       return {
         opportunity: {
           ...healedPipe,
-          source:
-            healedPipe?.source ||
-            (healedPipe?.metadata as any)?.source ||
-            ((healedPipe?.opportunity_id ||
-              healedPipe?.lead_id ||
-              healedPipe?.source_system === 'RevOS_Opportunity_Qualification' ||
-              (healedPipe?.metadata as any)?.upstream_source)
-              ? 'Inherited'
-              : '')
+          source: finalSource
         } as PipelineOpportunity,
-        inheritance: inheritance as PipelineInheritance,
+        inheritance: (finalSource === 'Created' ? null : inheritanceRes.data) as PipelineInheritance,
         isNew: false
       };
+    }
+
+    // Direct pipeline IDs (e.g., PIPE_DIRECT_*) belong exclusively to pipeline_opportunities and must never
+    // fall through into upstream OQ/SQL lookup or synthetic Inherited shadow row creation.
+    if (primaryId.startsWith('PIPE_')) {
+      throw new Error(
+        `Pipeline opportunity "${primaryId}" was not found for your account. Please refresh the Pipeline Canvas and try again.`
+      );
     }
 
     // 2. Resolve true owned opportunities row (primaryId might be opportunities.id OR mql_leads.id)
@@ -301,39 +338,45 @@ export class PipelineDataService {
     if (resolvedLeadId) {
       resolvedFilters.push(`lead_id.eq.${resolvedLeadId}`);
     }
-    const { data: dedupeMatches } = await supabase
+    const { data: dedupeMatches, error: dedupeErr } = await supabase
       .from('pipeline_opportunities')
       .select('*')
       .eq('created_by', userId)
       .or(resolvedFilters.join(','))
-      .order('created_at', { ascending: false })
-      .limit(1);
+      .order('created_at', { ascending: false });
 
-    if (dedupeMatches && dedupeMatches.length > 0) {
-      const matchedPipe = dedupeMatches[0];
-      const [healedPipe, { data: matchedInh }] = await Promise.all([
+    if (dedupeErr) {
+      throw new Error(`Failed to verify existing pipeline opportunity (${resolvedOppId}): ${dedupeErr.message}`);
+    }
+
+    const validDedupeMatches = (dedupeMatches || []).filter(
+      (row: any) => !isSyntheticShadowPipelineOpportunity(row)
+    );
+
+    if (validDedupeMatches.length > 0) {
+      const matchedPipe =
+        validDedupeMatches.find((row: any) => isCreatedOpportunitySource({ opportunity: row })) ||
+        validDedupeMatches[0];
+      const matchedSource = resolveOpportunitySourceCategory({ opportunity: matchedPipe });
+      const [healedPipe, matchedInhRes] = await Promise.all([
         this.resolveCommercialPipelineStage(matchedPipe),
-        supabase
-          .from('pipeline_inheritance')
-          .select('*')
-          .eq('pipeline_id', matchedPipe.pipeline_id)
-          .maybeSingle()
+        matchedSource === 'Created'
+          ? Promise.resolve({ data: null })
+          : supabase
+              .from('pipeline_inheritance')
+              .select('*')
+              .eq('pipeline_id', matchedPipe.pipeline_id)
+              .maybeSingle()
       ]);
+
+      const finalSource = resolveOpportunitySourceCategory({ opportunity: healedPipe });
 
       return {
         opportunity: {
           ...healedPipe,
-          source:
-            healedPipe?.source ||
-            (healedPipe?.metadata as any)?.source ||
-            ((healedPipe?.opportunity_id ||
-              healedPipe?.lead_id ||
-              healedPipe?.source_system === 'RevOS_Opportunity_Qualification' ||
-              (healedPipe?.metadata as any)?.upstream_source)
-              ? 'Inherited'
-              : '')
+          source: finalSource
         } as PipelineOpportunity,
-        inheritance: matchedInh as PipelineInheritance,
+        inheritance: (finalSource === 'Created' ? null : matchedInhRes.data) as PipelineInheritance,
         isNew: false
       };
     }
@@ -363,6 +406,18 @@ export class PipelineDataService {
         ? supabase.from('mql_leads').select('*').eq('id', resolvedLeadId).eq('created_by', userId).maybeSingle()
         : Promise.resolve(emptyRes)
     ]);
+
+    if (
+      !oppDb &&
+      !oppFormRes.data &&
+      !handoverRes.data &&
+      !oppResultRes.data &&
+      !mqlLeadRes.data
+    ) {
+      throw new Error(
+        `Upstream Opportunity or Lead record ("${primaryId}") was not found for your account.`
+      );
+    }
 
     const formRecord = oppFormRes.data || {};
     const session = sessionRes.data || {};
@@ -613,7 +668,14 @@ export class PipelineDataService {
       return [];
     }
 
-    const pipeIds = opportunities.map((o: any) => o.pipeline_id).filter(Boolean);
+    const cleanOpportunities = opportunities.filter(
+      (opp: any) => !isSyntheticShadowPipelineOpportunity(opp)
+    );
+    if (cleanOpportunities.length === 0) {
+      return [];
+    }
+
+    const pipeIds = cleanOpportunities.map((o: any) => o.pipeline_id).filter(Boolean);
     const pipeIdsSet = new Set(pipeIds);
     const { data: assessRows } = await supabase
       .from('pipeline_assessments')
@@ -628,7 +690,7 @@ export class PipelineDataService {
       }
     });
 
-    return opportunities.map(opp => ({
+    return cleanOpportunities.map(opp => ({
       ...opp,
       latest_assessment: assessmentMap.get(opp.pipeline_id)
     }));
@@ -1843,14 +1905,36 @@ export class PipelineDataService {
   ): Promise<PipelineOpportunityHandoverDetail> {
     const userId = await this.assertOwnedPipeline(opportunity.pipeline_id);
     const existing = await this.getOpportunityHandoverDetail(opportunity.pipeline_id);
-    const isCreatedSource =
-      String(opportunity.source || (opportunity.metadata as any)?.source || existing?.source || '')
-        .trim()
-        .toLowerCase() === 'created' ||
-      opportunity.source_system === 'RevOS_Pipeline_Direct_Creation';
+    const isCreatedSource = isCreatedOpportunitySource({
+      opportunity,
+      handoverDetail: existing
+    });
 
-    if (isCreatedSource && existing) {
-      return existing;
+    if (isCreatedSource) {
+      if (existing) {
+        return existing;
+      }
+      const createdCtx =
+        (opportunity.initial_context as CreatedOpportunityContextPayload | undefined) ||
+        ((opportunity.metadata as any)?.initial_context as CreatedOpportunityContextPayload | undefined);
+      return {
+        pipeline_id: opportunity.pipeline_id,
+        source: 'Created',
+        source_module: 'RevOS_Pipeline_Direct_Creation',
+        framework_version: 'DIRECT_CREATION_v1.0',
+        handover_lifecycle_state: 'CREATED',
+        industry: opportunity.industry_name || null,
+        industry_id: opportunity.industry_id || null,
+        revenue_motion: opportunity.revenue_motion_name || null,
+        revenue_motion_id: opportunity.revenue_motion_id || null,
+        initial_opportunity_context: createdCtx,
+        summary_status: 'NOT_GENERATED',
+        padif_package: {},
+        qualification_continuity: {} as OpportunityHandoverQualificationContinuity,
+        canonical_classification: {} as OpportunityHandoverCanonicalClassification,
+        upstream_handover_risks: {} as OpportunityHandoverUpstreamRisks,
+        persisted_in_db: false
+      };
     }
 
     const isObservedSupportingMode =
@@ -2569,7 +2653,7 @@ export class PipelineDataService {
 
     const userId = await this.assertOwnedPipeline(opportunity.pipeline_id);
 
-    // 1. Check dedicated pipeline_form_records and pipeline_opportunities tables in Supabase first
+    // 1. Check dedicated pipeline_form_records, pipeline_opportunities, and pipeline_opportunity_handover_details
     const [{ data: existingForm, error: formErr }, { data: dbPipeRow, error: pipeRowErr }] =
       await Promise.all([
         supabase
@@ -2585,8 +2669,65 @@ export class PipelineDataService {
           .maybeSingle()
       ]);
 
+    const effectivePipeRow = (!pipeRowErr && dbPipeRow ? dbPipeRow : opportunity) as PipelineOpportunity;
+    const effectiveFormRow = (!formErr && existingForm ? existingForm : null) as PipelineFormRecord | null;
+    const preliminaryCreated = isCreatedOpportunitySource({
+      opportunity: effectivePipeRow,
+      handoverDetail,
+      formRecord: effectiveFormRow
+    });
+
+    let resolvedHandover: PipelineOpportunityHandoverDetail | null = handoverDetail || null;
+    if (preliminaryCreated && !resolvedHandover) {
+      resolvedHandover = await this.getOpportunityHandoverDetail(opportunity.pipeline_id).catch(
+        () => null
+      );
+    }
+
+    const isCreatedSource = isCreatedOpportunitySource({
+      opportunity: effectivePipeRow,
+      handoverDetail: resolvedHandover,
+      formRecord: effectiveFormRow
+    });
+
+    const resolvedSource = resolveOpportunitySourceCategory({
+      opportunity: effectivePipeRow,
+      handoverDetail: resolvedHandover,
+      formRecord: effectiveFormRow
+    });
+
+    const createdInitialCtx: Record<string, any> = isCreatedSource
+      ? {
+          ...(typeof (resolvedHandover as any)?.padif_package?.initial_opportunity_context === 'object'
+            ? (resolvedHandover as any).padif_package.initial_opportunity_context
+            : {}),
+          ...(typeof oppMeta?.initial_context === 'object' ? oppMeta.initial_context : {}),
+          ...(typeof (dbPipeRow as any)?.metadata?.initial_context === 'object'
+            ? (dbPipeRow as any).metadata.initial_context
+            : {}),
+          ...(typeof (opportunity as any)?.initial_context === 'object'
+            ? (opportunity as any).initial_context
+            : {}),
+          ...(typeof (dbPipeRow as any)?.initial_context === 'object'
+            ? (dbPipeRow as any).initial_context
+            : {}),
+          ...(typeof (existingForm as any)?.initial_context === 'object'
+            ? (existingForm as any).initial_context
+            : {}),
+          ...(typeof (resolvedHandover as any)?.initial_opportunity_context === 'object'
+            ? (resolvedHandover as any).initial_opportunity_context
+            : {})
+        }
+      : {};
+
     let resolvedCountry =
       (!formErr && existingForm?.country) ||
+      (isCreatedSource
+        ? createdInitialCtx.country ||
+          (dbPipeRow as any)?.country ||
+          (dbPipeRow as any)?.metadata?.country ||
+          ''
+        : '') ||
       opportunity.country ||
       oppMeta.country ||
       '';
@@ -2597,21 +2738,35 @@ export class PipelineDataService {
       '';
     let resolvedSegment =
       (!formErr && existingForm?.business_segment) ||
+      (isCreatedSource
+        ? createdInitialCtx.business_segment ||
+          (dbPipeRow as any)?.business_segment ||
+          (dbPipeRow as any)?.metadata?.business_segment ||
+          ''
+        : '') ||
       opportunity.business_segment ||
       oppMeta.business_segment ||
       '';
     let resolvedProduct =
       (!formErr && existingForm?.product_solution) ||
+      (isCreatedSource
+        ? createdInitialCtx.proposed_solution ||
+          (dbPipeRow as any)?.product_solution ||
+          (dbPipeRow as any)?.metadata?.product_solution ||
+          ''
+        : '') ||
       opportunity.product_solution ||
       oppMeta.product_solution ||
       '';
 
+    // Only retrieve upstream Opportunity Qualification / SQL Qualification records when Source is NOT Created
     const needsUpstreamContext =
-      Boolean(formErr || !existingForm) ||
-      !resolvedCountry ||
-      !resolvedCampaign ||
-      !resolvedSegment ||
-      !resolvedProduct;
+      !isCreatedSource &&
+      (Boolean(formErr || !existingForm) ||
+        !resolvedCountry ||
+        !resolvedCampaign ||
+        !resolvedSegment ||
+        !resolvedProduct);
 
     let upstreamForm: any = {};
     let sqlEditable: any = {};
@@ -2724,33 +2879,10 @@ export class PipelineDataService {
       }
     }
 
-    const dbPipeSource =
-      (!pipeRowErr && (dbPipeRow as any)?.source) ||
-      (!pipeRowErr && (dbPipeRow as any)?.metadata?.source) ||
-      '';
-
-    const resolvedSource =
-      dbPipeSource ||
-      (!formErr && existingForm?.source) ||
-      opportunity.source ||
-      oppMeta.source ||
-      (oppId ||
-      leadId ||
-      (!pipeRowErr && (dbPipeRow as any)?.source_system === 'RevOS_Opportunity_Qualification') ||
-      opportunity.source_system === 'RevOS_Opportunity_Qualification' ||
-      oppMeta.upstream_source
-        ? 'Inherited'
-        : '');
-
-    const isCreatedSource =
-      String(resolvedSource || '').trim().toLowerCase() === 'created' ||
-      opportunity.source_system === 'RevOS_Pipeline_Direct_Creation' ||
-      (!pipeRowErr && (dbPipeRow as any)?.source_system === 'RevOS_Pipeline_Direct_Creation');
-
     if (isCreatedSource && !resolvedProduct) {
       let createdProposedSolution =
-        handoverDetail?.initial_opportunity_context?.proposed_solution ||
-        (handoverDetail?.padif_package as any)?.initial_opportunity_context?.proposed_solution ||
+        resolvedHandover?.initial_opportunity_context?.proposed_solution ||
+        (resolvedHandover?.padif_package as any)?.initial_opportunity_context?.proposed_solution ||
         (!pipeRowErr && (dbPipeRow as any)?.initial_context?.proposed_solution) ||
         (!pipeRowErr && (dbPipeRow as any)?.metadata?.initial_context?.proposed_solution) ||
         (!formErr && (existingForm as any)?.initial_context?.proposed_solution) ||
@@ -2782,11 +2914,64 @@ export class PipelineDataService {
         typeof existingForm.deal_value === 'number'
           ? existingForm.deal_value
           : parseFloat(String(existingForm.estimated_revenue || '0').replace(/[^0-9.]/g, '')) || 0;
+      const effectiveDealVal =
+        revNum > 0
+          ? revNum
+          : isCreatedSource
+            ? Number(createdInitialCtx.estimated_revenue ?? (dbPipeRow as any)?.deal_value ?? opportunity.deal_value ?? 0) || 0
+            : 0;
+      const effectiveCurrencySymbol =
+        existingForm.currency_symbol ||
+        (isCreatedSource ? createdInitialCtx.currency_symbol : '') ||
+        currencyCodeToSymbol(
+          existingForm.estimated_revenue ||
+            (isCreatedSource ? createdInitialCtx.currency : undefined) ||
+            (dbPipeRow as any)?.currency ||
+            opportunity.currency
+        );
       return {
         ...(existingForm as PipelineFormRecord),
-        currency_symbol: existingForm.currency_symbol || currencyCodeToSymbol(existingForm.estimated_revenue),
-        deal_value: revNum,
-        expected_close_date: normalizeDateStr(existingForm.expected_close_date),
+        company_name:
+          existingForm.company_name ||
+          (isCreatedSource ? createdInitialCtx.company_name || (dbPipeRow as any)?.customer_name : '') ||
+          opportunity.customer_name ||
+          '',
+        opportunity_name:
+          existingForm.opportunity_name ||
+          (isCreatedSource ? createdInitialCtx.opportunity_name || (dbPipeRow as any)?.opportunity_name : '') ||
+          opportunity.opportunity_name ||
+          '',
+        opportunity_owner:
+          existingForm.opportunity_owner ||
+          (isCreatedSource ? createdInitialCtx.opportunity_owner || (dbPipeRow as any)?.opportunity_owner : '') ||
+          opportunity.opportunity_owner ||
+          'Senior Enterprise AE',
+        opportunity_stage:
+          existingForm.opportunity_stage ||
+          (isCreatedSource ? createdInitialCtx.opportunity_stage || (dbPipeRow as any)?.sales_stage : '') ||
+          opportunity.sales_stage ||
+          'Emerging Opportunity',
+        pipeline_stage:
+          existingForm.pipeline_stage ||
+          (isCreatedSource ? createdInitialCtx.pipeline_stage || (dbPipeRow as any)?.pipeline_stage : '') ||
+          opportunity.pipeline_stage ||
+          'Qualification',
+        industry:
+          existingForm.industry ||
+          (isCreatedSource ? createdInitialCtx.industry || (dbPipeRow as any)?.industry_name : '') ||
+          opportunity.industry_name ||
+          'Enterprise Software',
+        revenue_motion:
+          existingForm.revenue_motion ||
+          (isCreatedSource ? createdInitialCtx.revenue_motion || (dbPipeRow as any)?.revenue_motion_name : '') ||
+          opportunity.revenue_motion_name ||
+          'Digital Solution Selling',
+        currency_symbol: effectiveCurrencySymbol,
+        deal_value: effectiveDealVal,
+        expected_close_date: normalizeDateStr(
+          existingForm.expected_close_date ||
+            (isCreatedSource ? createdInitialCtx.expected_closing_date || (dbPipeRow as any)?.expected_close_date : '')
+        ),
         country: resolvedCountry,
         campaign_assignment: resolvedCampaign,
         business_segment: resolvedSegment,
@@ -2795,7 +2980,78 @@ export class PipelineDataService {
       };
     }
 
-    const cc = handoverDetail?.canonical_classification;
+    if (isCreatedSource) {
+      const createdDealValue =
+        Number(
+          createdInitialCtx.estimated_revenue ??
+            (dbPipeRow as any)?.deal_value ??
+            opportunity.deal_value ??
+            0
+        ) || 0;
+      const createdCurrencySymbol =
+        (typeof createdInitialCtx.currency_symbol === 'string' && createdInitialCtx.currency_symbol.trim()) ||
+        currencyCodeToSymbol(
+          createdInitialCtx.currency || (dbPipeRow as any)?.currency || opportunity.currency
+        );
+      const formattedCreatedRevenue = `${createdCurrencySymbol}${new Intl.NumberFormat('en-US').format(createdDealValue)}`;
+
+      return {
+        pipeline_id: opportunity.pipeline_id,
+        company_name:
+          createdInitialCtx.company_name ||
+          (dbPipeRow as any)?.customer_name ||
+          opportunity.customer_name ||
+          '',
+        opportunity_name:
+          createdInitialCtx.opportunity_name ||
+          (dbPipeRow as any)?.opportunity_name ||
+          opportunity.opportunity_name ||
+          '',
+        opportunity_owner:
+          createdInitialCtx.opportunity_owner ||
+          (dbPipeRow as any)?.opportunity_owner ||
+          opportunity.opportunity_owner ||
+          'Senior Enterprise AE',
+        opportunity_stage:
+          createdInitialCtx.opportunity_stage ||
+          (dbPipeRow as any)?.sales_stage ||
+          opportunity.sales_stage ||
+          'Emerging Opportunity',
+        estimated_revenue: formattedCreatedRevenue,
+        currency_symbol: createdCurrencySymbol,
+        deal_value: createdDealValue,
+        pipeline_stage:
+          createdInitialCtx.pipeline_stage ||
+          (dbPipeRow as any)?.pipeline_stage ||
+          opportunity.pipeline_stage ||
+          'Qualification',
+        expected_close_date: normalizeDateStr(
+          createdInitialCtx.expected_closing_date ||
+            (dbPipeRow as any)?.expected_close_date ||
+            opportunity.expected_close_date
+        ),
+        country: resolvedCountry,
+        campaign_assignment: resolvedCampaign,
+        business_segment: resolvedSegment,
+        product_solution: resolvedProduct,
+        source: 'Created',
+        industry:
+          createdInitialCtx.industry ||
+          resolvedHandover?.industry ||
+          (dbPipeRow as any)?.industry_name ||
+          opportunity.industry_name ||
+          'Enterprise Software',
+        revenue_motion:
+          createdInitialCtx.revenue_motion ||
+          resolvedHandover?.revenue_motion ||
+          (dbPipeRow as any)?.revenue_motion_name ||
+          opportunity.revenue_motion_name ||
+          'Digital Solution Selling',
+        form_status: 'Saved'
+      };
+    }
+
+    const cc = resolvedHandover?.canonical_classification;
 
     const rawEstimated =
       upstreamForm.estimated_revenue ||
@@ -2941,8 +3197,11 @@ export class PipelineDataService {
       updated_at: nowIso
     };
 
-    const resolvedSourceVal =
-      formInput.source !== undefined ? formInput.source.trim() : 'Inherited';
+    const resolvedSourceVal = isCreatedOpportunitySource({ opportunity })
+      ? 'Created'
+      : formInput.source?.trim() ||
+        resolveOpportunitySourceCategory({ opportunity }) ||
+        'Inherited';
 
     const fullDbFormPayload = {
       ...baseDbFormPayload,
@@ -3332,6 +3591,7 @@ export class PipelineDataService {
     if (oppErr && isMissingColumnOrSchemaErr(oppErr)) {
       const fallbackOppPayload: Record<string, unknown> = {
         ...baseOppPayload,
+        created_by: activeUserId,
         source: 'Created',
         country: initialContextPayload.country || null,
         business_segment: initialContextPayload.business_segment || null,
@@ -3348,11 +3608,28 @@ export class PipelineDataService {
       if (oppErr && isMissingColumnOrSchemaErr(oppErr)) {
         const retry2 = await supabase
           .from('pipeline_opportunities')
-          .upsert(baseOppPayload, { onConflict: 'pipeline_id' })
+          .upsert(
+            {
+              ...baseOppPayload,
+              created_by: activeUserId,
+              source: 'Created'
+            },
+            { onConflict: 'pipeline_id' }
+          )
           .select()
           .single();
         savedOppRow = retry2.data;
         oppErr = retry2.error;
+
+        if (oppErr && isMissingColumnOrSchemaErr(oppErr)) {
+          const retry3 = await supabase
+            .from('pipeline_opportunities')
+            .upsert(baseOppPayload, { onConflict: 'pipeline_id' })
+            .select()
+            .single();
+          savedOppRow = retry3.data;
+          oppErr = retry3.error;
+        }
       }
     }
 
@@ -3403,6 +3680,7 @@ export class PipelineDataService {
         .upsert(
           {
             ...baseFormPayload,
+            created_by: activeUserId,
             source: 'Created',
             country: initialContextPayload.country || null,
             business_segment: initialContextPayload.business_segment || null,
@@ -3418,11 +3696,28 @@ export class PipelineDataService {
       if (formErr && isMissingColumnOrSchemaErr(formErr)) {
         const retryForm2 = await supabase
           .from('pipeline_form_records')
-          .upsert(baseFormPayload, { onConflict: 'pipeline_id' })
+          .upsert(
+            {
+              ...baseFormPayload,
+              created_by: activeUserId,
+              source: 'Created'
+            },
+            { onConflict: 'pipeline_id' }
+          )
           .select()
           .single();
         savedFormRow = retryForm2.data;
         formErr = retryForm2.error;
+
+        if (formErr && isMissingColumnOrSchemaErr(formErr)) {
+          const retryForm3 = await supabase
+            .from('pipeline_form_records')
+            .upsert(baseFormPayload, { onConflict: 'pipeline_id' })
+            .select()
+            .single();
+          savedFormRow = retryForm3.data;
+          formErr = retryForm3.error;
+        }
       }
     }
 
@@ -3511,6 +3806,7 @@ export class PipelineDataService {
           .upsert(
             {
               pipeline_id: pipelineId,
+              created_by: activeUserId,
               source: 'Created',
               source_module: 'RevOS_Pipeline_Direct_Creation',
               framework_version: 'DIRECT_CREATION_v1.0',
@@ -3531,6 +3827,7 @@ export class PipelineDataService {
           .upsert(
             {
               pipeline_id: pipelineId,
+              created_by: activeUserId,
               source_module: 'RevOS_Pipeline_Direct_Creation',
               framework_version: 'DIRECT_CREATION_v1.0',
               handover_lifecycle_state: 'CREATED',
@@ -4205,6 +4502,7 @@ export class PipelineDataService {
         .upsert(
           {
             pipeline_id: pipelineId,
+            created_by: userId,
             source: 'Created',
             source_module: existingHandover?.source_module || 'RevOS_Pipeline_Direct_Creation',
             framework_version: existingHandover?.framework_version || 'DIRECT_CREATION_v1.0',

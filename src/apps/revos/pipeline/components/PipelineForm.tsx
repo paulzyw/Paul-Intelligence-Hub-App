@@ -25,6 +25,10 @@ import {
 } from '../../types/pipeline';
 import { PipelineDataService } from '../services/PipelineDataService';
 import { STANDARD_COUNTRIES } from '../../leads/constants/countries';
+import {
+  isCreatedOpportunitySource,
+  resolveOpportunitySourceCategory
+} from '../utils/sourceCategory';
 
 export interface PipelineFormProps {
   opportunity: PipelineOpportunity;
@@ -127,8 +131,8 @@ export const PipelineForm: React.FC<PipelineFormProps> = ({
   const [productSolution, setProductSolution] = useState(
     opportunity.product_solution || (opportunity.metadata as any)?.product_solution || ''
   );
-  const [source, setSource] = useState(
-    opportunity.source || (opportunity.metadata as any)?.source || 'Inherited'
+  const [source, setSource] = useState<string>(
+    resolveOpportunitySourceCategory({ opportunity, handoverDetail }) || 'Inherited'
   );
 
   // Fixed Read-Only Fields Inherited from Opportunity Qualification Module
@@ -180,14 +184,15 @@ export const PipelineForm: React.FC<PipelineFormProps> = ({
         setCampaignAssignment(record.campaign_assignment || '');
         setBusinessSegment(record.business_segment || '');
         setProductSolution(record.product_solution || '');
-        setSource(
+        const resolvedSourceVal =
+          resolveOpportunitySourceCategory({
+            opportunity,
+            handoverDetail,
+            formRecord: record
+          }) ||
           record.source ||
-            (opportunity.opportunity_id ||
-            opportunity.lead_id ||
-            opportunity.source_system === 'RevOS_Opportunity_Qualification'
-              ? 'Inherited'
-              : '')
-        );
+          '';
+        setSource(resolvedSourceVal);
         setIndustry(record.industry || opportunity.industry_name || 'Enterprise Software');
         setRevenueMotion(
           record.revenue_motion || opportunity.revenue_motion_name || 'Digital Solution Selling'
@@ -268,7 +273,7 @@ export const PipelineForm: React.FC<PipelineFormProps> = ({
 
   const isCreatedSource =
     String(source || '').trim().toLowerCase() === 'created' ||
-    opportunity.source_system === 'RevOS_Pipeline_Direct_Creation';
+    isCreatedOpportunitySource({ opportunity, handoverDetail });
 
   return (
     <div className="bg-bg-surface border border-border rounded-2xl shadow-sm overflow-hidden p-6 sm:p-7 space-y-6">
@@ -342,7 +347,9 @@ export const PipelineForm: React.FC<PipelineFormProps> = ({
                 className="w-full px-3.5 py-2.5 bg-bg-primary/50 border border-border focus:border-accent/50 focus:outline-none rounded-xl text-xs transition-all font-sans text-text-primary placeholder-text-secondary/40"
               />
               <span className="text-[10px] text-text-secondary/60 font-mono block">
-                Inherited from SQL / Opportunity Qualification entity
+                {isCreatedSource
+                  ? 'Retrieved from Pipeline Opportunity Creation form'
+                  : 'Inherited from SQL / Opportunity Qualification entity'}
               </span>
             </div>
 
@@ -514,7 +521,9 @@ export const PipelineForm: React.FC<PipelineFormProps> = ({
                 ))}
               </select>
               <span className="text-[10px] text-text-secondary/60 font-mono block">
-                Inherited from Opportunity Qualification module
+                {isCreatedSource
+                  ? 'Retrieved from Pipeline Opportunity Creation form'
+                  : 'Inherited from Opportunity Qualification module'}
               </span>
             </div>
 
@@ -532,7 +541,9 @@ export const PipelineForm: React.FC<PipelineFormProps> = ({
                 className="w-full px-3.5 py-2.5 bg-bg-primary/50 border border-border focus:border-accent/50 focus:outline-none rounded-xl text-xs transition-all font-sans text-text-primary placeholder-text-secondary/40"
               />
               <span className="text-[10px] text-text-secondary/60 font-mono block">
-                Inherited from Opportunity Qualification module
+                {isCreatedSource
+                  ? 'Retrieved from Pipeline Opportunity Creation form'
+                  : 'Inherited from Opportunity Qualification module'}
               </span>
             </div>
 
@@ -550,7 +561,9 @@ export const PipelineForm: React.FC<PipelineFormProps> = ({
                 className="w-full px-3.5 py-2.5 bg-bg-primary/50 border border-border focus:border-accent/50 focus:outline-none rounded-xl text-xs transition-all font-sans text-text-primary placeholder-text-secondary/40"
               />
               <span className="text-[10px] text-text-secondary/60 font-mono block">
-                Inherited from Opportunity Qualification module
+                {isCreatedSource
+                  ? 'Retrieved from Pipeline Opportunity Creation form'
+                  : 'Inherited from Opportunity Qualification module'}
               </span>
             </div>
 
@@ -597,15 +610,15 @@ export const PipelineForm: React.FC<PipelineFormProps> = ({
               </span>
             </div>
 
-            {/* 13. Industry (Inherited from Opportunity Qualification Module - Read-only) */}
+            {/* 13. Industry (Read-only) */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-[10px] uppercase font-black tracking-wider text-text-secondary flex items-center gap-1.5">
                   <Lock className="h-3 w-3 text-accent" />
-                  <span>13. Industry (Inherited)</span>
+                  <span>{isCreatedSource ? '13. Industry (Locked)' : '13. Industry (Inherited)'}</span>
                 </label>
                 <span className="text-[9px] font-mono text-accent bg-accent/10 px-2 py-0.5 rounded-md border border-accent/20">
-                  OQ Module Locked
+                  {isCreatedSource ? 'Creation Form Locked' : 'OQ Module Locked'}
                 </span>
               </div>
               <input
@@ -616,19 +629,23 @@ export const PipelineForm: React.FC<PipelineFormProps> = ({
                 className="w-full px-3.5 py-2.5 bg-bg-primary/30 border border-border/60 rounded-xl text-xs font-sans text-text-secondary cursor-not-allowed select-none"
               />
               <span className="text-[10px] text-text-secondary/60 font-mono block">
-                Fixed canonical configuration inherited from Opportunity Qualification
+                {isCreatedSource
+                  ? 'Fixed canonical configuration locked from Opportunity Creation'
+                  : 'Fixed canonical configuration inherited from Opportunity Qualification'}
               </span>
             </div>
 
-            {/* 14. Revenue Motion (Inherited from Opportunity Qualification Module - Read-only) */}
+            {/* 14. Revenue Motion (Read-only) */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-[10px] uppercase font-black tracking-wider text-text-secondary flex items-center gap-1.5">
                   <Lock className="h-3 w-3 text-accent" />
-                  <span>14. Revenue Motion (Inherited)</span>
+                  <span>
+                    {isCreatedSource ? '14. Revenue Motion (Locked)' : '14. Revenue Motion (Inherited)'}
+                  </span>
                 </label>
                 <span className="text-[9px] font-mono text-accent bg-accent/10 px-2 py-0.5 rounded-md border border-accent/20">
-                  OQ Module Locked
+                  {isCreatedSource ? 'Creation Form Locked' : 'OQ Module Locked'}
                 </span>
               </div>
               <input
@@ -639,7 +656,9 @@ export const PipelineForm: React.FC<PipelineFormProps> = ({
                 className="w-full px-3.5 py-2.5 bg-bg-primary/30 border border-border/60 rounded-xl text-xs font-sans text-text-secondary cursor-not-allowed select-none"
               />
               <span className="text-[10px] text-text-secondary/60 font-mono block">
-                Fixed sales playbook architecture inherited from Opportunity Qualification
+                {isCreatedSource
+                  ? 'Fixed sales playbook architecture locked from Opportunity Creation'
+                  : 'Fixed sales playbook architecture inherited from Opportunity Qualification'}
               </span>
             </div>
           </div>

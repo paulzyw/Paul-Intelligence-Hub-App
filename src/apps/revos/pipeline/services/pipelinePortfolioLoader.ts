@@ -15,6 +15,10 @@ import {
   setScopedStorageItem,
   subscribeRevOSUserChange
 } from '../../utils/userIsolation';
+import {
+  isSyntheticShadowPipelineOpportunity,
+  resolveOpportunitySourceCategory
+} from '../utils/sourceCategory';
 
 const PORTFOLIO_CACHE_STORAGE_KEY = 'revos_cached_pipeline_portfolio_v2';
 const PORTFOLIO_FRESH_WINDOW_MS = 15_000;
@@ -302,7 +306,7 @@ export async function loadCanonicalPipelinePortfolio(options?: {
 }
 
 async function executeLoadCanonicalPipelinePortfolio(userId: string): Promise<PipelineCardItem[]> {
-  const [pipeList, oppsRes, promosRes, mqlPromosRes, leadsRes] = await Promise.all([
+  const [rawPipeList, oppsRes, promosRes, mqlPromosRes, leadsRes] = await Promise.all([
     PipelineDataService.listPipelineOpportunities(),
     supabase
       .from('opportunities')
@@ -324,6 +328,8 @@ async function executeLoadCanonicalPipelinePortfolio(userId: string): Promise<Pi
       .select('id, company_name, lead_industry, status')
       .eq('created_by', userId)
   ]);
+
+  const pipeList = rawPipeList.filter((p) => !isSyntheticShadowPipelineOpportunity(p));
 
   const ownedOppIds = (oppsRes.data || []).map((o: any) => o.id).filter(Boolean);
   const ownedPipeIds = pipeList.map((p) => p.pipeline_id).filter(Boolean);
@@ -655,10 +661,10 @@ async function executeLoadCanonicalPipelinePortfolio(userId: string): Promise<Pi
         parsedDesc.opportunity_stage
       ),
       source:
-        linkedPipe?.source ||
-        pipeForm?.source ||
-        (linkedPipe?.metadata as any)?.source ||
-        'Inherited',
+        resolveOpportunitySourceCategory({
+          opportunity: linkedPipe,
+          formRecord: pipeForm
+        }) || 'Inherited',
       pipeline_opp: linkedPipe
     };
 
@@ -743,10 +749,10 @@ async function executeLoadCanonicalPipelinePortfolio(userId: string): Promise<Pi
         form.opportunity_stage
       ),
       source:
-        linkedPipe?.source ||
-        pipeForm?.source ||
-        (linkedPipe?.metadata as any)?.source ||
-        'Inherited',
+        resolveOpportunitySourceCategory({
+          opportunity: linkedPipe,
+          formRecord: pipeForm
+        }) || 'Inherited',
       pipeline_opp: linkedPipe
     };
 
@@ -757,7 +763,13 @@ async function executeLoadCanonicalPipelinePortfolio(userId: string): Promise<Pi
 
   // Direct pipeline_opportunities records without upstream match (only for non-Initial Pipeline stages unless in Lead Canvas Opportunity Column or Source = 'Created' with READY summary)
   pipeList.forEach((p) => {
-    const candidateId = p.opportunity_id || p.pipeline_id;
+    const resolvedPipeSource = resolveOpportunitySourceCategory({
+      opportunity: p,
+      formRecord: pipeFormByKey.get(p.pipeline_id)
+    });
+    const isCreatedRecord =
+      resolvedPipeSource === 'Created' || p.source_system === 'RevOS_Pipeline_Direct_Creation';
+    const candidateId = isCreatedRecord ? p.pipeline_id : p.opportunity_id || p.pipeline_id;
     const resolvedLeadId =
       p.lead_id ||
       (p.opportunity_id
@@ -802,13 +814,10 @@ async function executeLoadCanonicalPipelinePortfolio(userId: string): Promise<Pi
         pipeForm?.pipeline_stage
       ),
       opportunity_stage: normalizeOpportunityStage(p.sales_stage, pipeForm?.opportunity_stage),
-      source:
-        p.source ||
-        pipeForm?.source ||
-        (p.metadata as any)?.source ||
-        (p.opportunity_id || p.lead_id || p.source_system === 'RevOS_Opportunity_Qualification'
-          ? 'Inherited'
-          : ''),
+      source: resolveOpportunitySourceCategory({
+        opportunity: p,
+        formRecord: pipeForm
+      }),
       pipeline_opp: p
     };
 
