@@ -107,10 +107,10 @@ export const StrategicTab: React.FC<StrategicTabProps> = ({
               GTMOS Nine-Pillar Architectural Coverage
             </h3>
             <p className="text-xs text-text-secondary">
-              Average depth populated across each strategic pillar in scoped strategies.
+              Average depth populated across the 9 GTMOS commercial pillars (Step 11 Draft &amp; Step 12 Canvas) in scoped strategies.
             </p>
           </div>
-          <div className="h-72 w-full">
+          <div className="h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={kpis.strategic.pillar_scores}
@@ -122,7 +122,7 @@ export const StrategicTab: React.FC<StrategicTabProps> = ({
                 <YAxis
                   type="category"
                   dataKey="pillar_name"
-                  width={150}
+                  width={225}
                   tick={{ fontSize: 11, fill: '#94a3b8' }}
                 />
                 <Tooltip
@@ -134,7 +134,7 @@ export const StrategicTab: React.FC<StrategicTabProps> = ({
                     fontSize: 12
                   }}
                 />
-                <Bar dataKey="avg_completion_pct" fill="#f59e0b" radius={[0, 6, 6, 0]} barSize={16} />
+                <Bar dataKey="avg_completion_pct" fill="var(--accent)" radius={[0, 6, 6, 0]} barSize={16} />
               </BarChart>
             </ResponsiveContainer>
           </div>

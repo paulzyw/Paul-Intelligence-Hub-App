@@ -93,9 +93,21 @@ function createRichDataset(): RawCrossEngineDataset {
             industry: 'Financial Services',
             currentSalesMotion: 'Digital Solution Selling'
           },
-          pillars: {
-            p1: { title: 'ICP & Segmentation', percentageComplete: 100 },
-            p2: { title: 'Value Proposition', percentageComplete: 80 }
+          gtmStrategyDraft: {
+            pillar_1_market_segmentation: ['S1', 'S2', 'S3', 'S4'],
+            pillar_2_icp: ['I1', 'I2', 'I3', 'I4', 'I5', 'I6'],
+            pillar_3_buyer_personas: ['P1', 'P2', 'P3'],
+            pillar_4_value_proposition: ['V1', 'V2', 'V3', 'V4', 'V5'],
+            pillar_5_messaging_positioning: ['M1', 'M2', 'M3', 'M4', 'M5'],
+            pillar_6_sales_channel: ['C1', 'C2', 'C3', 'C4', 'C5'],
+            pillar_7_marketing_demand: ['D1', 'D2', 'D3', 'D4', 'D5'],
+            pillar_8_enablement_execution: ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7'],
+            pillar_9_metrics_feedback: ['F1', 'F2', 'F3', 'F4', 'F5', 'F6']
+          },
+          gtmCanvas: {
+            pillar_1_market_segmentation: 'Enterprise FinTech market focus',
+            pillar_2_icp: 'High-ARR regulated banks',
+            pillar_4_value_proposition: 'Automated compliance ROI'
           },
           tasks: [
             { title: 'Launch ABM pod', status: 'Completed' },
@@ -1254,14 +1266,21 @@ test('Canonical Pipeline Canvas & Lead Canvas telemetry excludes synthetic/unrea
     { lead_id: 'lead-1', opportunity_id: 'opp-1' }
   ];
   raw.sqlOpportunities = [
-    { id: 'opp-1', company_name: 'Alpha Corp', opportunity_name: 'Alpha Cloud', source_lead_id: 'lead-1', industry: 'FinTech', revenue_motion: 'Enterprise', expected_revenue: 120000, created_at: '2026-10-05T00:00:00Z' },
-    { id: 'opp-2', company_name: 'Beta Inc', opportunity_name: 'Beta Health', source_lead_id: 'lead-2', industry: 'Healthcare', revenue_motion: 'Mid-Market', expected_revenue: 80000, created_at: '2026-10-06T00:00:00Z' }
+    { id: 'opp-1', company_name: 'Alpha Corp', opportunity_name: 'Alpha Cloud', source_lead_id: 'lead-1', industry: 'FinTech', revenue_motion: 'Digital Solution Selling', expected_revenue: 120000, created_at: '2026-10-05T00:00:00Z' },
+    { id: 'opp-2', company_name: 'Beta Inc', opportunity_name: 'Beta Health', source_lead_id: 'lead-2', industry: 'Healthcare', revenue_motion: 'Mid-Market', expected_revenue: 80000, created_at: '2026-10-06T00:00:00Z' },
+    // Orphan/non-SQL opportunity (must NOT appear in "SQL / OQ by Revenue Motion")
+    { id: 'opp-orphan-mql3', company_name: 'Gamma Ltd', opportunity_name: 'Gamma MQL Only', source_lead_id: 'lead-3', industry: 'Tech', revenue_motion: 'Orphan Motion', expected_revenue: 50000, created_at: '2026-10-06T00:00:00Z' }
   ];
   raw.opportunityFormRecords = [
-    { opportunity_id: 'opp-1', estimated_revenue: 350000, opportunity_name: 'Alpha Cloud Expansion', pipeline_stage: 'Proposal' }
+    { opportunity_id: 'opp-1', estimated_revenue: 350000, opportunity_name: 'Alpha Cloud Expansion', pipeline_stage: 'Proposal', revenue_motion: 'Enterprise Strategic Selling' }
   ];
   raw.sqlAssessments = [
-    { id: 'sa-1', opportunity_id: 'opp-1', overall_sql_score: 85, qualification_outcome: 'QUALIFIED', created_at: '2026-10-05T02:00:00Z' }
+    { id: 'sa-1', opportunity_id: 'opp-1', overall_sql_score: 85, qualification_outcome: 'QUALIFIED', created_at: '2026-10-05T02:00:00Z' },
+    // Orphan SQL assessment on MQL-only lead (must NOT inflate sql_assessed_count)
+    { id: 'sa-orphan', opportunity_id: 'opp-orphan-mql3', overall_sql_score: 90, qualification_outcome: 'QUALIFIED', created_at: '2026-10-05T03:00:00Z' }
+  ];
+  raw.oqSessions = [
+    { id: 'oq-s2', opportunity_id: 'opp-2', qualification_status: 'QUALIFIED', overall_score: 78, created_at: '2026-10-06T03:00:00Z' }
   ];
   raw.pipelineOpportunities = [
     // Ready Direct-Created active deal
@@ -1345,6 +1364,15 @@ test('Canonical Pipeline Canvas & Lead Canvas telemetry excludes synthetic/unrea
   assert.equal(kpis.qualification.mql_to_sql_rate_pct, 67); // Math.round((2 / 3) * 100)
   assert.equal(kpis.qualification.sql_to_opp_rate_pct, 50); // Math.round((1 / 2) * 100)
 
+  // SQL / OQ by Revenue Motion must strictly match Lead Canvas SQL column (2 items: opp-1 Enterprise Strategic Selling + opp-2 Mid-Market; opp-orphan-mql3 excluded)
+  assert.deepEqual(kpis.qualification.by_revenue_motion, [
+    { label: 'Enterprise Strategic Selling', opps: 1, qualified: 1, promoted: 1 },
+    { label: 'Mid-Market', opps: 1, qualified: 1, promoted: 0 }
+  ]);
+  assert.equal(kpis.qualification.oq_assessed_count, 1);
+  assert.equal(kpis.qualification.oq_qualified_count, 1);
+  assert.equal(kpis.qualification.oq_promoted_count, 1);
+
   // Pipeline Canvas Parity: ONLY opp-1 (Derived / Inherited, $350k from opportunity_form_records) + PIPE_DIRECT_READY (Created, $200k isolated edit)
   assert.equal(kpis.pipeline.total_opportunities, 2);
   assert.equal(kpis.pipeline.active_opportunities, 2);
@@ -1371,6 +1399,7 @@ test('Canonical Pipeline Canvas & Lead Canvas telemetry excludes synthetic/unrea
       opportunities: raw.sqlOpportunities.map((x) => ({ ...x, created_by: userA })),
       opportunity_form_records: raw.opportunityFormRecords!.map((x) => ({ ...x, created_by: userA })),
       sql_assessments: raw.sqlAssessments.map((x) => ({ ...x, created_by: userA })),
+      opportunity_qualification_sessions: raw.oqSessions.map((x) => ({ ...x, created_by: userA })),
       pipeline_opportunities: [
         ...raw.pipelineOpportunities.map((x) => ({ ...x, created_by: userA })),
         { pipeline_id: 'PIPE_FOREIGN_B', customer_name: 'Secret B', deal_value: 5000000, currency: 'USD', pipeline_stage: 'Negotiation', lifecycle_status: 'ACTIVE', created_by: userB }
@@ -1400,5 +1429,89 @@ test('Canonical Pipeline Canvas & Lead Canvas telemetry excludes synthetic/unrea
   assert.equal(edgeRes.json.kpis.pipeline.currency_totals[0].open_value, 550000);
   assert.equal(edgeRes.json.kpis.qualification.total_leads, 3);
   assert.equal(edgeRes.json.kpis.qualification.sql_stage_count, 2);
+  assert.equal(edgeRes.json.kpis.qualification.sql_assessed_count, 1);
   assert.equal(edgeRes.json.kpis.qualification.mql_to_sql_rate_pct, 67);
+  assert.deepEqual(edgeRes.json.kpis.qualification.by_revenue_motion, [
+    { label: 'Enterprise Strategic Selling', opps: 1, qualified: 1, promoted: 1 },
+    { label: 'Mid-Market', opps: 1, qualified: 1, promoted: 0 }
+  ]);
 });
+
+test('GTMOS Nine-Pillar Architectural Coverage aligns strictly with the 9 GTMOS commercial pillars across client and Edge Function', async () => {
+  const raw = emptyRawDataset();
+  raw.gtmosStrategies = [
+    {
+      id: 'gtm-9p-1',
+      title: 'Strategy Alpha',
+      market_segment: 'Enterprise',
+      raw_input: {
+        currentStep: 12,
+        gtmStrategyDraft: {
+          pillar_1_market_segmentation: ['1', '2', '3', '4'], // 4/4 -> 80% + 20% canvas = 100%
+          pillar_2_icp: ['1', '2', '3'], // 3/6 -> 40% + 0% canvas = 40%
+          pillar_3_buyer_personas: ['1', '2', '3', '4', '5', '6'], // 6/6 -> 80%
+          pillar_4_value_proposition: ['1', '2', '3', '4', '5'], // 5/5 -> 80%
+          pillar_5_messaging_positioning: [], // 0%
+          pillar_6_sales_channel: ['1', '2', '3', '4', '5'], // 5/5 -> 80%
+          pillar_7_marketing_demand: ['1', '2', '3', '4', '5'], // 5/5 -> 80%
+          pillar_8_enablement_execution: ['1', '2', '3', '4', '5', '6', '7'], // 7/7 -> 80%
+          pillar_9_metrics_feedback: ['1', '2', '3', '4', '5', '6'] // 6/6 -> 80% + 20% canvas = 100%
+        },
+        gtmCanvas: {
+          pillar_1_market_segmentation: 'Canvas summary 1',
+          pillar_9_metrics_feedback: 'Canvas summary 9'
+        }
+      },
+      structured_intelligence: { readinessScore: 78 },
+      created_at: '2026-10-01T00:00:00Z'
+    }
+  ];
+
+  const kpis = computeDeterministicKPIs(raw, {
+    analysis_scope: 'full',
+    selected_domains: ['strategic'],
+    time_period: 'All Time',
+    filters: {}
+  });
+
+  assert.deepEqual(
+    kpis.strategic.pillar_scores.map((p) => ({ id: p.pillar_id, name: p.pillar_name, pct: p.avg_completion_pct })),
+    [
+      { id: 'pillar_1_market_segmentation', name: 'Pillar 1: Market Segmentation', pct: 100 },
+      { id: 'pillar_2_icp', name: 'Pillar 2: Ideal Customer Profile (ICP)', pct: 40 },
+      { id: 'pillar_3_buyer_personas', name: 'Pillar 3: Buyer Personas', pct: 80 },
+      { id: 'pillar_4_value_proposition', name: 'Pillar 4: Value Proposition', pct: 80 },
+      { id: 'pillar_5_messaging_positioning', name: 'Pillar 5: Messaging & Positioning', pct: 0 },
+      { id: 'pillar_6_sales_channel', name: 'Pillar 6: Sales & Channel Strategy', pct: 80 },
+      { id: 'pillar_7_marketing_demand', name: 'Pillar 7: Marketing & Demand Gen', pct: 80 },
+      { id: 'pillar_8_enablement_execution', name: 'Pillar 8: Enablement & Execution', pct: 80 },
+      { id: 'pillar_9_metrics_feedback', name: 'Pillar 9: Metrics & Feedback Loop', pct: 100 }
+    ]
+  );
+  assert.equal(kpis.strategic.pillar_coverage_pct, 71); // Math.round((100+40+80+80+0+80+80+80+100)/9)
+
+  const jwtA = 'hdr.payload.token9pUser';
+  const userA = 'user-9p-a';
+  const harness = createEdgeHarness({
+    authUsers: {
+      [jwtA]: { id: userA, email: '9p@example.com' }
+    },
+    db: {
+      profiles: [{ id: userA, role: 'paid_user' }],
+      revos_gtmos_strategies: raw.gtmosStrategies.map((s) => ({ ...s, creator_id: userA }))
+    }
+  });
+
+  const edgeRes = await harness.invoke(
+    {
+      action: 'evaluate_readiness',
+      config: { time_period: 'All Time', filters: {} }
+    },
+    { Authorization: `Bearer ${jwtA}` }
+  );
+
+  assert.equal(edgeRes.status, 200);
+  assert.deepEqual(edgeRes.json.kpis.strategic.pillar_scores, kpis.strategic.pillar_scores);
+  assert.equal(edgeRes.json.kpis.strategic.pillar_coverage_pct, 71);
+});
+

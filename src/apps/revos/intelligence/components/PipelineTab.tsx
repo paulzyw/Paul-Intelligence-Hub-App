@@ -5,11 +5,13 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis
 } from 'recharts';
+import { PipelineConfigService } from '../../pipeline/services/PipelineConfigService';
 import type {
   RIAnalysisRun,
   RIDataMaturityEvaluation,
@@ -24,6 +26,27 @@ import {
   getReadinessLabel,
   getReadinessToneClass
 } from './riFormatters';
+
+const PADF_HEALTH_COLORS: Record<'Strong' | 'Moderate' | 'Weak' | 'Critical', string> = {
+  Strong: '#10b981',   // bg-emerald-500 (>= 75)
+  Moderate: '#f59e0b', // bg-amber-500 (55 - 74)
+  Weak: '#ef4444',     // bg-red-500 (35 - 54)
+  Critical: '#b91c1c'  // bg-red-700 (< 35)
+};
+
+function resolvePadfHealthVisual(avgScore: number | null): {
+  healthLabel: string;
+  healthColor: string;
+} {
+  if (avgScore === null || !Number.isFinite(avgScore)) {
+    return { healthLabel: 'Unassessed', healthColor: '#64748b' };
+  }
+  const { label } = PipelineConfigService.resolveDimensionAssessmentMeta(avgScore);
+  return {
+    healthLabel: label,
+    healthColor: PADF_HEALTH_COLORS[label]
+  };
+}
 
 interface PipelineTabProps {
   kpis: RIDeterministicKPIs | null;
@@ -133,45 +156,88 @@ export const PipelineTab: React.FC<PipelineTabProps> = ({
       {p && (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="rounded-2xl border border-border bg-bg-surface p-5 space-y-3">
-            <h3 className="text-sm font-bold text-text-primary">
-              PADF Dimension Health (PA1–PA8)
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-text-primary">
+                PADF Dimension Health (PA1–PA8)
+              </h3>
+              {(() => {
+                const thresholds = PipelineConfigService.getAssessmentRulesConfig().radarThresholds;
+                return (
+                  <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-mono text-text-secondary">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-sm bg-red-700" />
+                      Critical (&lt;{thresholds.critical})
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-sm bg-red-500" />
+                      Weak ({thresholds.critical}–{thresholds.moderate - 1})
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-sm bg-amber-500" />
+                      Moderate ({thresholds.moderate}–{thresholds.healthy - 1})
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-sm bg-emerald-500" />
+                      Strong ({thresholds.healthy}+)
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
             {p.padf_dimension_averages.every((d) => d.avg_score === null) ? (
               <p className="text-xs text-text-secondary">
                 No PADF dimension scores computed yet. Run Pipeline Assessments to populate PA1–PA8 averages.
               </p>
             ) : (
-              <div className="h-72 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={p.padf_dimension_averages.map((d) => ({
-                      ...d,
-                      scoreValue: d.avg_score ?? 0
-                    }))}
-                    layout="vertical"
-                    margin={{ top: 4, right: 16, bottom: 4, left: 8 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
-                    <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11, fill: '#94a3b8' }} unit="%" />
-                    <YAxis
-                      type="category"
-                      dataKey="dimension_name"
-                      width={150}
-                      tick={{ fontSize: 11, fill: '#94a3b8' }}
-                    />
-                    <Tooltip
-                      formatter={(val: unknown) => [`${val}%`, 'Avg PADF Score']}
-                      contentStyle={{
-                        backgroundColor: 'var(--bg-surface)',
-                        borderColor: 'var(--border-color)',
-                        borderRadius: 12,
-                        fontSize: 12
-                      }}
-                    />
-                    <Bar dataKey="scoreValue" fill="#38bdf8" radius={[0, 6, 6, 0]} barSize={16} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              (() => {
+                const padfChartData = p.padf_dimension_averages.map((d) => {
+                  const visual = resolvePadfHealthVisual(d.avg_score);
+                  return {
+                    ...d,
+                    scoreValue: d.avg_score ?? 0,
+                    healthLabel: visual.healthLabel,
+                    healthColor: visual.healthColor
+                  };
+                });
+
+                return (
+                  <div className="h-72 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={padfChartData}
+                        layout="vertical"
+                        margin={{ top: 4, right: 16, bottom: 4, left: 8 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" />
+                        <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11, fill: '#94a3b8' }} unit="%" />
+                        <YAxis
+                          type="category"
+                          dataKey="dimension_name"
+                          width={150}
+                          tick={{ fontSize: 11, fill: '#94a3b8' }}
+                        />
+                        <Tooltip
+                          formatter={(val: unknown, _name: unknown, item: any) => [
+                            `${val}% (${item?.payload?.healthLabel || 'Score'})`,
+                            'Avg PADF Score'
+                          ]}
+                          contentStyle={{
+                            backgroundColor: 'var(--bg-surface)',
+                            borderColor: 'var(--border-color)',
+                            borderRadius: 12,
+                            fontSize: 12
+                          }}
+                        />
+                        <Bar dataKey="scoreValue" radius={[0, 6, 6, 0]} barSize={16}>
+                          {padfChartData.map((entry) => (
+                            <Cell key={entry.dimension_id} fill={entry.healthColor} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                );
+              })()
             )}
           </div>
 

@@ -402,7 +402,9 @@ export function buildCanonicalPipelineCanvasItems(raw: RawCrossEngineDataset): {
   canvasItems: CanonicalCanvasRecord[];
   latestAssessByPipe: Map<string, any>;
   promoLeadByOppId: Map<string, string>;
+  promoOppByLeadId: Map<string, string>;
   mqlPromoLeadByOppId: Map<string, string>;
+  mqlPromoOppByLeadId: Map<string, string>;
   sqlOppPromoLeadSet: Set<string>;
   sqlOppPromoOppIdSet: Set<string>;
   mqlPromoLeadSet: Set<string>;
@@ -895,7 +897,9 @@ export function buildCanonicalPipelineCanvasItems(raw: RawCrossEngineDataset): {
     canvasItems,
     latestAssessByPipe,
     promoLeadByOppId,
+    promoOppByLeadId,
     mqlPromoLeadByOppId,
+    mqlPromoOppByLeadId,
     sqlOppPromoLeadSet,
     sqlOppPromoOppIdSet,
     mqlPromoLeadSet
@@ -911,8 +915,8 @@ export function computeDeterministicKPIs(
   const { deletedLeadIds, deletedOppIds, scopedHandoverLeadIds } = buildCanonicalContextSets(raw);
   const {
     canvasItems,
-    promoLeadByOppId,
-    mqlPromoLeadByOppId,
+    promoOppByLeadId,
+    mqlPromoOppByLeadId,
     sqlOppPromoLeadSet,
     sqlOppPromoOppIdSet,
     mqlPromoLeadSet
@@ -964,7 +968,69 @@ export function computeDeterministicKPIs(
     return true;
   });
 
-  const pillarTotals = new Map<string, { name: string; sum: number; count: number }>();
+  const canonicalGtmosPillars: Array<{
+    key: string;
+    name: string;
+    expectedOutputs: number;
+    legacyKeys?: string[];
+  }> = [
+    {
+      key: 'pillar_1_market_segmentation',
+      name: 'Pillar 1: Market Segmentation',
+      expectedOutputs: 4,
+      legacyKeys: ['market_opportunity']
+    },
+    {
+      key: 'pillar_2_icp',
+      name: 'Pillar 2: Ideal Customer Profile (ICP)',
+      expectedOutputs: 6
+    },
+    {
+      key: 'pillar_3_buyer_personas',
+      name: 'Pillar 3: Buyer Personas',
+      expectedOutputs: 6,
+      legacyKeys: ['target_personas']
+    },
+    {
+      key: 'pillar_4_value_proposition',
+      name: 'Pillar 4: Value Proposition',
+      expectedOutputs: 5,
+      legacyKeys: ['value_prop']
+    },
+    {
+      key: 'pillar_5_messaging_positioning',
+      name: 'Pillar 5: Messaging & Positioning',
+      expectedOutputs: 5,
+      legacyKeys: ['differentiation']
+    },
+    {
+      key: 'pillar_6_sales_channel',
+      name: 'Pillar 6: Sales & Channel Strategy',
+      expectedOutputs: 5,
+      legacyKeys: ['sales_channels']
+    },
+    {
+      key: 'pillar_7_marketing_demand',
+      name: 'Pillar 7: Marketing & Demand Gen',
+      expectedOutputs: 5,
+      legacyKeys: ['marketing_leads']
+    },
+    {
+      key: 'pillar_8_enablement_execution',
+      name: 'Pillar 8: Enablement & Execution',
+      expectedOutputs: 7
+    },
+    {
+      key: 'pillar_9_metrics_feedback',
+      name: 'Pillar 9: Metrics & Feedback Loop',
+      expectedOutputs: 6
+    }
+  ];
+
+  const pillarTotals = new Map<string, { name: string; sum: number; populatedCount: number }>();
+  canonicalGtmosPillars.forEach((def) => {
+    pillarTotals.set(def.key, { name: def.name, sum: 0, populatedCount: 0 });
+  });
   const strategySummaries: RIDeterministicKPIs['strategic']['strategies'] = [];
   const readinessScores: number[] = [];
   let completedStrategies = 0;
@@ -983,25 +1049,45 @@ export function computeDeterministicKPIs(
         : null;
     if (rScore !== null) readinessScores.push(rScore);
 
-    const pillarsObj = intel.pillars || rawIn.pillars || {};
-    if (pillarsObj && typeof pillarsObj === 'object') {
-      Object.entries(pillarsObj).forEach(([pid, pVal]: [string, any]) => {
-        if (!pVal || typeof pVal !== 'object') return;
-        const pct = Number(pVal.percentageComplete);
-        if (Number.isFinite(pct)) {
-          const prev = pillarTotals.get(pid) || {
-            name: String(pVal.title || pid),
-            sum: 0,
-            count: 0
-          };
-          pillarTotals.set(pid, {
-            name: prev.name,
-            sum: prev.sum + pct,
-            count: prev.count + 1
-          });
+    const gtmDraft = rawIn.gtmStrategyDraft || intel.gtmStrategyDraft || null;
+    const gtmCanvas = rawIn.gtmCanvas || intel.gtmCanvas || null;
+    const legacyPillars = intel.pillars || rawIn.pillars || null;
+
+    const hasActiveDraftOrCanvas = canonicalGtmosPillars.some((def) => {
+      const dLines = Array.isArray(gtmDraft?.[def.key])
+        ? gtmDraft[def.key].filter((item: any) => String(item || '').trim().length > 0)
+        : [];
+      const cSummary = String(gtmCanvas?.[def.key] || '').trim();
+      return dLines.length > 0 || cSummary.length > 0;
+    });
+
+    canonicalGtmosPillars.forEach((def) => {
+      const dLines = Array.isArray(gtmDraft?.[def.key])
+        ? gtmDraft[def.key].filter((item: any) => String(item || '').trim().length > 0)
+        : [];
+      const cSummary = String(gtmCanvas?.[def.key] || '').trim();
+
+      let pct = 0;
+      if (dLines.length > 0 || cSummary.length > 0) {
+        const draftRatio = Math.min(1, dLines.length / def.expectedOutputs);
+        pct = Math.round(draftRatio * 80 + (cSummary.length > 0 ? 20 : 0));
+      } else if (!hasActiveDraftOrCanvas && legacyPillars && typeof legacyPillars === 'object') {
+        const matchedObj =
+          legacyPillars[def.key] ||
+          (def.legacyKeys || []).map((k) => legacyPillars[k]).find((v) => v && typeof v === 'object');
+        const rawPct = Number(matchedObj?.percentageComplete);
+        if (Number.isFinite(rawPct)) {
+          pct = Math.max(0, Math.min(100, Math.round(rawPct)));
         }
+      }
+
+      const prev = pillarTotals.get(def.key)!;
+      pillarTotals.set(def.key, {
+        name: prev.name,
+        sum: prev.sum + pct,
+        populatedCount: prev.populatedCount + (pct > 0 ? 1 : 0)
       });
-    }
+    });
 
     const tasks = Array.isArray(rawIn.tasks) ? rawIn.tasks : Array.isArray(rawIn.actions) ? rawIn.actions : [];
     const doneTasks = tasks.filter((t: any) => String(t?.status || '').toLowerCase() === 'completed').length;
@@ -1020,12 +1106,18 @@ export function computeDeterministicKPIs(
     });
   });
 
-  const pillarScores = Array.from(pillarTotals.entries()).map(([pillar_id, info]) => ({
-    pillar_id,
-    pillar_name: info.name,
-    avg_completion_pct: info.count > 0 ? Math.round(info.sum / info.count) : 0,
-    populated_count: info.count
-  }));
+  const pillarScores =
+    filteredStrategies.length > 0
+      ? canonicalGtmosPillars.map((def) => {
+          const info = pillarTotals.get(def.key)!;
+          return {
+            pillar_id: def.key,
+            pillar_name: def.name,
+            avg_completion_pct: Math.round(info.sum / filteredStrategies.length),
+            populated_count: info.populatedCount
+          };
+        })
+      : [];
 
   const pillarCoveragePct =
     pillarScores.length > 0
@@ -1064,6 +1156,7 @@ export function computeDeterministicKPIs(
   let opportunityColumnCount = 0;
   const mqlScores: number[] = [];
   const leadIndustryMap = new Map<string, { leads: number; qualified: number; promoted: number }>();
+  const sqlCanvasLeads: any[] = [];
 
   filteredLeads.forEach((l) => {
     const st = String(l.status || 'New').trim();
@@ -1103,7 +1196,10 @@ export function computeDeterministicKPIs(
     if (isHandover) mqlHandoverCount += 1;
     if (isNurture) mqlNurtureCount += 1;
     if (isDisq) mqlDisqCount += 1;
-    if (isSqlStage) sqlStageCount += 1;
+    if (isSqlStage) {
+      sqlStageCount += 1;
+      sqlCanvasLeads.push(l);
+    }
     if (isOppCol) opportunityColumnCount += 1;
 
     const indKey = String(l.lead_industry || 'Unspecified').trim();
@@ -1115,98 +1211,234 @@ export function computeDeterministicKPIs(
     });
   });
 
-  const resolveOppLeadId = (o: any): string | undefined =>
-    o?.mql_reference_id ||
-    o?.source_lead_id ||
-    promoLeadByOppId.get(o?.id) ||
-    mqlPromoLeadByOppId.get(o?.id);
-
-  const filteredSqlOpps = (raw.sqlOpportunities || []).filter((o) => {
-    if (!o?.id || deletedOppIds.has(o.id)) return false;
-    const resolvedLead = resolveOppLeadId(o);
-    if (resolvedLead && deletedLeadIds.has(resolvedLead)) return false;
-    if (!isWithinTimeBounds(o.updated_at || o.created_at, bounds)) return false;
-    if (filters.industry && !matchesFilter(o.industry, filters.industry)) return false;
-    if (filters.segment && !matchesFilter(o.business_segment, filters.segment)) return false;
-    if (filters.revenue_motion && !matchesFilter(o.revenue_motion, filters.revenue_motion)) return false;
-    return true;
+  // Strict Lead Canvas SQL Column Parity for SQL/OQ metrics and "SQL / OQ by Revenue Motion"
+  const campaignById = new Map<string, any>();
+  (raw.mqlCampaigns || []).forEach((c) => {
+    if (c?.id) campaignById.set(c.id, c);
   });
+
+  const formByOppId = new Map<string, any>();
+  (raw.opportunityFormRecords || []).forEach((f) => {
+    if (!f?.opportunity_id) return;
+    const prev = formByOppId.get(f.opportunity_id);
+    if (!prev || Date.parse(f.updated_at || f.created_at || '') >= Date.parse(prev.updated_at || prev.created_at || '')) {
+      formByOppId.set(f.opportunity_id, f);
+    }
+  });
+
+  const handoverByOppId = new Map<string, any>();
+  (raw.opportunitySqlHandoverDetails || []).forEach((h) => {
+    if (h?.opportunity_id) handoverByOppId.set(h.opportunity_id, h);
+  });
+
+  const sqlOppListNonDeleted = (raw.sqlOpportunities || [])
+    .filter((o) => o?.id && !deletedOppIds.has(o.id))
+    .sort((a, b) => Date.parse(b.updated_at || b.created_at || '') - Date.parse(a.updated_at || a.created_at || ''));
   const sqlOppById = new Map<string, any>();
-  filteredSqlOpps.forEach((o) => sqlOppById.set(o.id, o));
-  const sqlOppIdSet = new Set(filteredSqlOpps.map((o) => o.id));
+  sqlOppListNonDeleted.forEach((o) => sqlOppById.set(o.id, o));
 
+  // Latest SQL assessment per opportunity_id (preferring completed/scored over blank drafts, matching MqlToSqlTable)
+  const sortedSqlAssessments = [...(raw.sqlAssessments || [])].sort(
+    (a, b) => Date.parse(b.created_at || '') - Date.parse(a.created_at || '')
+  );
   const latestSqlAssessByOpp = new Map<string, any>();
-  (raw.sqlAssessments || []).forEach((a) => {
-    if (!a?.opportunity_id || !sqlOppIdSet.has(a.opportunity_id)) return;
-    const prev = latestSqlAssessByOpp.get(a.opportunity_id);
-    if (!prev || Date.parse(a.created_at || '') >= Date.parse(prev.created_at || '')) {
-      latestSqlAssessByOpp.set(a.opportunity_id, a);
+  const latestSqlAssessByLead = new Map<string, any>();
+  sortedSqlAssessments.forEach((a) => {
+    const hasScore = a?.overall_score !== null && a?.overall_score !== undefined;
+    const isCompOrScored = a?.assessment_status === 'completed' || hasScore;
+    if (a?.opportunity_id) {
+      const prev = latestSqlAssessByOpp.get(a.opportunity_id);
+      if (!prev || (!prev.__scored && isCompOrScored)) {
+        latestSqlAssessByOpp.set(a.opportunity_id, { ...a, __scored: isCompOrScored });
+      }
+    }
+    const leadRef = a?.mql_reference_id || a?.lead_id;
+    if (leadRef) {
+      const prevL = latestSqlAssessByLead.get(leadRef);
+      if (!prevL || (!prevL.__scored && isCompOrScored)) {
+        latestSqlAssessByLead.set(leadRef, { ...a, __scored: isCompOrScored });
+      }
     }
   });
 
-  const sqlScores: number[] = [];
-  let sqlQualifiedCount = 0;
-  latestSqlAssessByOpp.forEach((a) => {
-    const st = String(a.qualification_status || a.qualification_outcome || '').toLowerCase();
-    if (st.includes('qualified') && !st.includes('disqualified')) sqlQualifiedCount += 1;
-    const sc = Number(a.overall_score ?? a.overall_sql_score);
-    if (Number.isFinite(sc) && sc > 0) {
-      sqlScores.push(sc);
-    }
-  });
-
-  const oqSessionToOpp = new Map<string, any>();
+  // Latest OQ session per opportunity_id (matching LeadCanvas) & latest OQ result per session_id / opportunity_id
+  const latestOqSessionByOpp = new Map<string, any>();
   (raw.oqSessions || []).forEach((s) => {
-    if (!s?.id || !sqlOppIdSet.has(s.opportunity_id)) return;
-    oqSessionToOpp.set(s.id, s);
+    if (!s?.id || !s?.opportunity_id) return;
+    const prev = latestOqSessionByOpp.get(s.opportunity_id);
+    if (!prev || Date.parse(s.updated_at || s.created_at || '') >= Date.parse(prev.updated_at || prev.created_at || '')) {
+      latestOqSessionByOpp.set(s.opportunity_id, s);
+    }
   });
 
-  const oqScores: number[] = [];
+  const latestOqResultBySession = new Map<string, any>();
+  const latestOqResultByOpp = new Map<string, any>();
+  (raw.oqResults || []).forEach((r) => {
+    if (!r) return;
+    if (r.session_id) {
+      const prev = latestOqResultBySession.get(r.session_id);
+      if (!prev || Date.parse(r.created_at || '') >= Date.parse(prev.created_at || '')) {
+        latestOqResultBySession.set(r.session_id, r);
+      }
+    }
+    if (r.opportunity_id) {
+      const prevO = latestOqResultByOpp.get(r.opportunity_id);
+      if (!prevO || Date.parse(r.created_at || '') >= Date.parse(prevO.created_at || '')) {
+        latestOqResultByOpp.set(r.opportunity_id, r);
+      }
+    }
+  });
+
+  const findMatchedSqlOpp = (l: any): any | undefined => {
+    const promoOppId = promoOppByLeadId.get(l.id) || mqlPromoOppByLeadId.get(l.id);
+    if (promoOppId && !deletedOppIds.has(promoOppId)) {
+      const exact = sqlOppById.get(promoOppId);
+      if (exact) return exact;
+    }
+    const byLeadRef = sqlOppListNonDeleted.find(
+      (o) => o.mql_reference_id === l.id || o.source_lead_id === l.id
+    );
+    if (byLeadRef) return byLeadRef;
+    const leadComp = String(l.company_name || '').trim().toLowerCase();
+    if (leadComp) {
+      return (
+        sqlOppListNonDeleted.find(
+          (o) =>
+            !o.mql_reference_id &&
+            !o.source_lead_id &&
+            String(o.company_name || '').trim().toLowerCase() === leadComp
+        ) ||
+        sqlOppListNonDeleted.find(
+          (o) => String(o.company_name || '').trim().toLowerCase() === leadComp
+        )
+      );
+    }
+    return undefined;
+  };
+
+  let sqlAssessedCount = 0;
+  let sqlQualifiedCount = 0;
+  const sqlScores: number[] = [];
   let oqAssessedCount = 0;
   let oqQualifiedCount = 0;
   let oqPromotedCount = 0;
-
-  const latestOqResultBySession = new Map<string, any>();
-  (raw.oqResults || []).forEach((r) => {
-    if (!r?.session_id || !oqSessionToOpp.has(r.session_id)) return;
-    latestOqResultBySession.set(r.session_id, r);
-  });
-
-  const isOppPromoted = (oppId: string, sess?: any): boolean => {
-    const oppObj = sqlOppById.get(oppId);
-    const resolvedLead = oppObj ? resolveOppLeadId(oppObj) : promoLeadByOppId.get(oppId) || mqlPromoLeadByOppId.get(oppId);
-    return Boolean(
-      sess?.is_promoted ||
-        sess?.promoted_to_pipeline ||
-        String(sess?.decision_state || '').toUpperCase() === 'PROMOTED' ||
-        sqlOppPromoOppIdSet.has(oppId) ||
-        (resolvedLead && sqlOppPromoLeadSet.has(resolvedLead))
-    );
-  };
-
-  oqSessionToOpp.forEach((sess, sid) => {
-    const res = latestOqResultBySession.get(sid);
-    const st = String(res?.qualification_status || sess.qualification_status || sess.decision_state || '').toUpperCase();
-    const score = Number(res?.overall_score ?? sess.overall_score);
-    if (st && st !== 'NOT_STARTED') oqAssessedCount += 1;
-    if (st === 'QUALIFIED' || st === 'CONDITIONALLY_QUALIFIED' || st === 'PROMOTED') oqQualifiedCount += 1;
-    if (isOppPromoted(sess.opportunity_id, sess)) oqPromotedCount += 1;
-    if (Number.isFinite(score) && score > 0) oqScores.push(score);
-  });
-
+  const oqScores: number[] = [];
   const oppMotionMap = new Map<string, { opps: number; qualified: number; promoted: number }>();
-  filteredSqlOpps.forEach((o) => {
-    const motion = String(o.revenue_motion || 'Unspecified').trim();
-    const prev = oppMotionMap.get(motion) || { opps: 0, qualified: 0, promoted: 0 };
-    const sqlA = latestSqlAssessByOpp.get(o.id);
-    const qualSt = String(sqlA?.qualification_status || sqlA?.qualification_outcome || '').toLowerCase();
-    const isQual = qualSt.includes('qualified') && !qualSt.includes('disqualified');
-    const matchingSess = (raw.oqSessions || []).find((s) => s.opportunity_id === o.id);
-    const isProm = isOppPromoted(o.id, matchingSess);
-    oppMotionMap.set(motion, {
+
+  sqlCanvasLeads.forEach((l) => {
+    const promoOppId = promoOppByLeadId.get(l.id) || mqlPromoOppByLeadId.get(l.id);
+    const matchedOpp = findMatchedSqlOpp(l);
+    const effectiveOppId =
+      matchedOpp?.id || (promoOppId && !deletedOppIds.has(promoOppId) ? promoOppId : undefined);
+
+    const formRecord = effectiveOppId ? formByOppId.get(effectiveOppId) : undefined;
+    const handover = effectiveOppId ? handoverByOppId.get(effectiveOppId) : undefined;
+    const oqSession = effectiveOppId ? latestOqSessionByOpp.get(effectiveOppId) : undefined;
+    const oqResult =
+      (oqSession?.id ? latestOqResultBySession.get(oqSession.id) : undefined) ||
+      (effectiveOppId ? latestOqResultByOpp.get(effectiveOppId) : undefined);
+    const sqlAssess =
+      (effectiveOppId ? latestSqlAssessByOpp.get(effectiveOppId) : undefined) ||
+      latestSqlAssessByLead.get(l.id);
+
+    let parsedDesc: any = {};
+    if (matchedOpp?.description && typeof matchedOpp.description === 'string' && matchedOpp.description.trim().startsWith('{')) {
+      try {
+        parsedDesc = JSON.parse(matchedOpp.description);
+      } catch {}
+    }
+    const campaign = l.campaign_id ? campaignById.get(l.campaign_id) : undefined;
+
+    // Exact LeadCanvas.tsx (lines 589-596) Revenue Motion resolution
+    const revenueMotion =
+      String(
+        formRecord?.revenue_motion ||
+          handover?.editable_fields?.revenue_motion ||
+          handover?.sql_qip_package?.revenue_motion_context?.revenue_motion ||
+          oqSession?.revenue_motion ||
+          matchedOpp?.revenue_motion ||
+          parsedDesc?.revenue_motion ||
+          campaign?.revenue_motion ||
+          'Digital Solution Selling'
+      ).trim() || 'Digital Solution Selling';
+
+    const businessSegment = String(
+      handover?.sql_qip_package?.company_context?.business_segment ||
+        handover?.company_context?.business_segment ||
+        handover?.editable_fields?.business_segment ||
+        formRecord?.business_segment ||
+        matchedOpp?.business_segment ||
+        l.lead_industry ||
+        ''
+    ).trim();
+
+    motionsSet.add(revenueMotion);
+    if (businessSegment) segmentsSet.add(businessSegment);
+
+    if (filters.segment && !matchesFilter(businessSegment, filters.segment)) return;
+    if (filters.revenue_motion && !matchesFilter(revenueMotion, filters.revenue_motion)) return;
+
+    // SQL assessment metrics
+    let isSqlQual = false;
+    if (sqlAssess) {
+      sqlAssessedCount += 1;
+      const sqlSt = String(sqlAssess.qualification_status || sqlAssess.qualification_outcome || '').toLowerCase();
+      isSqlQual =
+        sqlSt.includes('qualified') &&
+        !sqlSt.includes('disqualified') &&
+        !sqlSt.includes('borderline');
+      if (isSqlQual) sqlQualifiedCount += 1;
+      const sc = Number(sqlAssess.overall_score ?? sqlAssess.overall_sql_score);
+      if (Number.isFinite(sc) && sc > 0) sqlScores.push(sc);
+    }
+
+    // OQ assessment metrics
+    const rawOqStatus =
+      oqResult?.qualification_status ||
+      oqResult?.final_decision?.qualification_summary?.qualification_status ||
+      (oqSession?.qualification_status && oqSession.qualification_status !== 'NOT_STARTED'
+        ? oqSession.qualification_status
+        : undefined) ||
+      (oqSession?.decision_state && oqSession.decision_state !== 'NOT_STARTED'
+        ? oqSession.decision_state
+        : undefined) ||
+      '';
+    const oqStatusUpper = String(rawOqStatus).trim().toUpperCase();
+    const hasOqAssessment = Boolean(oqStatusUpper && oqStatusUpper !== 'NOT_STARTED');
+    const isOqQual =
+      hasOqAssessment &&
+      ((oqStatusUpper.includes('QUALIFIED') && !oqStatusUpper.includes('DISQUALIFIED')) ||
+        oqStatusUpper === 'PROMOTED');
+    if (hasOqAssessment) {
+      oqAssessedCount += 1;
+      if (isOqQual) oqQualifiedCount += 1;
+      const rawOqScore =
+        oqResult?.overall_score ??
+        oqResult?.final_decision?.qualification_summary?.overall_score ??
+        oqSession?.overall_score;
+      const sc = Number(rawOqScore);
+      if (Number.isFinite(sc) && sc > 0) oqScores.push(sc);
+    }
+
+    // Promotion status (Lead Canvas Opportunity column & OQ promotions)
+    const isPromoted = Boolean(
+      sqlOppPromoLeadSet.has(l.id) ||
+        l.is_opportunity === true ||
+        String(l.status || '').trim() === 'Opportunity' ||
+        (effectiveOppId && sqlOppPromoOppIdSet.has(effectiveOppId)) ||
+        oqSession?.is_promoted ||
+        oqSession?.promoted_to_pipeline ||
+        String(oqSession?.decision_state || '').toUpperCase() === 'PROMOTED'
+    );
+    if (isPromoted) oqPromotedCount += 1;
+
+    // Qualified column in SQL / OQ by Revenue Motion reflects OQ status when evaluated, else SQL assessment status
+    const isMotionQualified = hasOqAssessment ? isOqQual : isSqlQual;
+    const prev = oppMotionMap.get(revenueMotion) || { opps: 0, qualified: 0, promoted: 0 };
+    oppMotionMap.set(revenueMotion, {
       opps: prev.opps + 1,
-      qualified: prev.qualified + (isQual ? 1 : 0),
-      promoted: prev.promoted + (isProm ? 1 : 0)
+      qualified: prev.qualified + (isMotionQualified ? 1 : 0),
+      promoted: prev.promoted + (isPromoted ? 1 : 0)
     });
   });
 
@@ -1498,7 +1730,7 @@ export function computeDeterministicKPIs(
       mql_nurture_count: mqlNurtureCount,
       mql_disqualified_count: mqlDisqCount,
       sql_stage_count: sqlStageCount,
-      sql_assessed_count: latestSqlAssessByOpp.size,
+      sql_assessed_count: sqlAssessedCount,
       sql_qualified_count: sqlQualifiedCount,
       oq_assessed_count: oqAssessedCount,
       oq_qualified_count: oqQualifiedCount,
@@ -1513,7 +1745,9 @@ export function computeDeterministicKPIs(
       avg_sql_score: avg(sqlScores),
       avg_oq_score: avg(oqScores),
       by_industry: Array.from(leadIndustryMap.entries()).map(([label, v]) => ({ label, ...v })),
-      by_revenue_motion: Array.from(oppMotionMap.entries()).map(([label, v]) => ({ label, ...v }))
+      by_revenue_motion: Array.from(oppMotionMap.entries())
+        .sort(([aLabel, aVal], [bLabel, bVal]) => bVal.opps - aVal.opps || aLabel.localeCompare(bLabel))
+        .map(([label, v]) => ({ label, ...v }))
     },
     pipeline: {
       total_opportunities: filteredCanvasItems.length,
