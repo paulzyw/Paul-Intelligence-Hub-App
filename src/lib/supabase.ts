@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { installGeminiQuotaInterceptor } from '../apps/revos/services/geminiQuotaNotice';
 
 const envUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) || 
   (typeof process !== 'undefined' ? process.env?.VITE_SUPABASE_URL : undefined);
@@ -20,6 +21,7 @@ if (!isSupabaseConfigured) {
 }
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+installGeminiQuotaInterceptor(supabase.functions);
 
 export type Category = {
   id: string;

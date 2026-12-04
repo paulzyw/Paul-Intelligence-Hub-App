@@ -117,6 +117,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               role: roleToSet,
               is_active: true,
               api_usage_quota: isSuperAdminEmail ? 5000 : 100,
+              rpm_limit: 15,
+              rpd_limit: 1500,
+              in_tpm_limit: 250000,
+              out_tpm_limit: 50000,
+              organization_type: 'Personal',
               created_at: new Date().toISOString()
             }
           ]);

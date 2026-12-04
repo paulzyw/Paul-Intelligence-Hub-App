@@ -2662,6 +2662,320 @@ const validateAndSanitizeGeminiOutput = (
   };
 };
 
+const recordGeminiUsageEvent = async (
+  supabase: any,
+  entry: {
+    userId: string | null | undefined;
+    engine: string;
+    action: string;
+    model: string;
+    traceId?: string;
+    requestStatus: 'success' | 'rate_limited_429' | 'timeout' | 'upstream_error' | 'blocked_by_quota';
+    countsTowardQuota?: boolean;
+    httpStatus: number;
+    usage?: any;
+    latencyMs: number;
+  }
+) => {
+  const uid = String(entry.userId || "").trim();
+  if (!uid || uid === "workspace_default" || !supabase) return;
+
+  const usage = entry.usage || {};
+  const inputTokens = Math.max(0, Number(usage.promptTokenCount ?? 0) || 0);
+  const candidatesTokens = Math.max(0, Number(usage.candidatesTokenCount ?? 0) || 0);
+  const thoughtsTokens = Math.max(0, Number(usage.thoughtsTokenCount ?? 0) || 0);
+  const totalRaw = Number(usage.totalTokenCount ?? 0) || 0;
+  const outputTokens =
+    candidatesTokens + thoughtsTokens > 0
+      ? candidatesTokens + thoughtsTokens
+      : Math.max(0, totalRaw - inputTokens);
+  const cachedTokens = Math.max(0, Number(usage.cachedContentTokenCount ?? 0) || 0);
+  const totalTokens = totalRaw > 0 ? totalRaw : inputTokens + outputTokens;
+  const countsTowardQuota = entry.countsTowardQuota !== false;
+
+  try {
+    if (typeof supabase.rpc === "function") {
+      const { error } = await supabase.rpc("record_gemini_usage", {
+        p_user_id: uid,
+        p_engine: entry.engine,
+        p_action: entry.action,
+        p_model: entry.model,
+        p_trace_id: entry.traceId || null,
+        p_request_status: entry.requestStatus,
+        p_counts_toward_quota: countsTowardQuota,
+        p_http_status: entry.httpStatus,
+        p_input_tokens: inputTokens,
+        p_candidates_tokens: candidatesTokens,
+        p_thoughts_tokens: thoughtsTokens,
+        p_output_tokens: outputTokens,
+        p_cached_tokens: cachedTokens,
+        p_total_tokens: totalTokens,
+        p_is_estimated: false,
+        p_latency_ms: Math.max(0, Math.round(entry.latencyMs))
+      });
+      if (!error) return;
+    }
+
+    await supabase.from("gemini_usage_logs").insert({
+      trace_id: entry.traceId || null,
+      user_id: uid,
+      engine: entry.engine,
+      action: entry.action,
+      model: entry.model,
+      request_status: entry.requestStatus,
+      counts_toward_quota: countsTowardQuota,
+      http_status: entry.httpStatus,
+      input_tokens: inputTokens,
+      candidates_tokens: candidatesTokens,
+      thoughts_tokens: thoughtsTokens,
+      output_tokens: outputTokens,
+      cached_tokens: cachedTokens,
+      total_tokens: totalTokens,
+      is_estimated: false,
+      latency_ms: Math.max(0, Math.round(entry.latencyMs))
+    });
+  } catch {
+    // Non-blocking operational metering
+  }
+};
+
+const getPtCalendarDateStr = (date: Date = new Date()): string => {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Los_Angeles",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+};
+
+const getPtDayStartIsoForQuota = (date: Date = new Date()): string => {
+  const ptDate = getPtCalendarDateStr(date);
+  const [y, m, d] = ptDate.split("-").map(Number);
+  let candidate = Date.UTC(y, m - 1, d, 8, 0, 0, 0);
+  for (let i = 0; i < 2; i++) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Los_Angeles",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(new Date(candidate));
+    const read = (t: string) => Number(parts.find((p) => p.type === t)?.value || 0);
+    const obs = Date.UTC(read("year"), read("month") - 1, read("day"), read("hour") % 24, read("minute"), 0, 0);
+    const target = Date.UTC(y, m - 1, d, 0, 0, 0, 0);
+    candidate += target - obs;
+  }
+  return new Date(candidate).toISOString();
+};
+
+const enforceGeminiQuotaAccess = async (
+  supabase: any,
+  userId: string | null | undefined,
+  engine: string,
+  action: string,
+  traceId?: string
+): Promise<void> => {
+  const uid = String(userId || "").trim();
+  if (!uid || uid === "workspace_default" || !supabase) return;
+
+  let verdict: any = null;
+  try {
+    if (typeof supabase.rpc === "function") {
+      const { data, error } = await supabase.rpc("check_gemini_quota_access", { p_user_id: uid });
+      if (!error && data && typeof data === "object" && "allowed" in data) {
+        verdict = data;
+      }
+    }
+  } catch {
+    verdict = null;
+  }
+
+  if (!verdict) {
+    try {
+      const { data: revosProfile, error: rpErr } = await supabase
+        .from("revos_profiles")
+        .select("is_active, expiration_date, rpm_limit, rpd_limit, in_tpm_limit, out_tpm_limit")
+        .eq("id", uid)
+        .maybeSingle();
+
+      if (rpErr || !revosProfile) {
+        return;
+      }
+
+      if (revosProfile.is_active === false) {
+        verdict = {
+          allowed: false,
+          http_status: 403,
+          code: "LICENSE_INACTIVE",
+          limit_type: "license",
+          message: "RevOS Gemini reasoning is disabled because RevOS License Active is unchecked for this account."
+        };
+      } else if (revosProfile.expiration_date) {
+        const expStr = String(revosProfile.expiration_date).slice(0, 10);
+        const ptToday = getPtCalendarDateStr(new Date());
+        if (ptToday > expStr) {
+          verdict = {
+            allowed: false,
+            http_status: 403,
+            code: "LICENSE_EXPIRED",
+            limit_type: "expiration_date",
+            expiration_date: expStr,
+            message: `Your RevOS license expired on ${expStr}. Renew your Expiration Date in RevOS Console to restore Gemini reasoning.`
+          };
+        }
+      }
+
+      if (!verdict) {
+        const now = new Date();
+        const minuteStart = new Date(now);
+        minuteStart.setUTCSeconds(0, 0);
+        const minuteStartMs = minuteStart.getTime();
+        const nextMinuteIso = new Date(minuteStartMs + 60000).toISOString();
+        const ptDayStartIso = getPtDayStartIsoForQuota(now);
+        const ptDayStartMs = new Date(ptDayStartIso).getTime();
+
+        const [{ data: buckets }, { data: logs }] = await Promise.all([
+          supabase
+            .from("gemini_usage_buckets")
+            .select("window_type, window_start, request_count, input_tokens, output_tokens")
+            .eq("user_id", uid)
+            .gte("window_start", ptDayStartIso),
+          supabase
+            .from("gemini_usage_logs")
+            .select("input_tokens, output_tokens, counts_toward_quota, created_at")
+            .eq("user_id", uid)
+            .gte("created_at", ptDayStartIso)
+        ]);
+
+        let rpm = 0;
+        let rpd = 0;
+        let inputTpm = 0;
+        let outputTpm = 0;
+
+        if (Array.isArray(buckets) && buckets.length > 0) {
+          for (const b of buckets) {
+            const wMs = new Date(b.window_start).getTime();
+            if (b.window_type === "day" && Math.abs(wMs - ptDayStartMs) < 60000) {
+              rpd += Number(b.request_count || 0);
+            } else if (b.window_type === "minute" && Math.abs(wMs - minuteStartMs) < 1000) {
+              rpm += Number(b.request_count || 0);
+              inputTpm += Number(b.input_tokens || 0);
+              outputTpm += Number(b.output_tokens || 0);
+            }
+          }
+        } else if (Array.isArray(logs)) {
+          for (const row of logs) {
+            if (row.counts_toward_quota === false) continue;
+            const cMs = new Date(row.created_at).getTime();
+            if (!Number.isFinite(cMs) || cMs < ptDayStartMs) continue;
+            rpd += 1;
+            if (Math.floor(cMs / 60000) * 60000 === minuteStartMs) {
+              rpm += 1;
+              inputTpm += Math.max(0, Number(row.input_tokens || 0));
+              outputTpm += Math.max(0, Number(row.output_tokens || 0));
+            }
+          }
+        }
+
+        const rpmLimit = Math.max(0, Number(revosProfile.rpm_limit ?? 15));
+        const rpdLimit = Math.max(0, Number(revosProfile.rpd_limit ?? 1500));
+        const inTpmLimit = Math.max(0, Number(revosProfile.in_tpm_limit ?? 250000));
+        const outTpmLimit = Math.max(0, Number(revosProfile.out_tpm_limit ?? 50000));
+        const nextMinuteSec = Math.max(1, Math.ceil((minuteStartMs + 60000 - now.getTime()) / 1000));
+
+        if (rpm >= rpmLimit) {
+          verdict = {
+            allowed: false,
+            http_status: 429,
+            code: "QUOTA_EXCEEDED",
+            limit_type: "rpm",
+            used: rpm,
+            limit: rpmLimit,
+            reset_at: nextMinuteIso,
+            retry_after_seconds: nextMinuteSec,
+            message: `RPM limit reached (${rpm} / ${rpmLimit} requests per minute). Gemini reasoning will be available after the minute reset.`
+          };
+        } else if (rpd >= rpdLimit) {
+          verdict = {
+            allowed: false,
+            http_status: 429,
+            code: "QUOTA_EXCEEDED",
+            limit_type: "rpd",
+            used: rpd,
+            limit: rpdLimit,
+            reset_at: getPtDayStartIsoForQuota(new Date(now.getTime() + 86400000)),
+            retry_after_seconds: 3600,
+            message: `Daily RPD limit reached (${rpd} / ${rpdLimit} requests today). Gemini reasoning will resume after the 00:00 PT reset.`
+          };
+        } else if (inputTpm >= inTpmLimit) {
+          verdict = {
+            allowed: false,
+            http_status: 429,
+            code: "QUOTA_EXCEEDED",
+            limit_type: "in_tpm",
+            used: inputTpm,
+            limit: inTpmLimit,
+            reset_at: nextMinuteIso,
+            retry_after_seconds: nextMinuteSec,
+            message: `IN-TPM limit reached (${inputTpm} / ${inTpmLimit} input tokens this minute). Gemini reasoning will be available after the minute reset.`
+          };
+        } else if (outputTpm >= outTpmLimit) {
+          verdict = {
+            allowed: false,
+            http_status: 429,
+            code: "QUOTA_EXCEEDED",
+            limit_type: "out_tpm",
+            used: outputTpm,
+            limit: outTpmLimit,
+            reset_at: nextMinuteIso,
+            retry_after_seconds: nextMinuteSec,
+            message: `OUT-TPM limit reached (${outputTpm} / ${outTpmLimit} output tokens this minute). Gemini reasoning will be available after the minute reset.`
+          };
+        } else {
+          verdict = { allowed: true };
+        }
+      }
+    } catch {
+      return;
+    }
+  }
+
+  if (verdict && verdict.allowed === false) {
+    const httpStatus = Number(verdict.http_status || 429);
+    await recordGeminiUsageEvent(supabase, {
+      userId: uid,
+      engine,
+      action,
+      model: "quota-gate",
+      traceId,
+      requestStatus: "blocked_by_quota",
+      countsTowardQuota: false,
+      httpStatus,
+      latencyMs: 0
+    });
+
+    const err: any = new Error(verdict.message || "RevOS Gemini usage quota or license limit reached.");
+    err.isQuotaOrLicenseBlock = true;
+    err.httpStatus = httpStatus;
+    err.quotaPayload = {
+      error: verdict.message || "RevOS Gemini usage quota or license limit reached.",
+      code: verdict.code || "QUOTA_EXCEEDED",
+      limit_type: verdict.limit_type || null,
+      used: verdict.used ?? null,
+      limit: verdict.limit ?? null,
+      reset_at: verdict.reset_at ?? null,
+      retry_after_seconds: verdict.retry_after_seconds ?? null
+    };
+    throw err;
+  }
+};
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -2948,7 +3262,15 @@ ${JSON.stringify(compactInputPayload)}`;
       ];
 
       for (const plan of plans) {
+        const callStartedAt = Date.now();
         try {
+          await enforceGeminiQuotaAccess(
+            supabase,
+            userId,
+            "revenue-intelligence",
+            "run_analysis",
+            analysisId
+          );
           const genResp = await ai.models.generateContent({
             model: plan.model,
             contents: userPrompt,
@@ -2957,6 +3279,17 @@ ${JSON.stringify(compactInputPayload)}`;
               responseMimeType: "application/json",
               ...(plan.useSchema ? { responseSchema: riResponseSchema } : {})
             }
+          });
+          await recordGeminiUsageEvent(supabase, {
+            userId,
+            engine: "revenue-intelligence",
+            action: "run_analysis",
+            model: plan.model,
+            traceId: analysisId,
+            requestStatus: "success",
+            httpStatus: 200,
+            usage: (genResp as any)?.usageMetadata,
+            latencyMs: Date.now() - callStartedAt
           });
           const rawText = String(genResp?.text || "")
             .trim()
@@ -2967,7 +3300,28 @@ ${JSON.stringify(compactInputPayload)}`;
           usedModel = plan.model;
           break;
         } catch (err: any) {
+          if (err?.isQuotaOrLicenseBlock) {
+            return jsonResponse(err.quotaPayload || { error: err.message }, err.httpStatus || 429);
+          }
           lastErr = String(err?.message || err || "Gemini synthesis failed");
+          const lowerErr = lastErr.toLowerCase();
+          const reqStatus =
+            lowerErr.includes("429") || lowerErr.includes("resource_exhausted")
+              ? "rate_limited_429"
+              : lowerErr.includes("timeout") || lowerErr.includes("timed out") || lowerErr.includes("abort")
+                ? "timeout"
+                : "upstream_error";
+          await recordGeminiUsageEvent(supabase, {
+            userId,
+            engine: "revenue-intelligence",
+            action: "run_analysis",
+            model: plan.model,
+            traceId: analysisId,
+            requestStatus: reqStatus,
+            httpStatus: reqStatus === "rate_limited_429" ? 429 : reqStatus === "timeout" ? 504 : 502,
+            usage: err?.usageMetadata,
+            latencyMs: Date.now() - callStartedAt
+          });
         }
       }
 

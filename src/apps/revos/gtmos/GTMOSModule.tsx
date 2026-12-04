@@ -1889,7 +1889,7 @@ export function GTMOSModule() {
         {/* Rolling wrapper */}
         <div 
           ref={stepperContainerRef}
-          className="overflow-x-auto overflow-y-hidden whitespace-nowrap custom-scrollbar-horizontal py-1 pb-3 flex items-center gap-2"
+          className="overflow-x-auto overflow-y-hidden whitespace-nowrap custom-scrollbar-horizontal-neutral py-1 pb-3 flex items-center gap-2"
         >
           {workflowSteps.map((s) => {
             const isActive = activeStep === s.num;

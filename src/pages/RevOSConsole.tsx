@@ -26,6 +26,12 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
+import {
+  DEFAULT_GEMINI_LIMITS,
+  formatCompactTokenCount,
+  isRevOSAccountActive,
+  isWithinExpirationDate
+} from '../apps/revos/dashboard/services/geminiUsageService';
 
 // Types for Admin Console
 export interface AdminUser {
@@ -35,6 +41,12 @@ export interface AdminUser {
   role: string;
   is_active: boolean;
   api_usage_quota: number;
+  rpm_limit: number;
+  rpd_limit: number;
+  in_tpm_limit: number;
+  out_tpm_limit: number;
+  organization_type: 'Personal' | 'Enterprise';
+  expiration_date: string | null;
   created_at: string;
 }
 
@@ -105,6 +117,12 @@ export function RevOSConsole() {
   const [role, setRole] = useState('free_user');
   const [isActive, setIsActive] = useState(true);
   const [quota, setQuota] = useState(100);
+  const [rpmLimit, setRpmLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpmLimit);
+  const [rpdLimit, setRpdLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpdLimit);
+  const [inTpmLimit, setInTpmLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.inTpmLimit);
+  const [outTpmLimit, setOutTpmLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.outTpmLimit);
+  const [organizationType, setOrganizationType] = useState<'Personal' | 'Enterprise'>('Personal');
+  const [expirationDate, setExpirationDate] = useState<string>('');
   
   // Action Feedback states
   const [actionLoading, setActionLoading] = useState(false);
@@ -139,6 +157,12 @@ export function RevOSConsole() {
             role: rProfile?.role || p.role || 'free_user',
             is_active: rProfile ? rProfile.is_active : true,
             api_usage_quota: rProfile ? rProfile.api_usage_quota : 100,
+            rpm_limit: rProfile?.rpm_limit ?? DEFAULT_GEMINI_LIMITS.rpmLimit,
+            rpd_limit: rProfile?.rpd_limit ?? DEFAULT_GEMINI_LIMITS.rpdLimit,
+            in_tpm_limit: rProfile?.in_tpm_limit ?? DEFAULT_GEMINI_LIMITS.inTpmLimit,
+            out_tpm_limit: rProfile?.out_tpm_limit ?? DEFAULT_GEMINI_LIMITS.outTpmLimit,
+            organization_type: rProfile?.organization_type === 'Enterprise' ? 'Enterprise' : 'Personal',
+            expiration_date: rProfile?.expiration_date ? String(rProfile.expiration_date).slice(0, 10) : null,
             created_at: p.created_at || rProfile?.created_at || new Date().toISOString()
           };
         });
@@ -154,6 +178,12 @@ export function RevOSConsole() {
             role: 'super_admin',
             is_active: true,
             api_usage_quota: 5000,
+            rpm_limit: 15,
+            rpd_limit: 1500,
+            in_tpm_limit: 250000,
+            out_tpm_limit: 50000,
+            organization_type: 'Enterprise',
+            expiration_date: null,
             created_at: new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString()
           },
           {
@@ -163,6 +193,12 @@ export function RevOSConsole() {
             role: 'enterprise_executive',
             is_active: true,
             api_usage_quota: 500,
+            rpm_limit: 15,
+            rpd_limit: 1500,
+            in_tpm_limit: 250000,
+            out_tpm_limit: 50000,
+            organization_type: 'Enterprise',
+            expiration_date: null,
             created_at: new Date(Date.now() - 15 * 24 * 3600 * 1000).toISOString()
           },
           {
@@ -172,6 +208,12 @@ export function RevOSConsole() {
             role: 'revos_admin',
             is_active: true,
             api_usage_quota: 1500,
+            rpm_limit: 15,
+            rpd_limit: 1500,
+            in_tpm_limit: 250000,
+            out_tpm_limit: 50000,
+            organization_type: 'Enterprise',
+            expiration_date: null,
             created_at: new Date(Date.now() - 22 * 24 * 3600 * 1000).toISOString()
           },
           {
@@ -181,6 +223,12 @@ export function RevOSConsole() {
             role: 'paid_user',
             is_active: true,
             api_usage_quota: 250,
+            rpm_limit: 15,
+            rpd_limit: 1500,
+            in_tpm_limit: 250000,
+            out_tpm_limit: 50000,
+            organization_type: 'Personal',
+            expiration_date: null,
             created_at: new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString()
           },
           {
@@ -190,6 +238,12 @@ export function RevOSConsole() {
             role: 'guest',
             is_active: false,
             api_usage_quota: 10,
+            rpm_limit: 5,
+            rpd_limit: 50,
+            in_tpm_limit: 50000,
+            out_tpm_limit: 10000,
+            organization_type: 'Personal',
+            expiration_date: null,
             created_at: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString()
           }
         ];
@@ -311,12 +365,21 @@ export function RevOSConsole() {
           registeredInDb = true;
 
           // Attempt writing to revos_profiles directly
-          const { error: revosInsertError } = await supabase.from('revos_profiles').insert({
-            id: newUserId,
-            role,
-            is_active: isActive,
-            api_usage_quota: quota
-          });
+          const { error: revosInsertError } = await supabase.from('revos_profiles').upsert(
+            {
+              id: newUserId,
+              role,
+              is_active: isActive,
+              api_usage_quota: quota,
+              rpm_limit: Math.max(0, Math.round(rpmLimit)),
+              rpd_limit: Math.max(0, Math.round(rpdLimit)),
+              in_tpm_limit: Math.max(0, Math.round(inTpmLimit)),
+              out_tpm_limit: Math.max(0, Math.round(outTpmLimit)),
+              organization_type: organizationType,
+              expiration_date: expirationDate ? expirationDate : null
+            },
+            { onConflict: 'id' }
+          );
           if (revosInsertError) throw revosInsertError;
         }
       } catch (dbErr: any) {
@@ -331,6 +394,12 @@ export function RevOSConsole() {
         role,
         is_active: isActive,
         api_usage_quota: quota,
+        rpm_limit: Math.max(0, Math.round(rpmLimit)),
+        rpd_limit: Math.max(0, Math.round(rpdLimit)),
+        in_tpm_limit: Math.max(0, Math.round(inTpmLimit)),
+        out_tpm_limit: Math.max(0, Math.round(outTpmLimit)),
+        organization_type: organizationType,
+        expiration_date: expirationDate ? expirationDate : null,
         created_at: new Date().toISOString()
       };
 
@@ -348,6 +417,12 @@ export function RevOSConsole() {
       setRole('free_user');
       setIsActive(true);
       setQuota(100);
+      setRpmLimit(DEFAULT_GEMINI_LIMITS.rpmLimit);
+      setRpdLimit(DEFAULT_GEMINI_LIMITS.rpdLimit);
+      setInTpmLimit(DEFAULT_GEMINI_LIMITS.inTpmLimit);
+      setOutTpmLimit(DEFAULT_GEMINI_LIMITS.outTpmLimit);
+      setOrganizationType('Personal');
+      setExpirationDate('');
 
       // Reload
       await loadUsers();
@@ -365,6 +440,12 @@ export function RevOSConsole() {
     setRole(user.role);
     setIsActive(user.is_active);
     setQuota(user.api_usage_quota);
+    setRpmLimit(user.rpm_limit ?? DEFAULT_GEMINI_LIMITS.rpmLimit);
+    setRpdLimit(user.rpd_limit ?? DEFAULT_GEMINI_LIMITS.rpdLimit);
+    setInTpmLimit(user.in_tpm_limit ?? DEFAULT_GEMINI_LIMITS.inTpmLimit);
+    setOutTpmLimit(user.out_tpm_limit ?? DEFAULT_GEMINI_LIMITS.outTpmLimit);
+    setOrganizationType(user.organization_type === 'Enterprise' ? 'Enterprise' : 'Personal');
+    setExpirationDate(user.expiration_date ? String(user.expiration_date).slice(0, 10) : '');
     setIsEditModalOpen(true);
   };
 
@@ -377,6 +458,11 @@ export function RevOSConsole() {
     setActionSuccess(null);
 
     const targetId = selectedUser.id;
+    const normalizedRpm = Math.max(0, Math.round(Number(rpmLimit) || 0));
+    const normalizedRpd = Math.max(0, Math.round(Number(rpdLimit) || 0));
+    const normalizedInTpm = Math.max(0, Math.round(Number(inTpmLimit) || 0));
+    const normalizedOutTpm = Math.max(0, Math.round(Number(outTpmLimit) || 0));
+    const normalizedExpiration = expirationDate ? expirationDate : null;
 
     try {
       // 1. Attempt DB update
@@ -389,11 +475,25 @@ export function RevOSConsole() {
         
         if (profileError) throw profileError;
 
-        // Update revos_profiles Table
+        // Upsert revos_profiles Table so missing profile rows are also created cleanly
         const { error: revosError } = await supabase
           .from('revos_profiles')
-          .update({ role, is_active: isActive, api_usage_quota: quota })
-          .eq('id', targetId);
+          .upsert(
+            {
+              id: targetId,
+              role,
+              is_active: isActive,
+              api_usage_quota: quota,
+              rpm_limit: normalizedRpm,
+              rpd_limit: normalizedRpd,
+              in_tpm_limit: normalizedInTpm,
+              out_tpm_limit: normalizedOutTpm,
+              organization_type: organizationType,
+              expiration_date: normalizedExpiration,
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: 'id' }
+          );
 
         if (revosError) throw revosError;
       } catch (dbErr: any) {
@@ -414,7 +514,13 @@ export function RevOSConsole() {
           full_name: fullName,
           role,
           is_active: isActive,
-          api_usage_quota: quota
+          api_usage_quota: quota,
+          rpm_limit: normalizedRpm,
+          rpd_limit: normalizedRpd,
+          in_tpm_limit: normalizedInTpm,
+          out_tpm_limit: normalizedOutTpm,
+          organization_type: organizationType,
+          expiration_date: normalizedExpiration
         };
       } else {
         // Otherwise store in 'updated' dictionary
@@ -423,7 +529,13 @@ export function RevOSConsole() {
           full_name: fullName,
           role,
           is_active: isActive,
-          api_usage_quota: quota
+          api_usage_quota: quota,
+          rpm_limit: normalizedRpm,
+          rpd_limit: normalizedRpd,
+          in_tpm_limit: normalizedInTpm,
+          out_tpm_limit: normalizedOutTpm,
+          organization_type: organizationType,
+          expiration_date: normalizedExpiration
         };
       }
 
@@ -663,7 +775,7 @@ export function RevOSConsole() {
                   {[
                     { label: 'Total Identities', value: usersList.length, icon: Users, color: 'text-accent' },
                     { label: 'Super Admins', value: usersList.filter(u => u.role === 'super_admin').length, icon: Shield, color: 'text-red-400' },
-                    { label: 'Compliance Active', value: usersList.filter(u => u.is_active).length, icon: Check, color: 'text-green-400' },
+                    { label: 'Compliance Active', value: usersList.filter(u => isRevOSAccountActive(u.is_active, u.expiration_date)).length, icon: Check, color: 'text-green-400' },
                     { label: 'Pending Invitations', value: 0, icon: UserPlus, color: 'text-slate-400' },
                   ].map((stat, i) => (
                     <div key={i} className="p-4 rounded-2xl border border-border bg-bg-surface flex items-center justify-between shadow-sm">
@@ -695,7 +807,21 @@ export function RevOSConsole() {
 
                   {/* Manual User Creation Trigger */}
                   <button
-                    onClick={() => setIsAddModalOpen(true)}
+                    onClick={() => {
+                      setFullName('');
+                      setEmail('');
+                      setPassword('');
+                      setRole('free_user');
+                      setIsActive(true);
+                      setQuota(100);
+                      setRpmLimit(DEFAULT_GEMINI_LIMITS.rpmLimit);
+                      setRpdLimit(DEFAULT_GEMINI_LIMITS.rpdLimit);
+                      setInTpmLimit(DEFAULT_GEMINI_LIMITS.inTpmLimit);
+                      setOutTpmLimit(DEFAULT_GEMINI_LIMITS.outTpmLimit);
+                      setOrganizationType('Personal');
+                      setExpirationDate('');
+                      setIsAddModalOpen(true);
+                    }}
                     className="px-5 py-2.5 bg-accent text-black font-extrabold text-xs sm:text-sm rounded-xl hover:scale-105 active:scale-95 transition-all flex items-center justify-center gap-2 shadow-lg shadow-accent/15 shrink-0"
                     id="add-user-trigger"
                   >
@@ -722,6 +848,13 @@ export function RevOSConsole() {
                       <div className="block md:hidden space-y-4">
                         {filteredUsers.map((u) => {
                           const roleDetails = ROLE_CONFIG[u.role] || { label: u.role, colorClass: 'bg-border text-text-primary' };
+                          const withinExpiration = isWithinExpirationDate(u.expiration_date);
+                          const effectiveActive = isRevOSAccountActive(u.is_active, u.expiration_date);
+                          const statusLabel = effectiveActive
+                            ? 'Active'
+                            : u.is_active && !withinExpiration
+                              ? 'Expired'
+                              : 'Restricted';
                           return (
                             <div key={u.id} className="p-4 rounded-xl border border-border bg-bg-surface/60 space-y-4 shadow-sm">
                               <div className="flex items-center gap-3">
@@ -747,18 +880,42 @@ export function RevOSConsole() {
                                   </span>
                                 </div>
                                 <div>
-                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">Quota / Month</span>
+                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">Organization</span>
+                                  <span className="text-[11px] text-text-primary font-bold">
+                                    {u.organization_type || 'Personal'}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">Quota / Calls</span>
                                   <span className="font-mono text-[11px] text-text-primary font-bold">
                                     {u.api_usage_quota} <span className="opacity-60 text-[9px] font-normal">calls</span>
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">Expiration Date</span>
+                                  <span className={`font-mono text-[11px] font-bold ${!withinExpiration ? 'text-red-400' : 'text-text-primary'}`}>
+                                    {u.expiration_date || 'No Expiration'}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">RPM / RPD</span>
+                                  <span className="font-mono text-[11px] text-text-primary font-bold">
+                                    {u.rpm_limit} / {u.rpd_limit}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">IN / OUT TPM</span>
+                                  <span className="font-mono text-[11px] text-text-primary font-bold">
+                                    {formatCompactTokenCount(u.in_tpm_limit)} / {formatCompactTokenCount(u.out_tpm_limit)}
                                   </span>
                                 </div>
                               </div>
 
                               <div className="flex items-center justify-between pt-3 border-t border-border/40 gap-4 flex-wrap">
                                 <div className="flex items-center gap-2">
-                                  <span className={`h-2 w-2 rounded-full shrink-0 ${u.is_active ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
+                                  <span className={`h-2 w-2 rounded-full shrink-0 ${effectiveActive ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
                                   <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
-                                    {u.is_active ? 'Active' : 'Restricted'}
+                                    {statusLabel}
                                   </span>
                                 </div>
 
@@ -790,24 +947,37 @@ export function RevOSConsole() {
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr className="bg-bg-primary/50 border-b border-border text-[10px] uppercase font-black text-text-secondary tracking-wider">
-                              <th className="p-4 pl-6">Profile Identity</th>
-                              <th className="p-4">Authorize Role</th>
-                              <th className="p-4">Quotas / Calls</th>
-                              <th className="p-4">Status</th>
-                              <th className="p-4">Registered</th>
-                              <th className="p-4 text-right pr-6">Operational Control</th>
+                              <th className="p-4 pl-6 whitespace-nowrap">Profile Identity</th>
+                              <th className="p-4 whitespace-nowrap">Authorize Role</th>
+                              <th className="p-4 whitespace-nowrap">Quotas / Calls</th>
+                              <th className="p-4 whitespace-nowrap">RPM</th>
+                              <th className="p-4 whitespace-nowrap">RPD</th>
+                              <th className="p-4 whitespace-nowrap">IN-TPM</th>
+                              <th className="p-4 whitespace-nowrap">OUT-TPM</th>
+                              <th className="p-4 whitespace-nowrap">Organization</th>
+                              <th className="p-4 whitespace-nowrap">Expiration Date</th>
+                              <th className="p-4 whitespace-nowrap">Status</th>
+                              <th className="p-4 whitespace-nowrap">Registered</th>
+                              <th className="p-4 text-right pr-6 whitespace-nowrap">Operational Control</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/40">
                             {filteredUsers.map((u) => {
                               const roleDetails = ROLE_CONFIG[u.role] || { label: u.role, colorClass: 'bg-border text-text-primary' };
+                              const withinExpiration = isWithinExpirationDate(u.expiration_date);
+                              const effectiveActive = isRevOSAccountActive(u.is_active, u.expiration_date);
+                              const statusLabel = effectiveActive
+                                ? 'Active'
+                                : u.is_active && !withinExpiration
+                                  ? 'Expired'
+                                  : 'Restricted';
                               return (
                                 <tr key={u.id} className="hover:bg-bg-primary/30 transition-colors text-xs sm:text-sm">
                                   
                                   {/* Identity (Name & Email) */}
-                                  <td className="p-4 pl-6">
+                                  <td className="p-4 pl-6 whitespace-nowrap">
                                     <div className="flex items-center gap-3">
-                                      <div className="w-8 h-8 rounded-full bg-accent/10 border border-accent/25 text-accent flex items-center justify-center font-black text-xs font-mono">
+                                      <div className="w-8 h-8 rounded-full bg-accent/10 border border-accent/25 text-accent flex items-center justify-center font-black text-xs font-mono shrink-0">
                                         {(u.full_name || u.email).substring(0, 2).toUpperCase()}
                                       </div>
                                       <div>
@@ -823,35 +993,81 @@ export function RevOSConsole() {
                                   </td>
 
                                   {/* Badge role */}
-                                  <td className="p-4">
+                                  <td className="p-4 whitespace-nowrap">
                                     <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] border font-bold uppercase tracking-wider ${roleDetails.colorClass}`}>
                                       {roleDetails.label}
                                     </span>
                                   </td>
 
                                   {/* Usage Limits */}
-                                  <td className="p-4 font-mono text-xs text-text-secondary">
+                                  <td className="p-4 font-mono text-xs text-text-secondary whitespace-nowrap">
                                     <span className="text-text-primary font-bold">{u.api_usage_quota}</span>
                                     <span className="opacity-60"> calls/mo</span>
                                   </td>
 
+                                  {/* RPM */}
+                                  <td className="p-4 font-mono text-xs text-text-primary font-bold tabular-nums whitespace-nowrap">
+                                    {u.rpm_limit.toLocaleString()}
+                                  </td>
+
+                                  {/* RPD */}
+                                  <td className="p-4 font-mono text-xs text-text-primary font-bold tabular-nums whitespace-nowrap">
+                                    {u.rpd_limit.toLocaleString()}
+                                  </td>
+
+                                  {/* IN-TPM */}
+                                  <td
+                                    className="p-4 font-mono text-xs text-text-primary font-bold tabular-nums whitespace-nowrap"
+                                    title={`${u.in_tpm_limit.toLocaleString()} input tokens / min`}
+                                  >
+                                    {formatCompactTokenCount(u.in_tpm_limit)}
+                                  </td>
+
+                                  {/* OUT-TPM */}
+                                  <td
+                                    className="p-4 font-mono text-xs text-text-primary font-bold tabular-nums whitespace-nowrap"
+                                    title={`${u.out_tpm_limit.toLocaleString()} output tokens / min`}
+                                  >
+                                    {formatCompactTokenCount(u.out_tpm_limit)}
+                                  </td>
+
+                                  {/* Organization */}
+                                  <td className="p-4 whitespace-nowrap">
+                                    <span
+                                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] border font-bold uppercase tracking-wider ${
+                                        u.organization_type === 'Enterprise'
+                                          ? 'bg-sky-500/10 text-sky-400 border-sky-500/25'
+                                          : 'bg-bg-primary text-text-secondary border-border'
+                                      }`}
+                                    >
+                                      {u.organization_type || 'Personal'}
+                                    </span>
+                                  </td>
+
+                                  {/* Expiration Date */}
+                                  <td className="p-4 font-mono text-xs whitespace-nowrap">
+                                    <span className={!withinExpiration ? 'text-red-400 font-bold' : 'text-text-secondary'}>
+                                      {u.expiration_date || '—'}
+                                    </span>
+                                  </td>
+
                                   {/* Status Toggle */}
-                                  <td className="p-4">
+                                  <td className="p-4 whitespace-nowrap">
                                     <div className="flex items-center gap-2">
-                                      <span className={`h-2 w-2 rounded-full ${u.is_active ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
-                                      <span className="text-[11px] font-medium uppercase tracking-wider text-text-secondary">
-                                        {u.is_active ? 'Active' : 'Restricted'}
+                                      <span className={`h-2 w-2 rounded-full ${effectiveActive ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
+                                      <span className={`text-[11px] font-medium uppercase tracking-wider ${effectiveActive ? 'text-text-secondary' : 'text-red-400 font-bold'}`}>
+                                        {statusLabel}
                                       </span>
                                     </div>
                                   </td>
 
                                   {/* Created At */}
-                                  <td className="p-4 text-text-secondary text-xs">
+                                  <td className="p-4 text-text-secondary text-xs whitespace-nowrap">
                                     {new Date(u.created_at).toLocaleDateString()}
                                   </td>
 
                                   {/* Operations Actions */}
-                                  <td className="p-4 text-right pr-6">
+                                  <td className="p-4 text-right pr-6 whitespace-nowrap">
                                     <div className="flex justify-end gap-1">
                                       <button
                                         onClick={() => handleEditClick(u)}
@@ -896,7 +1112,7 @@ export function RevOSConsole() {
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in">
           
-          <div className="bg-bg-surface border border-border w-full max-w-lg rounded-2xl shadow-2xl p-6 relative overflow-hidden animate-zoom-in">
+          <div className="bg-bg-surface border border-border w-full max-w-lg rounded-2xl shadow-2xl p-6 relative max-h-[90vh] overflow-y-auto animate-zoom-in">
             <div className="absolute top-0 inset-x-0 h-1.5 bg-accent" />
 
             <div className="flex justify-between items-center mb-6">
@@ -967,6 +1183,93 @@ export function RevOSConsole() {
                 </p>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Organization</label>
+                  <select
+                    value={organizationType}
+                    onChange={(e) => setOrganizationType(e.target.value === 'Enterprise' ? 'Enterprise' : 'Personal')}
+                    className="w-full px-3 py-2.5 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary focus:outline-none focus:border-accent"
+                  >
+                    <option value="Personal">Personal</option>
+                    <option value="Enterprise">Enterprise</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Expiration Date</label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={expirationDate}
+                      onChange={(e) => setExpirationDate(e.target.value)}
+                      className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:border-accent"
+                    />
+                    {expirationDate && (
+                      <button
+                        type="button"
+                        onClick={() => setExpirationDate('')}
+                        className="px-2 py-2 border border-border rounded-xl text-[10px] font-bold text-text-secondary hover:text-text-primary"
+                        title="Clear expiration date"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPM</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={1000000}
+                    value={rpmLimit}
+                    onChange={(e) => setRpmLimit(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPD</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={10000000}
+                    value={rpdLimit}
+                    onChange={(e) => setRpdLimit(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">IN-TPM</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={100000000}
+                    value={inTpmLimit}
+                    onChange={(e) => setInTpmLimit(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">OUT-TPM</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={100000000}
+                    value={outTpmLimit}
+                    onChange={(e) => setOutTpmLimit(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                  />
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                 <div>
                   <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Compute Token Quota</label>
@@ -1026,7 +1329,7 @@ export function RevOSConsole() {
       {isEditModalOpen && selectedUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in">
           
-          <div className="bg-bg-surface border border-border w-full max-w-lg rounded-2xl shadow-2xl p-6 relative overflow-hidden animate-zoom-in">
+          <div className="bg-bg-surface border border-border w-full max-w-lg rounded-2xl shadow-2xl p-6 relative max-h-[90vh] overflow-y-auto animate-zoom-in">
             <div className="absolute top-0 inset-x-0 h-1.5 bg-accent" />
 
             <div className="flex justify-between items-center mb-6">
@@ -1082,6 +1385,93 @@ export function RevOSConsole() {
                 </p>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Organization</label>
+                  <select
+                    value={organizationType}
+                    onChange={(e) => setOrganizationType(e.target.value === 'Enterprise' ? 'Enterprise' : 'Personal')}
+                    className="w-full px-3 py-2.5 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary focus:outline-none focus:border-accent"
+                  >
+                    <option value="Personal">Personal</option>
+                    <option value="Enterprise">Enterprise</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Expiration Date</label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={expirationDate}
+                      onChange={(e) => setExpirationDate(e.target.value)}
+                      className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:border-accent"
+                    />
+                    {expirationDate && (
+                      <button
+                        type="button"
+                        onClick={() => setExpirationDate('')}
+                        className="px-2 py-2 border border-border rounded-xl text-[10px] font-bold text-text-secondary hover:text-text-primary"
+                        title="Clear expiration date"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPM</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={1000000}
+                    value={rpmLimit}
+                    onChange={(e) => setRpmLimit(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPD</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={10000000}
+                    value={rpdLimit}
+                    onChange={(e) => setRpdLimit(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">IN-TPM</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={100000000}
+                    value={inTpmLimit}
+                    onChange={(e) => setInTpmLimit(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">OUT-TPM</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={100000000}
+                    value={outTpmLimit}
+                    onChange={(e) => setOutTpmLimit(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                  />
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                 <div>
                   <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Compute Token Quota</label>
@@ -1108,6 +1498,9 @@ export function RevOSConsole() {
                     />
                     <span className="text-xs text-text-primary font-bold">RevOS License Active</span>
                   </label>
+                  <span className={`text-[10px] mt-1 font-mono ${isRevOSAccountActive(isActive, expirationDate || null) ? 'text-green-400' : 'text-red-400'}`}>
+                    Effective: {isRevOSAccountActive(isActive, expirationDate || null) ? 'Active' : isActive && !isWithinExpirationDate(expirationDate || null) ? 'Expired (outside Expiration Date)' : 'Restricted'}
+                  </span>
                 </div>
               </div>
 

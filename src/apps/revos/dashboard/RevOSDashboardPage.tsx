@@ -41,6 +41,12 @@ import {
   OngoingListSkeleton
 } from './components/DashboardSkeleton';
 import { SqlOpportunityQuickModal } from './components/SqlOpportunityQuickModal';
+import { GeminiUsageTelemetryBar } from './components/GeminiUsageTelemetryBar';
+import {
+  GeminiUsageSnapshot,
+  createEmptyGeminiUsageSnapshot,
+  fetchMyGeminiUsageSnapshot
+} from './services/geminiUsageService';
 
 function formatRelativeTime(isoString?: string): string {
   if (!isoString) return 'Recently';
@@ -139,8 +145,26 @@ export const RevOSDashboardPage: React.FC = () => {
   const [createMenuOpen, setCreateMenuOpen] = useState<boolean>(false);
   const [sqlModalOpen, setSqlModalOpen] = useState<boolean>(false);
   const [showAllActivities, setShowAllActivities] = useState<boolean>(false);
+  const [geminiUsage, setGeminiUsage] = useState<GeminiUsageSnapshot>(() =>
+    createEmptyGeminiUsageSnapshot(profile?.id ?? null)
+  );
+  const [geminiUsageLoading, setGeminiUsageLoading] = useState<boolean>(true);
 
   const createMenuRef = useRef<HTMLDivElement>(null);
+
+  const loadGeminiUsage = useCallback(
+    async (explicitUserId?: string | null) => {
+      try {
+        const nextUsage = await fetchMyGeminiUsageSnapshot(
+          explicitUserId === undefined ? profile?.id ?? null : explicitUserId
+        );
+        setGeminiUsage(nextUsage);
+      } finally {
+        setGeminiUsageLoading(false);
+      }
+    },
+    [profile?.id]
+  );
 
   const loadDashboard = useCallback(async (background = false) => {
     if (background) {
@@ -149,20 +173,25 @@ export const RevOSDashboardPage: React.FC = () => {
       setLoading((prev) => prev || true);
     }
     try {
-      const next = await fetchRevOSDashboardSnapshot();
+      const [next] = await Promise.all([
+        fetchRevOSDashboardSnapshot(),
+        loadGeminiUsage()
+      ]);
       setSnapshot(next);
     } finally {
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [loadGeminiUsage]);
 
   useEffect(() => {
     loadDashboard(Boolean(snapshot));
 
-    const unsubUser = subscribeRevOSUserChange(() => {
+    const unsubUser = subscribeRevOSUserChange((nextUserId) => {
       setSnapshot(null);
       setLoading(true);
+      setGeminiUsage(createEmptyGeminiUsageSnapshot(nextUserId));
+      setGeminiUsageLoading(true);
       loadDashboard(false);
     });
 
@@ -173,6 +202,15 @@ export const RevOSDashboardPage: React.FC = () => {
     const handleFocus = () => {
       loadDashboard(true);
     };
+
+    const usagePollTimer =
+      typeof window !== 'undefined'
+        ? window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+              loadGeminiUsage();
+            }
+          }, 20000)
+        : undefined;
 
     if (typeof window !== 'undefined') {
       window.addEventListener('gtmos_projects_updated', handleWorkspaceUpdate);
@@ -187,6 +225,9 @@ export const RevOSDashboardPage: React.FC = () => {
 
     return () => {
       unsubUser();
+      if (usagePollTimer !== undefined && typeof window !== 'undefined') {
+        window.clearInterval(usagePollTimer);
+      }
       if (typeof window !== 'undefined') {
         window.removeEventListener('gtmos_projects_updated', handleWorkspaceUpdate);
         window.removeEventListener('pipeline_portfolio_updated', handleWorkspaceUpdate);
@@ -301,18 +342,21 @@ export const RevOSDashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {snapshot?.fetchedAt && (
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono text-text-secondary mr-1">
-              <Clock className="h-3.5 w-3.5 text-text-secondary/70" />
-              Synced {formatRelativeTime(snapshot.fetchedAt)}
-            </span>
-          )}
+        <div className="flex flex-col lg:items-end gap-2.5 shrink-0">
+          <GeminiUsageTelemetryBar usage={geminiUsage} loading={geminiUsageLoading} />
 
-          <button
-            type="button"
-            onClick={() => loadDashboard(true)}
-            disabled={loading || isRefreshing}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {snapshot?.fetchedAt && (
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono text-text-secondary mr-1">
+                <Clock className="h-3.5 w-3.5 text-text-secondary/70" />
+                Synced {formatRelativeTime(snapshot.fetchedAt)}
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={() => loadDashboard(true)}
+              disabled={loading || isRefreshing}
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-border bg-bg-surface hover:border-accent/40 text-text-primary text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
             aria-label="Refresh dashboard data"
           >
@@ -407,6 +451,7 @@ export const RevOSDashboardPage: React.FC = () => {
                 </button>
               </div>
             )}
+          </div>
           </div>
         </div>
       </div>

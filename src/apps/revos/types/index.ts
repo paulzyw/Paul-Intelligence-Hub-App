@@ -21,12 +21,20 @@ export interface RevOSOrg {
   created_at: string;
 }
 
+export type RevOSOrganizationType = 'Personal' | 'Enterprise';
+
 export interface RevOSProfile {
   id: string;
   org_id: string | null;
   role: RevOSRole;
   is_active: boolean;
   api_usage_quota: number;
+  rpm_limit?: number;
+  rpd_limit?: number;
+  in_tpm_limit?: number;
+  out_tpm_limit?: number;
+  organization_type?: RevOSOrganizationType;
+  expiration_date?: string | null;
   created_at: string;
 }
 
