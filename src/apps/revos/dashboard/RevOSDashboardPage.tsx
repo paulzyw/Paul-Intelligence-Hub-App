@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useRevOS } from '../context/RevOSContext';
 import { subscribeRevOSUserChange } from '../utils/userIsolation';
+import { getRevOSRoleDisplayLabel } from '../../../lib/roleLabels';
 import {
   ActivityEngine,
   EngineBranchResult,
@@ -331,7 +332,7 @@ export const RevOSDashboardPage: React.FC = () => {
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent/10 border border-accent/20 text-[10px] font-bold uppercase tracking-wider text-accent">
               <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
-              Role: {profile?.role || 'Guest'}
+              Role: {getRevOSRoleDisplayLabel(profile?.role, 'Free Account')}
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-text-primary">

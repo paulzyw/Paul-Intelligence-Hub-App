@@ -22,6 +22,7 @@ import {
   parseEdgeQuotaBlockPayload,
   subscribeGeminiQuotaNotice
 } from '../src/apps/revos/services/geminiQuotaNotice';
+import { getRevOSRoleDisplayLabel } from '../src/lib/roleLabels';
 
 type Row = Record<string, any>;
 
@@ -971,4 +972,14 @@ test('installGeminiQuotaInterceptor broadcasts QUOTA_EXCEEDED and LICENSE_INACTI
   assert.equal(getActiveGeminiQuotaNotice(), null);
   unsubscribe();
   assert.ok(received.length >= 3);
+});
+
+test('getRevOSRoleDisplayLabel maps all 7 RevOS roles to exact Dashboard and Logout toolkit display labels', () => {
+  assert.equal(getRevOSRoleDisplayLabel('free_user'), 'Free Account');
+  assert.equal(getRevOSRoleDisplayLabel('paid_user'), 'Professional');
+  assert.equal(getRevOSRoleDisplayLabel('super_paid_user'), 'Elite');
+  assert.equal(getRevOSRoleDisplayLabel('enterprise_user'), 'Enterprise');
+  assert.equal(getRevOSRoleDisplayLabel('strategic_partner'), 'VIP');
+  assert.equal(getRevOSRoleDisplayLabel('revos_admin'), 'RevOS Admin');
+  assert.equal(getRevOSRoleDisplayLabel('super_admin'), 'Super Admin');
 });

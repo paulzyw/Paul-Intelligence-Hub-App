@@ -52,12 +52,11 @@ This role hierarchy establishes the foundation for all role-based access control
 
 | Role | Purpose |
 | :--- | :--- |
-| **Guest** | Public exploration |
 | **Free User** | Limited self-service usage |
 | **Paid User** | Full professional access |
+| **Super Paid User** | Expanded high-volume professional access |
 | **Enterprise User** | Collaborative enterprise access |
-| **Workspace Admin** | Workspace governance |
-| **Enterprise Executive** | Executive intelligence visibility |
+| **Strategic Partner** | Partner co-selling & strategic collaboration access |
 | **RevOS Admin** | Platform operations management |
 | **Super Admin** | Full system-level authority |
 
@@ -69,7 +68,7 @@ All new features, engines, database tables, Edge Functions, client services, and
 
 1. **Zero Cross-User Access & Zero Role Bypass**:
    - Every user-created workspace record (projects, campaigns, leads, opportunities, assessments, evidence, strategies, snapshots, reports, drafts, and executive insights) belongs strictly to the authenticated creator (`auth.uid()`).
-   - **No Admin/Executive Bypass**: Roles in the RBAC hierarchy above (including `Super Admin`, `RevOS Admin`, `Workspace Admin`, and `Enterprise Executive`) govern platform/feature access only—they MUST NEVER bypass per-user record isolation or read/modify/run AI reasoning on another account's RevOS records.
+   - **No Admin/Executive Bypass**: Roles in the RBAC hierarchy above (including `Super Admin`, `RevOS Admin`, and `Strategic Partner`) govern platform/feature access only—they MUST NEVER bypass per-user record isolation or read/modify/run AI reasoning on another account's RevOS records.
 
 2. **Database Schema & Row Level Security (RLS)**:
    - **Root Tables**: Every new root RevOS table MUST include an indexed ownership column (`created_by UUID REFERENCES auth.users(id) ON DELETE CASCADE DEFAULT auth.uid()`, or `creator_id` / `user_id` when matching an existing engine schema).

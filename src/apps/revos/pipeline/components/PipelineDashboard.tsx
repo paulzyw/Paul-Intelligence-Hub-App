@@ -1254,9 +1254,9 @@ export const PipelineDashboard: React.FC = () => {
     hasRole([
       'free_user',
       'paid_user',
+      'super_paid_user',
       'enterprise_user',
-      'workspace_admin',
-      'enterprise_executive',
+      'strategic_partner',
       'revos_admin',
       'super_admin'
     ]);

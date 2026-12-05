@@ -17,13 +17,15 @@ import {
   Settings, 
   Database,
   ArrowLeft,
+  ChevronLeft,
   ChevronRight,
   Info,
   Sliders,
   UserPlus,
   RefreshCw,
   Trophy,
-  CheckCircle2
+  CheckCircle2,
+  KeyRound
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import {
@@ -32,6 +34,7 @@ import {
   isRevOSAccountActive,
   isWithinExpirationDate
 } from '../apps/revos/dashboard/services/geminiUsageService';
+import { AiCreditDefinitionSection } from '../apps/revos/components/AiCreditDefinitionSection';
 
 // Types for Admin Console
 export interface AdminUser {
@@ -52,45 +55,40 @@ export interface AdminUser {
 
 // User Role Hierarchy configuration
 const ROLE_CONFIG: Record<string, { label: string; description: string; colorClass: string }> = {
-  super_admin: { 
-    label: 'Super Admin', 
-    description: 'Full platform authority and system configuration capabilities.',
-    colorClass: 'bg-red-500/10 text-red-500 border-red-500/25' 
-  },
-  revos_admin: { 
-    label: 'RevOS Admin', 
-    description: 'Revenue operations administration and client organization manager.',
-    colorClass: 'bg-purple-500/10 text-purple-400 border-purple-500/25' 
-  },
-  enterprise_executive: { 
-    label: 'Enterprise Executive', 
-    description: 'Executive visibility of organizational intelligence and GTM layers.',
-    colorClass: 'bg-amber-500/10 text-amber-400 border-amber-500/25' 
-  },
-  workspace_admin: { 
-    label: 'Workspace Admin', 
-    description: 'Administrative control of specific workspace channels/licenses.',
-    colorClass: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/25' 
-  },
-  enterprise_user: { 
-    label: 'Enterprise User', 
-    description: 'Standard enterprise access to collaborative features and assessments.',
-    colorClass: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/25' 
+  free_user: { 
+    label: 'Free User', 
+    description: 'Limited self-service usage with constrained quotas.',
+    colorClass: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25' 
   },
   paid_user: { 
     label: 'Paid User', 
     description: 'Professional tier with full personal usage quotas.',
     colorClass: 'bg-blue-500/10 text-blue-400 border-blue-500/25' 
   },
-  free_user: { 
-    label: 'Free User', 
-    description: 'Standard free access tier with constrained quotas.',
-    colorClass: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25' 
+  super_paid_user: { 
+    label: 'Super Paid User', 
+    description: 'Expanded high-volume professional access with elevated quotas.',
+    colorClass: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/25' 
   },
-  guest: { 
-    label: 'Guest', 
-    description: 'Restricted public explorer profile.',
-    colorClass: 'bg-slate-500/10 text-slate-400 border-slate-500/25' 
+  enterprise_user: { 
+    label: 'Enterprise User', 
+    description: 'Collaborative enterprise access to assessments and intelligence workflows.',
+    colorClass: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/25' 
+  },
+  strategic_partner: { 
+    label: 'Strategic Partner', 
+    description: 'Partner co-selling and strategic collaboration access across GTM initiatives.',
+    colorClass: 'bg-amber-500/10 text-amber-400 border-amber-500/25' 
+  },
+  revos_admin: { 
+    label: 'RevOS Admin', 
+    description: 'Platform operations management and client organization administration.',
+    colorClass: 'bg-purple-500/10 text-purple-400 border-purple-500/25' 
+  },
+  super_admin: { 
+    label: 'Super Admin', 
+    description: 'Full system-level authority and platform configuration capabilities.',
+    colorClass: 'bg-red-500/10 text-red-500 border-red-500/25' 
   },
 };
 
@@ -99,7 +97,8 @@ export function RevOSConsole() {
   const navigate = useNavigate();
 
   // Selected Function Sidebar state
-  const [activeTab, setActiveTab] = useState<'users' | 'orgs' | 'licenses' | 'compliance'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'entitlements' | 'orgs' | 'licenses' | 'compliance'>('users');
+  const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 
   // Component states
   const [usersList, setUsersList] = useState<AdminUser[]>([]);
@@ -187,10 +186,10 @@ export function RevOSConsole() {
             created_at: new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString()
           },
           {
-            id: 'demo-enterprise-exec-id',
-            email: 'exec@enterprise.com',
+            id: 'demo-strategic-partner-id',
+            email: 'partner@enterprise.com',
             full_name: 'Sarah Jenkins',
-            role: 'enterprise_executive',
+            role: 'strategic_partner',
             is_active: true,
             api_usage_quota: 500,
             rpm_limit: 15,
@@ -232,16 +231,16 @@ export function RevOSConsole() {
             created_at: new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString()
           },
           {
-            id: 'demo-guest-id',
-            email: 'visitor@guest.net',
-            full_name: 'Guest Anonymous',
-            role: 'guest',
-            is_active: false,
-            api_usage_quota: 10,
-            rpm_limit: 5,
-            rpd_limit: 50,
-            in_tpm_limit: 50000,
-            out_tpm_limit: 10000,
+            id: 'demo-free-user-id',
+            email: 'free.user@revos.io',
+            full_name: 'Alex Rivera',
+            role: 'free_user',
+            is_active: true,
+            api_usage_quota: 100,
+            rpm_limit: 15,
+            rpd_limit: 1500,
+            in_tpm_limit: 250000,
+            out_tpm_limit: 50000,
             organization_type: 'Personal',
             expiration_date: null,
             created_at: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString()
@@ -277,12 +276,11 @@ export function RevOSConsole() {
       const roleRank: Record<string, number> = {
         super_admin: 0,
         revos_admin: 1,
-        enterprise_executive: 2,
-        workspace_admin: 3,
-        enterprise_user: 4,
+        strategic_partner: 2,
+        enterprise_user: 3,
+        super_paid_user: 4,
         paid_user: 5,
         free_user: 6,
-        guest: 7,
       };
 
       merged.sort((a, b) => {
@@ -687,84 +685,219 @@ export function RevOSConsole() {
           </div>
         )}
 
-        {/* Console Layout: Sidebar + Workspace */}
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+        {/* Console Layout: Collapsible Sidebar + Workspace */}
+        <div className="flex flex-col lg:flex-row items-start gap-6">
           
           {/* FUNCTION SIDEBAR MENU */}
-          <aside className="lg:col-span-1 space-y-2">
-            <div className="p-4 rounded-2xl border border-border bg-bg-surface/50">
-              <div className="text-[10px] uppercase tracking-[0.2em] font-extrabold text-text-secondary mb-3 px-2">Console Functions</div>
-              
-              <nav className="space-y-1">
+          <aside
+            className={`space-y-2 shrink-0 transition-all duration-300 ease-in-out w-full ${
+              isSidebarExpanded ? 'lg:w-64' : 'lg:w-[72px]'
+            }`}
+          >
+            {isSidebarExpanded ? (
+              <>
+                <div className="p-4 rounded-2xl border border-border bg-bg-surface/50">
+                  <div className="flex items-center justify-between mb-3 px-2">
+                    <div className="text-[10px] uppercase tracking-[0.2em] font-extrabold text-text-secondary truncate">
+                      Console Functions
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsSidebarExpanded(false)}
+                      className="p-1 rounded-lg hover:bg-bg-primary text-text-secondary hover:text-text-primary transition-all cursor-pointer"
+                      title="Collapse Sidebar"
+                      aria-label="Collapse Console Functions Sidebar"
+                    >
+                      <ChevronLeft size={16} />
+                    </button>
+                  </div>
+
+                  <nav className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('users')}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
+                        activeTab === 'users' 
+                          ? 'bg-accent text-black shadow-md shadow-accent/20' 
+                          : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
+                      }`}
+                    >
+                      <Users size={16} className="shrink-0" />
+                      <span className="truncate">User Role Management</span>
+                      <ChevronRight size={14} className="ml-auto opacity-70 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('entitlements')}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
+                        activeTab === 'entitlements' 
+                          ? 'bg-accent text-black shadow-md shadow-accent/20' 
+                          : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
+                      }`}
+                    >
+                      <KeyRound size={16} className="shrink-0" />
+                      <span className="truncate">Entitlement Management</span>
+                      <ChevronRight size={14} className="ml-auto opacity-70 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('orgs')}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
+                        activeTab === 'orgs' 
+                          ? 'bg-accent text-black' 
+                          : 'text-text-secondary opacity-60 cursor-not-allowed hover:bg-transparent'
+                      }`}
+                      disabled
+                    >
+                      <Database size={16} className="shrink-0" />
+                      <span className="flex-1 text-left truncate">Enterprise Orgs</span>
+                      <span className="text-[8px] tracking-wide bg-border px-1.5 py-0.5 rounded uppercase font-black shrink-0">Hold</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('licenses')}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
+                        activeTab === 'licenses' 
+                          ? 'bg-accent text-black' 
+                          : 'text-text-secondary opacity-60 cursor-not-allowed hover:bg-transparent'
+                      }`}
+                      disabled
+                    >
+                      <Sliders size={16} className="shrink-0" />
+                      <span className="flex-1 text-left truncate">Licenses & Quotas</span>
+                      <span className="text-[8px] tracking-wide bg-border px-1.5 py-0.5 rounded uppercase font-black shrink-0">Hold</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('compliance')}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
+                        activeTab === 'compliance' 
+                          ? 'bg-accent text-black' 
+                          : 'text-text-secondary opacity-60 cursor-not-allowed hover:bg-transparent'
+                      }`}
+                      disabled
+                    >
+                      <Activity size={16} className="shrink-0" />
+                      <span className="flex-1 text-left truncate">GTM Compliance</span>
+                      <span className="text-[8px] tracking-wide bg-border px-1.5 py-0.5 rounded uppercase font-black shrink-0">Hold</span>
+                    </button>
+                  </nav>
+                </div>
+
+                {/* Quick Context Tip */}
+                <div className="p-4 rounded-2xl border border-border bg-bg-surface/20 text-xs text-text-secondary leading-relaxed">
+                  <div className="flex items-center gap-1.5 font-bold text-text-primary mb-1 text-[11px] uppercase tracking-wider">
+                    <Info size={13} className="text-accent shrink-0" />
+                    <span>Sandbox Governance</span>
+                  </div>
+                  Identity creation, role mapping, and removal are immediately simulated across the front-end layers. Valid Supabase configurations sync seamlessly to cloud records dynamically.
+                </div>
+              </>
+            ) : (
+              <div className="p-3 rounded-2xl border border-border bg-bg-surface/50 flex flex-row lg:flex-col items-center justify-between lg:justify-start gap-2">
                 <button
-                  onClick={() => setActiveTab('users')}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
-                    activeTab === 'users' 
-                      ? 'bg-accent text-black shadow-md shadow-accent/20' 
-                      : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
-                  }`}
+                  type="button"
+                  onClick={() => setIsSidebarExpanded(true)}
+                  className="p-2 rounded-xl hover:bg-bg-primary text-text-secondary hover:text-text-primary transition-all cursor-pointer"
+                  title="Expand Sidebar"
+                  aria-label="Expand Console Functions Sidebar"
                 >
-                  <Users size={16} />
-                  <span>User Role Management</span>
-                  <ChevronRight size={14} className="ml-auto opacity-70" />
+                  <ChevronRight size={16} />
                 </button>
 
-                <button
-                  onClick={() => setActiveTab('orgs')}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
-                    activeTab === 'orgs' 
-                      ? 'bg-accent text-black' 
-                      : 'text-text-secondary opacity-60 cursor-not-allowed hover:bg-transparent'
-                  }`}
-                  disabled
-                >
-                  <Database size={16} />
-                  <span className="flex-1 text-left">Enterprise Orgs</span>
-                  <span className="text-[8px] tracking-wide bg-border px-1.5 py-0.5 rounded uppercase font-black">Hold</span>
-                </button>
+                <div className="h-5 w-px lg:h-px lg:w-full bg-border/60" />
 
-                <button
-                  onClick={() => setActiveTab('licenses')}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
-                    activeTab === 'licenses' 
-                      ? 'bg-accent text-black' 
-                      : 'text-text-secondary opacity-60 cursor-not-allowed hover:bg-transparent'
-                  }`}
-                  disabled
-                >
-                  <Sliders size={16} />
-                  <span className="flex-1 text-left">Licenses & Quotas</span>
-                  <span className="text-[8px] tracking-wide bg-border px-1.5 py-0.5 rounded uppercase font-black">Hold</span>
-                </button>
+                <nav className="flex flex-row lg:flex-col items-center gap-1.5 lg:w-full">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('users')}
+                    title="User Role Management"
+                    aria-label="User Role Management"
+                    className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
+                      activeTab === 'users'
+                        ? 'bg-accent text-black shadow-md shadow-accent/20'
+                        : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
+                    }`}
+                  >
+                    <Users size={16} />
+                  </button>
 
-                <button
-                  onClick={() => setActiveTab('compliance')}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
-                    activeTab === 'compliance' 
-                      ? 'bg-accent text-black' 
-                      : 'text-text-secondary opacity-60 cursor-not-allowed hover:bg-transparent'
-                  }`}
-                  disabled
-                >
-                  <Activity size={16} />
-                  <span className="flex-1 text-left">GTM Compliance</span>
-                  <span className="text-[8px] tracking-wide bg-border px-1.5 py-0.5 rounded uppercase font-black">Hold</span>
-                </button>
-              </nav>
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('entitlements')}
+                    title="Entitlement Management"
+                    aria-label="Entitlement Management"
+                    className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
+                      activeTab === 'entitlements'
+                        ? 'bg-accent text-black shadow-md shadow-accent/20'
+                        : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
+                    }`}
+                  >
+                    <KeyRound size={16} />
+                  </button>
 
-            {/* Quick Context Tip */}
-            <div className="p-4 rounded-2xl border border-border bg-bg-surface/20 text-xs text-text-secondary leading-relaxed">
-              <div className="flex items-center gap-1.5 font-bold text-text-primary mb-1 text-[11px] uppercase tracking-wider">
-                <Info size={13} className="text-accent" />
-                <span>Sandbox Governance</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('orgs')}
+                    title="Enterprise Orgs (Hold)"
+                    aria-label="Enterprise Orgs (Hold)"
+                    className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
+                      activeTab === 'orgs'
+                        ? 'bg-accent text-black'
+                        : 'text-text-secondary opacity-50 cursor-not-allowed hover:bg-transparent'
+                    }`}
+                    disabled
+                  >
+                    <Database size={16} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('licenses')}
+                    title="Licenses & Quotas (Hold)"
+                    aria-label="Licenses & Quotas (Hold)"
+                    className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
+                      activeTab === 'licenses'
+                        ? 'bg-accent text-black'
+                        : 'text-text-secondary opacity-50 cursor-not-allowed hover:bg-transparent'
+                    }`}
+                    disabled
+                  >
+                    <Sliders size={16} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('compliance')}
+                    title="GTM Compliance (Hold)"
+                    aria-label="GTM Compliance (Hold)"
+                    className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
+                      activeTab === 'compliance'
+                        ? 'bg-accent text-black'
+                        : 'text-text-secondary opacity-50 cursor-not-allowed hover:bg-transparent'
+                    }`}
+                    disabled
+                  >
+                    <Activity size={16} />
+                  </button>
+                </nav>
+
+                <div
+                  className="hidden lg:flex items-center justify-center pt-2 mt-1 border-t border-border/60 w-full"
+                  title="Sandbox Governance: Identity creation, role mapping, and removal are immediately simulated across the front-end layers. Valid Supabase configurations sync seamlessly to cloud records dynamically."
+                >
+                  <Info size={14} className="text-accent opacity-80" />
+                </div>
               </div>
-              Identity creation, role mapping, and removal are immediately simulated across the front-end layers. Valid Supabase configurations sync seamlessly to cloud records dynamically.
-            </div>
+            )}
           </aside>
 
           {/* ACTIVE WORKSPACE WORK AREA */}
-          <main className="lg:col-span-3">
+          <main className="flex-1 min-w-0 w-full">
             
             {/* 1. USER ROLE MANAGEMENT WORKSPACE */}
             {activeTab === 'users' && (
@@ -943,7 +1076,7 @@ export function RevOSConsole() {
                       </div>
 
                       {/* Desktop Table (medium devices and up) */}
-                      <div className="hidden md:block overflow-x-auto">
+                      <div className="hidden md:block overflow-x-auto custom-scrollbar-horizontal">
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr className="bg-bg-primary/50 border-b border-border text-[10px] uppercase font-black text-text-secondary tracking-wider">
@@ -1098,6 +1231,27 @@ export function RevOSConsole() {
 
                 </div>
 
+              </div>
+            )}
+
+            {/* 2. ENTITLEMENT MANAGEMENT WORKSPACE */}
+            {activeTab === 'entitlements' && (
+              <div className="space-y-6">
+                <div className="p-5 sm:p-6 rounded-2xl border border-border bg-bg-surface shadow-sm flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-accent/10 border border-accent/25 text-accent flex items-center justify-center shrink-0">
+                    <KeyRound size={20} />
+                  </div>
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-black uppercase tracking-wider text-text-primary">
+                      Entitlement Management
+                    </h2>
+                    <p className="text-xs text-text-secondary mt-0.5">
+                      Role-based feature access, capability grants, and quota policy allocation
+                    </p>
+                  </div>
+                </div>
+
+                <AiCreditDefinitionSection userId={user?.id} />
               </div>
             )}
 

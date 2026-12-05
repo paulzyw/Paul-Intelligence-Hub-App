@@ -7,6 +7,7 @@ import { ThemeToggle } from './ThemeToggle';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../lib/supabase';
+import { getRevOSRoleDisplayLabel } from '../lib/roleLabels';
 import { AboutDropdown } from './AboutDropdown';
 import { ProductDropdown } from './ProductDropdown';
 import { SolutionsDropdown } from './SolutionsDropdown';
@@ -325,7 +326,7 @@ export function Navbar() {
                     <div className="absolute right-0 mt-2 w-48 rounded-md bg-bg-surface border border-border shadow-lg py-1 z-50">
                       <div className="px-4 py-2 border-b border-border">
                         <p className="text-xs text-text-secondary truncate">{user.email}</p>
-                        <p className="text-xs font-semibold text-accent capitalize">{profile?.role?.replace('_', ' ') || 'User'}</p>
+                        <p className="text-xs font-semibold text-accent">{getRevOSRoleDisplayLabel(profile?.role, 'User')}</p>
                       </div>
                       
                       {profile?.role === 'super_admin' && (
@@ -607,7 +608,7 @@ export function Navbar() {
               </div>
               <div>
                 <p className="text-sm font-medium text-text-primary truncate">{user?.email}</p>
-                <p className="text-xs text-accent capitalize">{profile?.role?.replace('_', ' ') || 'User'}</p>
+                <p className="text-xs text-accent font-semibold">{getRevOSRoleDisplayLabel(profile?.role, 'User')}</p>
               </div>
            </div>
            <div className="space-y-2">
