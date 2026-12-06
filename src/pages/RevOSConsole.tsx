@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { supabase } from '../lib/supabase';
 import { useAuth } from '../hooks/useAuth';
-import { Link, useNavigate } from 'react-router-dom';
-import { 
+import { Link } from 'react-router-dom';
+import {
   Users, 
   Shield, 
   Check, 
@@ -14,7 +13,6 @@ import {
   AlertCircle, 
   Lock, 
   Activity, 
-  Settings, 
   Database,
   ArrowLeft,
   ChevronLeft,
@@ -23,11 +21,11 @@ import {
   Sliders,
   UserPlus,
   RefreshCw,
-  Trophy,
   CheckCircle2,
-  KeyRound
+  KeyRound,
+  PauseCircle,
+  PlayCircle
 } from 'lucide-react';
-import { createClient } from '@supabase/supabase-js';
 import {
   DEFAULT_GEMINI_LIMITS,
   formatCompactTokenCount,
@@ -35,23 +33,20 @@ import {
   isWithinExpirationDate
 } from '../apps/revos/dashboard/services/geminiUsageService';
 import { AiCreditDefinitionSection } from '../apps/revos/components/AiCreditDefinitionSection';
+import {
+  BackendAdminIdentity,
+  REVOS_FEATURE_OPTIONS,
+  RevosAccountStatus,
+  inviteEnterpriseUserBackend,
+  listIdentitiesBackend,
+  provisionIdentityBackend,
+  setAccountStatusBackend,
+  terminateIdentityBackend,
+  updateIdentityBackend
+} from '../apps/revos/services/authAdminService';
 
 // Types for Admin Console
-export interface AdminUser {
-  id: string;
-  email: string;
-  full_name?: string;
-  role: string;
-  is_active: boolean;
-  api_usage_quota: number;
-  rpm_limit: number;
-  rpd_limit: number;
-  in_tpm_limit: number;
-  out_tpm_limit: number;
-  organization_type: 'Personal' | 'Enterprise';
-  expiration_date: string | null;
-  created_at: string;
-}
+export type AdminUser = BackendAdminIdentity;
 
 // User Role Hierarchy configuration
 const ROLE_CONFIG: Record<string, { label: string; description: string; colorClass: string }> = {
@@ -93,8 +88,7 @@ const ROLE_CONFIG: Record<string, { label: string; description: string; colorCla
 };
 
 export function RevOSConsole() {
-  const { profile, user } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
 
   // Selected Function Sidebar state
   const [activeTab, setActiveTab] = useState<'users' | 'entitlements' | 'orgs' | 'licenses' | 'compliance'>('users');
@@ -113,8 +107,12 @@ export function RevOSConsole() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteByEmail, setInviteByEmail] = useState(false);
+  const [organizationName, setOrganizationName] = useState('');
   const [role, setRole] = useState('free_user');
   const [isActive, setIsActive] = useState(true);
+  const [accountStatus, setAccountStatus] = useState<RevosAccountStatus>('active');
+  const [entitlementOverrides, setEntitlementOverrides] = useState<Record<string, boolean>>({});
   const [quota, setQuota] = useState(100);
   const [rpmLimit, setRpmLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpmLimit);
   const [rpdLimit, setRpdLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpdLimit);
@@ -128,172 +126,16 @@ export function RevOSConsole() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  // Load merged database + localStorage overlay profiles
   const loadUsers = async () => {
     setIsLoading(true);
     setActionError(null);
     try {
-      // 1. Fetch from database standard profiles
-      const { data: dbProfiles, error: dbError } = await supabase
-        .from('profiles')
-        .select('*');
-
-      // 2. Fetch from database revos_profiles to tie org and metadata
-      const { data: revosProfiles, error: revosError } = await supabase
-        .from('revos_profiles')
-        .select('*');
-
-      let merged: AdminUser[] = [];
-
-      // Combine standard profiles and revos_profiles
-      if (dbProfiles) {
-        merged = dbProfiles.map(p => {
-          const rProfile = revosProfiles?.find(rp => rp.id === p.id);
-          return {
-            id: p.id,
-            email: p.email,
-            full_name: p.full_name || p.email.split('@')[0],
-            role: rProfile?.role || p.role || 'free_user',
-            is_active: rProfile ? rProfile.is_active : true,
-            api_usage_quota: rProfile ? rProfile.api_usage_quota : 100,
-            rpm_limit: rProfile?.rpm_limit ?? DEFAULT_GEMINI_LIMITS.rpmLimit,
-            rpd_limit: rProfile?.rpd_limit ?? DEFAULT_GEMINI_LIMITS.rpdLimit,
-            in_tpm_limit: rProfile?.in_tpm_limit ?? DEFAULT_GEMINI_LIMITS.inTpmLimit,
-            out_tpm_limit: rProfile?.out_tpm_limit ?? DEFAULT_GEMINI_LIMITS.outTpmLimit,
-            organization_type: rProfile?.organization_type === 'Enterprise' ? 'Enterprise' : 'Personal',
-            expiration_date: rProfile?.expiration_date ? String(rProfile.expiration_date).slice(0, 10) : null,
-            created_at: p.created_at || rProfile?.created_at || new Date().toISOString()
-          };
-        });
-      }
-
-      // If database is completely empty or restricted, populate with demo users
-      if (merged.length === 0) {
-        merged = [
-          {
-            id: 'super-admin-demo-id',
-            email: 'super.admin@revos.io',
-            full_name: 'Paul Wang (Founder)',
-            role: 'super_admin',
-            is_active: true,
-            api_usage_quota: 5000,
-            rpm_limit: 15,
-            rpd_limit: 1500,
-            in_tpm_limit: 250000,
-            out_tpm_limit: 50000,
-            organization_type: 'Enterprise',
-            expiration_date: null,
-            created_at: new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString()
-          },
-          {
-            id: 'demo-strategic-partner-id',
-            email: 'partner@enterprise.com',
-            full_name: 'Sarah Jenkins',
-            role: 'strategic_partner',
-            is_active: true,
-            api_usage_quota: 500,
-            rpm_limit: 15,
-            rpd_limit: 1500,
-            in_tpm_limit: 250000,
-            out_tpm_limit: 50000,
-            organization_type: 'Enterprise',
-            expiration_date: null,
-            created_at: new Date(Date.now() - 15 * 24 * 3600 * 1000).toISOString()
-          },
-          {
-            id: 'demo-revos-admin-id',
-            email: 'operations@revos.io',
-            full_name: 'David Carter',
-            role: 'revos_admin',
-            is_active: true,
-            api_usage_quota: 1500,
-            rpm_limit: 15,
-            rpd_limit: 1500,
-            in_tpm_limit: 250000,
-            out_tpm_limit: 50000,
-            organization_type: 'Enterprise',
-            expiration_date: null,
-            created_at: new Date(Date.now() - 22 * 24 * 3600 * 1000).toISOString()
-          },
-          {
-            id: 'demo-paid-user-id',
-            email: 'pro.user@gmail.com',
-            full_name: 'Elena Rostova',
-            role: 'paid_user',
-            is_active: true,
-            api_usage_quota: 250,
-            rpm_limit: 15,
-            rpd_limit: 1500,
-            in_tpm_limit: 250000,
-            out_tpm_limit: 50000,
-            organization_type: 'Personal',
-            expiration_date: null,
-            created_at: new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString()
-          },
-          {
-            id: 'demo-free-user-id',
-            email: 'free.user@revos.io',
-            full_name: 'Alex Rivera',
-            role: 'free_user',
-            is_active: true,
-            api_usage_quota: 100,
-            rpm_limit: 15,
-            rpd_limit: 1500,
-            in_tpm_limit: 250000,
-            out_tpm_limit: 50000,
-            organization_type: 'Personal',
-            expiration_date: null,
-            created_at: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString()
-          }
-        ];
-      }
-
-      // Load override cache from localStorage
-      const cachedData = localStorage.getItem('revos_console_custom_profiles');
-      if (cachedData) {
-        const cache: { 
-          created: AdminUser[]; 
-          updated: Record<string, Partial<AdminUser>>; 
-          deleted: string[] 
-        } = JSON.parse(cachedData);
-
-        // Apply deleted filter
-        merged = merged.filter(p => !cache.deleted.includes(p.id));
-
-        // Apply updated values
-        merged = merged.map(p => {
-          if (cache.updated[p.id]) {
-            return { ...p, ...cache.updated[p.id] };
-          }
-          return p;
-        });
-
-        // Concat created
-        merged = [...merged, ...cache.created];
-      }
-
-      // Sort by role rank, then date
-      const roleRank: Record<string, number> = {
-        super_admin: 0,
-        revos_admin: 1,
-        strategic_partner: 2,
-        enterprise_user: 3,
-        super_paid_user: 4,
-        paid_user: 5,
-        free_user: 6,
-      };
-
-      merged.sort((a, b) => {
-        const rA = roleRank[a.role] ?? 99;
-        const rB = roleRank[b.role] ?? 99;
-        if (rA !== rB) return rA - rB;
-        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-      });
-
-      setUsersList(merged);
+      const { identities } = await listIdentitiesBackend();
+      setUsersList(identities || []);
     } catch (err: any) {
-      console.error('Failed to load profiles:', err);
-      setActionError('Could not sync with Supabase profiles. Utilizing sandbox fallback.');
+      console.error('Failed to load backend identity directory:', err);
+      setActionError(err?.message || 'Unable to load backend identity directory.');
+      setUsersList([]);
     } finally {
       setIsLoading(false);
     }
@@ -303,23 +145,7 @@ export function RevOSConsole() {
     loadUsers();
   }, []);
 
-  // Set up local cache tracking helper
-  const getCacheObject = () => {
-    const defaultCache = { created: [], updated: {}, deleted: [] };
-    const saved = localStorage.getItem('revos_console_custom_profiles');
-    if (!saved) return defaultCache;
-    try {
-      return JSON.parse(saved);
-    } catch {
-      return defaultCache;
-    }
-  };
-
-  const saveCacheObject = (cache: any) => {
-    localStorage.setItem('revos_console_custom_profiles', JSON.stringify(cache));
-  };
-
-  // 1. ADD USER ACTION
+  // 1. ADD / INVITE USER ACTION (Backend Controlled)
   const handleAddUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setActionLoading(true);
@@ -327,91 +153,49 @@ export function RevOSConsole() {
     setActionSuccess(null);
 
     try {
-      // Validate inputs
-      if (!fullName.trim() || !email.trim() || !password || password.length < 6) {
-        throw new Error('Please fulfill all fields. Password must be >= 6 chars.');
+      const isEnterpriseInvite = organizationType === 'Enterprise' && inviteByEmail;
+      if (!fullName.trim() || !email.trim()) {
+        throw new Error('Full name and email address are required.');
+      }
+      if (!isEnterpriseInvite && (!password || password.length < 6)) {
+        throw new Error('Password must be at least 6 characters unless sending an email invitation.');
       }
 
-      // Ephemeral supabase instance to avoid logging out the administrator
-      const url = import.meta.env.VITE_SUPABASE_URL || 'https://yfonihlpdvelssfmzokp.supabase.co';
-      const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'placeholder-key';
-      const ephemeralClient = createClient(url, anonKey, {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-          detectSessionInUrl: false
-        }
-      });
-
-      let newUserId = 'local-' + Math.random().toString(36).substring(2, 11);
-      let registeredInDb = false;
-
-      // Attempt DB sign up
-      try {
-        const { data: authData, error: authErr } = await ephemeralClient.auth.signUp({
-          email,
-          password,
-          options: {
-            data: { full_name: fullName, role }
-          }
-        });
-
-        if (authErr) throw authErr;
-
-        if (authData?.user?.id) {
-          newUserId = authData.user.id;
-          registeredInDb = true;
-
-          // Attempt writing to revos_profiles directly
-          const { error: revosInsertError } = await supabase.from('revos_profiles').upsert(
-            {
-              id: newUserId,
-              role,
-              is_active: isActive,
-              api_usage_quota: quota,
-              rpm_limit: Math.max(0, Math.round(rpmLimit)),
-              rpd_limit: Math.max(0, Math.round(rpdLimit)),
-              in_tpm_limit: Math.max(0, Math.round(inTpmLimit)),
-              out_tpm_limit: Math.max(0, Math.round(outTpmLimit)),
-              organization_type: organizationType,
-              expiration_date: expirationDate ? expirationDate : null
-            },
-            { onConflict: 'id' }
-          );
-          if (revosInsertError) throw revosInsertError;
-        }
-      } catch (dbErr: any) {
-        console.warn('DB SignUp restricted or skipped. Adding user to local workspace cache:', dbErr.message);
-      }
-
-      // Persist in localized overlay cache
-      const newAdminUser: AdminUser = {
-        id: newUserId,
-        email,
-        full_name: fullName,
+      const payload = {
+        email: email.trim().toLowerCase(),
+        ...(isEnterpriseInvite ? {} : { password }),
+        full_name: fullName.trim(),
         role,
+        organization_type: organizationType,
+        organization_name: organizationName.trim() || undefined,
         is_active: isActive,
-        api_usage_quota: quota,
+        api_usage_quota: Math.max(1, Math.round(Number(quota) || 100)),
         rpm_limit: Math.max(0, Math.round(rpmLimit)),
         rpd_limit: Math.max(0, Math.round(rpdLimit)),
         in_tpm_limit: Math.max(0, Math.round(inTpmLimit)),
         out_tpm_limit: Math.max(0, Math.round(outTpmLimit)),
-        organization_type: organizationType,
         expiration_date: expirationDate ? expirationDate : null,
-        created_at: new Date().toISOString()
+        redirect_to: `${window.location.origin}/auth`
       };
 
-      const cache = getCacheObject();
-      cache.created.push(newAdminUser);
-      saveCacheObject(cache);
+      if (isEnterpriseInvite) {
+        await inviteEnterpriseUserBackend(payload);
+        setActionSuccess(
+          `Enterprise invitation dispatched to ${email.trim()} with role ${ROLE_CONFIG[role]?.label || role}.`
+        );
+      } else {
+        await provisionIdentityBackend(payload);
+        setActionSuccess(
+          `User ${fullName.trim()} (${email.trim()}) has been provisioned via backend authority as ${ROLE_CONFIG[role]?.label || role}.`
+        );
+      }
 
-      setActionSuccess(`User ${fullName} (${email}) has been successfully integrated as a ${ROLE_CONFIG[role]?.label || role}.`);
       setIsAddModalOpen(false);
-      
-      // Clear form
       setFullName('');
       setEmail('');
       setPassword('');
+      setInviteByEmail(false);
+      setOrganizationName('');
       setRole('free_user');
       setIsActive(true);
       setQuota(100);
@@ -422,28 +206,39 @@ export function RevOSConsole() {
       setOrganizationType('Personal');
       setExpirationDate('');
 
-      // Reload
       await loadUsers();
     } catch (err: any) {
-      setActionError(err.message || 'An error occurred during user provisioning.');
+      setActionError(err.message || 'An error occurred during backend user provisioning.');
     } finally {
       setActionLoading(false);
     }
   };
 
-  // 2. EDIT USER ACTION
-  const handleEditClick = (user: AdminUser) => {
-    setSelectedUser(user);
-    setFullName(user.full_name || '');
-    setRole(user.role);
-    setIsActive(user.is_active);
-    setQuota(user.api_usage_quota);
-    setRpmLimit(user.rpm_limit ?? DEFAULT_GEMINI_LIMITS.rpmLimit);
-    setRpdLimit(user.rpd_limit ?? DEFAULT_GEMINI_LIMITS.rpdLimit);
-    setInTpmLimit(user.in_tpm_limit ?? DEFAULT_GEMINI_LIMITS.inTpmLimit);
-    setOutTpmLimit(user.out_tpm_limit ?? DEFAULT_GEMINI_LIMITS.outTpmLimit);
-    setOrganizationType(user.organization_type === 'Enterprise' ? 'Enterprise' : 'Personal');
-    setExpirationDate(user.expiration_date ? String(user.expiration_date).slice(0, 10) : '');
+  // 2. EDIT USER ACTION (Backend Controlled)
+  const handleEditClick = (targetUser: AdminUser) => {
+    setSelectedUser(targetUser);
+    setFullName(targetUser.full_name || '');
+    setRole(targetUser.role);
+    setIsActive(targetUser.is_active);
+    setAccountStatus(targetUser.account_status || (targetUser.is_active ? 'active' : 'suspended'));
+    const initialOverrides: Record<string, boolean> = {};
+    for (const opt of REVOS_FEATURE_OPTIONS) {
+      if (targetUser.entitlement_overrides && opt.key in targetUser.entitlement_overrides) {
+        initialOverrides[opt.key] = Boolean(targetUser.entitlement_overrides[opt.key]);
+      } else if (opt.key === 'governance_console') {
+        initialOverrides[opt.key] = targetUser.role === 'super_admin' || targetUser.role === 'revos_admin';
+      } else {
+        initialOverrides[opt.key] = true;
+      }
+    }
+    setEntitlementOverrides(initialOverrides);
+    setQuota(targetUser.api_usage_quota);
+    setRpmLimit(targetUser.rpm_limit ?? DEFAULT_GEMINI_LIMITS.rpmLimit);
+    setRpdLimit(targetUser.rpd_limit ?? DEFAULT_GEMINI_LIMITS.rpdLimit);
+    setInTpmLimit(targetUser.in_tpm_limit ?? DEFAULT_GEMINI_LIMITS.inTpmLimit);
+    setOutTpmLimit(targetUser.out_tpm_limit ?? DEFAULT_GEMINI_LIMITS.outTpmLimit);
+    setOrganizationType(targetUser.organization_type === 'Enterprise' ? 'Enterprise' : 'Personal');
+    setExpirationDate(targetUser.expiration_date ? String(targetUser.expiration_date).slice(0, 10) : '');
     setIsEditModalOpen(true);
   };
 
@@ -463,95 +258,60 @@ export function RevOSConsole() {
     const normalizedExpiration = expirationDate ? expirationDate : null;
 
     try {
-      // 1. Attempt DB update
-      try {
-        // Update profiles Table
-        const { error: profileError } = await supabase
-          .from('profiles')
-          .update({ full_name: fullName, role })
-          .eq('id', targetId);
-        
-        if (profileError) throw profileError;
+      await updateIdentityBackend({
+        user_id: targetId,
+        full_name: fullName.trim(),
+        role,
+        is_active: accountStatus === 'active' ? isActive : false,
+        account_status: isActive ? accountStatus : 'suspended',
+        api_usage_quota: Math.max(1, Math.round(Number(quota) || 100)),
+        rpm_limit: normalizedRpm,
+        rpd_limit: normalizedRpd,
+        in_tpm_limit: normalizedInTpm,
+        out_tpm_limit: normalizedOutTpm,
+        organization_type: organizationType,
+        expiration_date: normalizedExpiration,
+        entitlement_overrides: entitlementOverrides
+      });
 
-        // Upsert revos_profiles Table so missing profile rows are also created cleanly
-        const { error: revosError } = await supabase
-          .from('revos_profiles')
-          .upsert(
-            {
-              id: targetId,
-              role,
-              is_active: isActive,
-              api_usage_quota: quota,
-              rpm_limit: normalizedRpm,
-              rpd_limit: normalizedRpd,
-              in_tpm_limit: normalizedInTpm,
-              out_tpm_limit: normalizedOutTpm,
-              organization_type: organizationType,
-              expiration_date: normalizedExpiration,
-              updated_at: new Date().toISOString()
-            },
-            { onConflict: 'id' }
-          );
-
-        if (revosError) throw revosError;
-      } catch (dbErr: any) {
-        console.warn('DB custom updates restricted. Merging modifications in overlay cache.', dbErr.message);
-        if (!targetId.startsWith('local-')) {
-          throw new Error(`Database record synchronization failed: ${dbErr.message}`);
-        }
-      }
-
-      // 2. Persist in localized overlay cache
-      const cache = getCacheObject();
-      
-      // If the user was locally created, update in 'created' array
-      const localIndex = cache.created.findIndex((u: AdminUser) => u.id === targetId);
-      if (localIndex !== -1) {
-        cache.created[localIndex] = {
-          ...cache.created[localIndex],
-          full_name: fullName,
-          role,
-          is_active: isActive,
-          api_usage_quota: quota,
-          rpm_limit: normalizedRpm,
-          rpd_limit: normalizedRpd,
-          in_tpm_limit: normalizedInTpm,
-          out_tpm_limit: normalizedOutTpm,
-          organization_type: organizationType,
-          expiration_date: normalizedExpiration
-        };
-      } else {
-        // Otherwise store in 'updated' dictionary
-        cache.updated[targetId] = {
-          ...(cache.updated[targetId] || {}),
-          full_name: fullName,
-          role,
-          is_active: isActive,
-          api_usage_quota: quota,
-          rpm_limit: normalizedRpm,
-          rpd_limit: normalizedRpd,
-          in_tpm_limit: normalizedInTpm,
-          out_tpm_limit: normalizedOutTpm,
-          organization_type: organizationType,
-          expiration_date: normalizedExpiration
-        };
-      }
-
-      saveCacheObject(cache);
-      setActionSuccess(`Successfully updated the role profile of ${fullName}.`);
+      setActionSuccess(`Backend authority profile updated for ${fullName.trim() || selectedUser.email}.`);
       setIsEditModalOpen(false);
       setSelectedUser(null);
       await loadUsers();
     } catch (err: any) {
-      setActionError(err.message || 'Error occurred during modifications.');
+      setActionError(err.message || 'Error occurred while updating backend identity.');
     } finally {
       setActionLoading(false);
     }
   };
 
-  // 3. DELETE USER ACTION
-  const handleDeleteClick = (user: AdminUser) => {
-    setSelectedUser(user);
+  const handleToggleAccountSuspension = async (targetUser: AdminUser) => {
+    if (targetUser.id === user?.id) return;
+    setActionLoading(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const nextStatus: 'active' | 'suspended' =
+        targetUser.account_status === 'suspended' || !targetUser.is_active ? 'active' : 'suspended';
+      await setAccountStatusBackend(
+        targetUser.id,
+        nextStatus,
+        nextStatus === 'suspended' ? 'Suspended from Governance Console' : undefined
+      );
+      setActionSuccess(
+        `Account ${targetUser.email} is now ${nextStatus === 'active' ? 'active' : 'suspended'}.`
+      );
+      await loadUsers();
+    } catch (err: any) {
+      setActionError(err.message || 'Unable to update account status.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // 3. DELETE / TERMINATE USER ACTION (Backend Controlled)
+  const handleDeleteClick = (targetUser: AdminUser) => {
+    setSelectedUser(targetUser);
     setIsDeleteModalOpen(true);
   };
 
@@ -562,61 +322,27 @@ export function RevOSConsole() {
     setActionError(null);
     setActionSuccess(null);
 
-    const targetId = selectedUser.id;
-
     try {
-      // Prevent deleting self
-      if (targetId === user?.id) {
-        throw new Error('Protection Mechanism Bypass Denied: You cannot delete your own logged-in identity.');
+      if (selectedUser.id === user?.id) {
+        throw new Error('Protection Mechanism Bypass Denied: You cannot terminate your own logged-in identity.');
       }
 
-      // 1. Attempt DB deletion
-      try {
-        const { error: revosDelError } = await supabase.from('revos_profiles').delete().eq('id', targetId);
-        if (revosDelError) throw revosDelError;
+      await terminateIdentityBackend(selectedUser.id, true);
 
-        const { error: profileDelError } = await supabase.from('profiles').delete().eq('id', targetId);
-        if (profileDelError) throw profileDelError;
-      } catch (dbErr: any) {
-        console.warn('Direct database deletion restricted. Deleting user from sandbox cache:', dbErr.message);
-        if (!targetId.startsWith('local-')) {
-          throw new Error(`Database record erasure failed: ${dbErr.message}`);
-        }
-      }
-
-      // 2. Update persistent cache object
-      const cache = getCacheObject();
-      
-      // If it was local, just drop it
-      const localIndex = cache.created.findIndex((u: AdminUser) => u.id === targetId);
-      if (localIndex !== -1) {
-        cache.created.splice(localIndex, 1);
-      } else {
-        // If DB user, flag as deleted
-        if (!cache.deleted.includes(targetId)) {
-          cache.deleted.push(targetId);
-        }
-      }
-
-      saveCacheObject(cache);
-      setActionSuccess(`The user profile for ${selectedUser.full_name || selectedUser.email} has been erased.`);
+      setActionSuccess(`Identity ${selectedUser.full_name || selectedUser.email} has been terminated.`);
       setIsDeleteModalOpen(false);
       setSelectedUser(null);
       await loadUsers();
     } catch (err: any) {
-      setActionError(err.message || 'Error deleting identity.');
+      setActionError(err.message || 'Error terminating identity.');
     } finally {
       setActionLoading(false);
     }
   };
 
-  // Reset demo databases
   const handleResetSandbox = async () => {
-    if (window.confirm('Are you sure you want to reset all user changes back to the default cloud database states?')) {
-      localStorage.removeItem('revos_console_custom_profiles');
-      await loadUsers();
-      setActionSuccess('Console cache synchronized back to cloud instance.');
-    }
+    await loadUsers();
+    setActionSuccess('Synchronized identity directory from backend auth service.');
   };
 
   // Simple search filter
@@ -792,9 +518,9 @@ export function RevOSConsole() {
                 <div className="p-4 rounded-2xl border border-border bg-bg-surface/20 text-xs text-text-secondary leading-relaxed">
                   <div className="flex items-center gap-1.5 font-bold text-text-primary mb-1 text-[11px] uppercase tracking-wider">
                     <Info size={13} className="text-accent shrink-0" />
-                    <span>Sandbox Governance</span>
+                    <span>Backend Auth Governance</span>
                   </div>
-                  Identity creation, role mapping, and removal are immediately simulated across the front-end layers. Valid Supabase configurations sync seamlessly to cloud records dynamically.
+                  Identity provisioning, role authority, organizations, account suspension, and entitlements are enforced strictly by the backend Edge Function and database RLS.
                 </div>
               </>
             ) : (
@@ -908,8 +634,8 @@ export function RevOSConsole() {
                   {[
                     { label: 'Total Identities', value: usersList.length, icon: Users, color: 'text-accent' },
                     { label: 'Super Admins', value: usersList.filter(u => u.role === 'super_admin').length, icon: Shield, color: 'text-red-400' },
-                    { label: 'Compliance Active', value: usersList.filter(u => isRevOSAccountActive(u.is_active, u.expiration_date)).length, icon: Check, color: 'text-green-400' },
-                    { label: 'Pending Invitations', value: 0, icon: UserPlus, color: 'text-slate-400' },
+                    { label: 'Compliance Active', value: usersList.filter(u => u.account_status !== 'suspended' && u.account_status !== 'terminated' && isRevOSAccountActive(u.is_active, u.expiration_date)).length, icon: Check, color: 'text-green-400' },
+                    { label: 'Pending Invitations', value: usersList.filter(u => u.membership_status === 'invited' || u.email_confirmed === false).length, icon: UserPlus, color: 'text-slate-400' },
                   ].map((stat, i) => (
                     <div key={i} className="p-4 rounded-2xl border border-border bg-bg-surface flex items-center justify-between shadow-sm">
                       <div>
@@ -944,6 +670,8 @@ export function RevOSConsole() {
                       setFullName('');
                       setEmail('');
                       setPassword('');
+                      setInviteByEmail(false);
+                      setOrganizationName('');
                       setRole('free_user');
                       setIsActive(true);
                       setQuota(100);
@@ -982,12 +710,16 @@ export function RevOSConsole() {
                         {filteredUsers.map((u) => {
                           const roleDetails = ROLE_CONFIG[u.role] || { label: u.role, colorClass: 'bg-border text-text-primary' };
                           const withinExpiration = isWithinExpirationDate(u.expiration_date);
-                          const effectiveActive = isRevOSAccountActive(u.is_active, u.expiration_date);
-                          const statusLabel = effectiveActive
-                            ? 'Active'
-                            : u.is_active && !withinExpiration
-                              ? 'Expired'
-                              : 'Restricted';
+                          const effectiveActive = u.account_status !== 'suspended' && u.account_status !== 'terminated' && isRevOSAccountActive(u.is_active, u.expiration_date);
+                          const statusLabel = u.account_status === 'terminated'
+                            ? 'Terminated'
+                            : u.account_status === 'suspended'
+                              ? 'Suspended'
+                              : effectiveActive
+                                ? 'Active'
+                                : u.is_active && !withinExpiration
+                                  ? 'Expired'
+                                  : 'Restricted';
                           return (
                             <div key={u.id} className="p-4 rounded-xl border border-border bg-bg-surface/60 space-y-4 shadow-sm">
                               <div className="flex items-center gap-3">
@@ -1098,12 +830,16 @@ export function RevOSConsole() {
                             {filteredUsers.map((u) => {
                               const roleDetails = ROLE_CONFIG[u.role] || { label: u.role, colorClass: 'bg-border text-text-primary' };
                               const withinExpiration = isWithinExpirationDate(u.expiration_date);
-                              const effectiveActive = isRevOSAccountActive(u.is_active, u.expiration_date);
-                              const statusLabel = effectiveActive
-                                ? 'Active'
-                                : u.is_active && !withinExpiration
-                                  ? 'Expired'
-                                  : 'Restricted';
+                              const effectiveActive = u.account_status !== 'suspended' && u.account_status !== 'terminated' && isRevOSAccountActive(u.is_active, u.expiration_date);
+                              const statusLabel = u.account_status === 'terminated'
+                                ? 'Terminated'
+                                : u.account_status === 'suspended'
+                                  ? 'Suspended'
+                                  : effectiveActive
+                                    ? 'Active'
+                                    : u.is_active && !withinExpiration
+                                      ? 'Expired'
+                                      : 'Restricted';
                               return (
                                 <tr key={u.id} className="hover:bg-bg-primary/30 transition-colors text-xs sm:text-sm">
                                   
@@ -1172,6 +908,7 @@ export function RevOSConsole() {
                                           ? 'bg-sky-500/10 text-sky-400 border-sky-500/25'
                                           : 'bg-bg-primary text-text-secondary border-border'
                                       }`}
+                                      title={u.organization_name || u.organization_type}
                                     >
                                       {u.organization_type || 'Personal'}
                                     </span>
@@ -1203,6 +940,28 @@ export function RevOSConsole() {
                                   <td className="p-4 text-right pr-6 whitespace-nowrap">
                                     <div className="flex justify-end gap-1">
                                       <button
+                                        onClick={() => handleToggleAccountSuspension(u)}
+                                        className={`p-1.5 sm:p-2 rounded-xl transition-colors border border-transparent disabled:opacity-40 disabled:cursor-not-allowed ${
+                                          u.account_status === 'suspended' || !u.is_active
+                                            ? 'text-emerald-400 hover:text-white hover:bg-emerald-500/10 hover:border-emerald-500/20'
+                                            : 'text-amber-400 hover:text-white hover:bg-amber-500/10 hover:border-amber-500/20'
+                                        }`}
+                                        disabled={u.id === user?.id}
+                                        title={
+                                          u.id === user?.id
+                                            ? 'Self status change locked'
+                                            : u.account_status === 'suspended' || !u.is_active
+                                              ? 'Activate account'
+                                              : 'Suspend account'
+                                        }
+                                      >
+                                        {u.account_status === 'suspended' || !u.is_active ? (
+                                          <PlayCircle size={15} />
+                                        ) : (
+                                          <PauseCircle size={15} />
+                                        )}
+                                      </button>
+                                      <button
                                         onClick={() => handleEditClick(u)}
                                         className="p-1.5 sm:p-2 text-blue-400 hover:text-white hover:bg-blue-500/10 rounded-xl transition-colors border border-transparent hover:border-blue-500/20"
                                         title="Edit authorized user role"
@@ -1213,7 +972,7 @@ export function RevOSConsole() {
                                         onClick={() => handleDeleteClick(u)}
                                         className="p-1.5 sm:p-2 text-red-400 hover:text-white hover:bg-red-500/10 rounded-xl transition-colors border border-transparent hover:border-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
                                         disabled={u.id === user?.id}
-                                        title={u.id === user?.id ? 'Self deletion locked' : 'Erase identity profile'}
+                                        title={u.id === user?.id ? 'Self deletion locked' : 'Terminate identity profile'}
                                       >
                                         <Trash2 size={15} />
                                       </button>
@@ -1309,14 +1068,17 @@ export function RevOSConsole() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Password</label>
+                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                    {organizationType === 'Enterprise' && inviteByEmail ? 'Invitation Mode' : 'Password'}
+                  </label>
                   <input 
                     type="password" 
-                    required
-                    placeholder="Min 6 characters"
-                    value={password}
+                    required={!(organizationType === 'Enterprise' && inviteByEmail)}
+                    disabled={organizationType === 'Enterprise' && inviteByEmail}
+                    placeholder={organizationType === 'Enterprise' && inviteByEmail ? 'Email invite link will be sent' : 'Min 6 characters'}
+                    value={organizationType === 'Enterprise' && inviteByEmail ? '' : password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-accent"
+                    className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-accent disabled:opacity-50"
                   />
                 </div>
               </div>
@@ -1342,12 +1104,27 @@ export function RevOSConsole() {
                   <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Organization</label>
                   <select
                     value={organizationType}
-                    onChange={(e) => setOrganizationType(e.target.value === 'Enterprise' ? 'Enterprise' : 'Personal')}
+                    onChange={(e) => {
+                      const next = e.target.value === 'Enterprise' ? 'Enterprise' : 'Personal';
+                      setOrganizationType(next);
+                      if (next === 'Personal') setInviteByEmail(false);
+                    }}
                     className="w-full px-3 py-2.5 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary focus:outline-none focus:border-accent"
                   >
                     <option value="Personal">Personal</option>
                     <option value="Enterprise">Enterprise</option>
                   </select>
+                  {organizationType === 'Enterprise' && (
+                    <label className="flex items-center gap-2 mt-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={inviteByEmail}
+                        onChange={(e) => setInviteByEmail(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded border-border text-accent focus:ring-accent bg-bg-primary"
+                      />
+                      <span className="text-[11px] text-text-secondary font-medium">Send email invitation instead of password</span>
+                    </label>
+                  )}
                 </div>
 
                 <div>
@@ -1642,19 +1419,59 @@ export function RevOSConsole() {
                 </div>
                 
                 <div className="flex flex-col justify-center pl-2">
-                  <span className="text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Functional Status</span>
-                  <label className="flex items-center gap-2 mt-1 cursor-pointer">
-                    <input 
-                      type="checkbox"
-                      checked={isActive}
-                      onChange={(e) => setIsActive(e.target.checked)}
-                      className="w-4 h-4 rounded border-border text-accent focus:ring-accent bg-bg-primary"
-                    />
-                    <span className="text-xs text-text-primary font-bold">RevOS License Active</span>
-                  </label>
-                  <span className={`text-[10px] mt-1 font-mono ${isRevOSAccountActive(isActive, expirationDate || null) ? 'text-green-400' : 'text-red-400'}`}>
-                    Effective: {isRevOSAccountActive(isActive, expirationDate || null) ? 'Active' : isActive && !isWithinExpirationDate(expirationDate || null) ? 'Expired (outside Expiration Date)' : 'Restricted'}
+                  <span className="text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Account Status & License</span>
+                  <div className="flex items-center gap-3 mt-1">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input 
+                        type="checkbox"
+                        checked={isActive}
+                        onChange={(e) => {
+                          setIsActive(e.target.checked);
+                          setAccountStatus(e.target.checked ? 'active' : 'suspended');
+                        }}
+                        className="w-4 h-4 rounded border-border text-accent focus:ring-accent bg-bg-primary"
+                      />
+                      <span className="text-xs text-text-primary font-bold">RevOS License Active</span>
+                    </label>
+                    <select
+                      value={accountStatus}
+                      onChange={(e) => {
+                        const st = e.target.value as RevosAccountStatus;
+                        setAccountStatus(st);
+                        setIsActive(st === 'active');
+                      }}
+                      className="px-2 py-1 border border-border rounded-lg bg-bg-primary text-[11px] font-bold text-text-primary focus:outline-none focus:border-accent"
+                    >
+                      <option value="active">Active</option>
+                      <option value="suspended">Suspended</option>
+                      <option value="expired">Expired</option>
+                    </select>
+                  </div>
+                  <span className={`text-[10px] mt-1 font-mono ${accountStatus === 'active' && isRevOSAccountActive(isActive, expirationDate || null) ? 'text-green-400' : 'text-red-400'}`}>
+                    Effective: {accountStatus === 'suspended' ? 'Suspended' : isRevOSAccountActive(isActive, expirationDate || null) ? 'Active' : isActive && !isWithinExpirationDate(expirationDate || null) ? 'Expired (outside Expiration Date)' : 'Restricted'}
                   </span>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-border/60">
+                <span className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-2">Feature Entitlements</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {REVOS_FEATURE_OPTIONS.map((feat) => (
+                    <label key={feat.key} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border/60 bg-bg-primary/50 cursor-pointer hover:border-accent/40">
+                      <input
+                        type="checkbox"
+                        checked={entitlementOverrides[feat.key] !== false}
+                        onChange={(e) =>
+                          setEntitlementOverrides((prev) => ({
+                            ...prev,
+                            [feat.key]: e.target.checked
+                          }))
+                        }
+                        className="w-3.5 h-3.5 rounded border-border text-accent focus:ring-accent bg-bg-primary"
+                      />
+                      <span className="text-[11px] font-medium text-text-primary">{feat.label}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
 

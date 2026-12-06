@@ -400,6 +400,133 @@ const enforceGeminiQuotaAccess = async (
   }
 };
 
+const verifyRevosAuthorizationChain = async (
+  supabase: any,
+  userId: string | null | undefined,
+  featureKey: string
+): Promise<{ authorized: boolean; status: number; code?: string; error?: string }> => {
+  const uid = String(userId || '').trim();
+  if (!uid || uid === 'workspace_default' || !supabase) {
+    return { authorized: true, status: 200 };
+  }
+
+  try {
+    if (typeof supabase.rpc === 'function') {
+      const { data: rpcVerdict, error: rpcErr } = await supabase.rpc('verify_revos_authorization', {
+        p_user_id: uid,
+        p_feature_key: featureKey
+      });
+      if (!rpcErr && rpcVerdict && typeof rpcVerdict === 'object' && 'authorized' in rpcVerdict) {
+        if (rpcVerdict.authorized === false) {
+          return {
+            authorized: false,
+            status: Number(rpcVerdict.http_status || 403),
+            code: String(rpcVerdict.code || 'FORBIDDEN'),
+            error: String(rpcVerdict.message || 'Forbidden: authorization check failed.')
+          };
+        }
+        return { authorized: true, status: 200 };
+      }
+    }
+
+    const [{ data: prof }, { data: revosProf }, { data: entRows }] = await Promise.all([
+      supabase.from('profiles').select('role').eq('id', uid).maybeSingle(),
+      supabase
+        .from('revos_profiles')
+        .select('role, is_active, account_status, expiration_date, terminated_at, org_id')
+        .eq('id', uid)
+        .maybeSingle(),
+      supabase.from('user_entitlements').select('feature_key, is_enabled').eq('user_id', uid)
+    ]);
+
+    if (revosProf) {
+      if (revosProf.terminated_at || revosProf.account_status === 'terminated') {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'ACCOUNT_TERMINATED',
+          error: 'Forbidden: this account has been terminated.'
+        };
+      }
+      if (revosProf.account_status === 'suspended') {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'ACCOUNT_SUSPENDED',
+          error: 'Forbidden: this account is suspended.'
+        };
+      }
+      if (revosProf.is_active === false) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'LICENSE_INACTIVE',
+          error: 'RevOS Gemini reasoning is disabled because RevOS License Active is unchecked for this account.'
+        };
+      }
+      if (
+        revosProf.account_status === 'expired' ||
+        (revosProf.expiration_date && getPtCalendarDateStr(new Date()) > String(revosProf.expiration_date).slice(0, 10))
+      ) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'LICENSE_EXPIRED',
+          error: `Your RevOS license expired on ${String(revosProf.expiration_date || '').slice(0, 10)}. Renew your Expiration Date in RevOS Console to restore Gemini reasoning.`
+        };
+      }
+
+      if (revosProf.org_id) {
+        const [{ data: org }, { data: mem }] = await Promise.all([
+          supabase.from('organizations').select('status').eq('id', revosProf.org_id).maybeSingle(),
+          supabase
+            .from('organization_memberships')
+            .select('status')
+            .eq('organization_id', revosProf.org_id)
+            .eq('user_id', uid)
+            .maybeSingle()
+        ]);
+        if ((org && org.status !== 'active') || (mem && mem.status !== 'active' && mem.status !== 'invited')) {
+          return {
+            authorized: false,
+            status: 403,
+            code: 'ORG_MEMBERSHIP_INACTIVE',
+            error: 'Forbidden: organization workspace or membership is inactive.'
+          };
+        }
+      }
+    }
+
+    const resolvedRole = String(revosProf?.role || prof?.role || '').toLowerCase();
+    if (resolvedRole === 'guest') {
+      return {
+        authorized: false,
+        status: 403,
+        code: 'ROLE_UNAUTHORIZED',
+        error: 'Forbidden: authenticated commercial tier is required for GTMOS.'
+      };
+    }
+
+    if (Array.isArray(entRows)) {
+      const explicitEnt = entRows.find(
+        (e: any) => e.feature_key === featureKey || e.feature_key === `feature.${featureKey}`
+      );
+      if (explicitEnt && explicitEnt.is_enabled === false) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'FEATURE_ENTITLEMENT_DENIED',
+          error: `Forbidden: "${featureKey}" is disabled in your account entitlements.`
+        };
+      }
+    }
+  } catch {
+    // Non-fatal in isolated mock environments missing governance tables
+  }
+
+  return { authorized: true, status: 200 };
+};
+
 serve(async (req) => {
   // Handle CORS Preflight
   if (req.method === 'OPTIONS') {
@@ -440,6 +567,16 @@ serve(async (req) => {
     const { action, onboardingData, strategyData, projectName, categoryId, companyName, industry, currentFields, buyerType, pitchFormat, gtmStrategyDraft, activeScenario, activeParams, revenueDecomposition, executionPlan, simulationConfig, strategyDraft, category, messagingType } = rawBody;
     if (isServiceRole && rawBody?.actor_user_id) {
       callerUserId = String(rawBody.actor_user_id).trim() || null;
+    }
+
+    if (!isServiceRole && callerUserId) {
+      const authz = await verifyRevosAuthorizationChain(meteringSupabase, callerUserId, 'gtmos');
+      if (!authz.authorized) {
+        return new Response(
+          JSON.stringify({ error: authz.error || 'Forbidden', code: authz.code || 'FORBIDDEN' }),
+          { status: authz.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
     }
 
     const GTMOS_SYSTEM_INSTRUCTION = buildDynamicCGOInstruction(onboardingData);

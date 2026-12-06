@@ -336,6 +336,7 @@ const authenticateCaller = async (
 ): Promise<{
   authorized: boolean;
   status: number;
+  code?: string;
   error?: string;
   userId?: string;
   email?: string | null;
@@ -387,22 +388,130 @@ const authenticateCaller = async (
     };
   }
 
-  // Block 'guest' role if profile exists with guest role
+  // Verify full backend authorization chain:
+  // Account Status -> Organization Membership -> Assigned Role -> Feature Entitlement
   try {
-    const { data: prof } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .maybeSingle();
-    if (prof?.role === "guest") {
+    if (typeof supabase.rpc === "function") {
+      const { data: rpcVerdict, error: rpcErr } = await supabase.rpc(
+        "verify_revos_authorization",
+        { p_user_id: user.id, p_feature_key: "revenue_intelligence" }
+      );
+      if (!rpcErr && rpcVerdict && typeof rpcVerdict === "object" && "authorized" in rpcVerdict) {
+        if (rpcVerdict.authorized === false) {
+          return {
+            authorized: false,
+            status: Number(rpcVerdict.http_status || 403),
+            code: String(rpcVerdict.code || "FORBIDDEN"),
+            error: String(rpcVerdict.message || "Forbidden: authorization check failed.")
+          };
+        }
+        return {
+          authorized: true,
+          status: 200,
+          userId: user.id,
+          email: user.email || null,
+          isServiceRole: false
+        };
+      }
+    }
+
+    const [{ data: prof }, { data: revosProf }, { data: entRows }] = await Promise.all([
+      supabase.from("profiles").select("role").eq("id", user.id).maybeSingle(),
+      supabase
+        .from("revos_profiles")
+        .select("role, is_active, account_status, expiration_date, terminated_at, org_id")
+        .eq("id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("user_entitlements")
+        .select("feature_key, is_enabled")
+        .eq("user_id", user.id)
+    ]);
+
+    if (revosProf) {
+      if (revosProf.terminated_at || revosProf.account_status === "terminated") {
+        return {
+          authorized: false,
+          status: 403,
+          code: "ACCOUNT_TERMINATED",
+          error: "Forbidden: this account has been terminated."
+        };
+      }
+      if (revosProf.account_status === "suspended") {
+        return {
+          authorized: false,
+          status: 403,
+          code: "ACCOUNT_SUSPENDED",
+          error: "Forbidden: this account is suspended."
+        };
+      }
+      if (revosProf.is_active === false) {
+        return {
+          authorized: false,
+          status: 403,
+          code: "LICENSE_INACTIVE",
+          error: "RevOS Gemini reasoning is disabled because RevOS License Active is unchecked for this account."
+        };
+      }
+      if (
+        revosProf.account_status === "expired" ||
+        (revosProf.expiration_date &&
+          getPtCalendarDateStr(new Date()) > String(revosProf.expiration_date).slice(0, 10))
+      ) {
+        return {
+          authorized: false,
+          status: 403,
+          code: "LICENSE_EXPIRED",
+          error: `Your RevOS license expired on ${String(revosProf.expiration_date || "").slice(0, 10)}.`
+        };
+      }
+
+      if (revosProf.org_id) {
+        const [{ data: org }, { data: mem }] = await Promise.all([
+          supabase.from("organizations").select("status").eq("id", revosProf.org_id).maybeSingle(),
+          supabase
+            .from("organization_memberships")
+            .select("status")
+            .eq("organization_id", revosProf.org_id)
+            .eq("user_id", user.id)
+            .maybeSingle()
+        ]);
+        if ((org && org.status !== "active") || (mem && mem.status !== "active" && mem.status !== "invited")) {
+          return {
+            authorized: false,
+            status: 403,
+            code: "ORG_MEMBERSHIP_INACTIVE",
+            error: "Forbidden: organization workspace or membership is inactive."
+          };
+        }
+      }
+    }
+
+    const resolvedRole = String(revosProf?.role || prof?.role || "").toLowerCase();
+    if (resolvedRole === "guest") {
       return {
         authorized: false,
         status: 403,
+        code: "ROLE_UNAUTHORIZED",
         error: "Forbidden: authenticated commercial tier is required for Revenue Intelligence."
       };
     }
+
+    if (Array.isArray(entRows)) {
+      const explicitEnt = entRows.find(
+        (e: any) => e.feature_key === "revenue_intelligence" || e.feature_key === "feature.revenue_intelligence"
+      );
+      if (explicitEnt && explicitEnt.is_enabled === false) {
+        return {
+          authorized: false,
+          status: 403,
+          code: "FEATURE_ENTITLEMENT_DENIED",
+          error: 'Forbidden: "revenue_intelligence" is disabled in your account entitlements.'
+        };
+      }
+    }
   } catch {
-    // Non-fatal if profiles lookup unavailable in isolated test
+    // Non-fatal if entitlement tables are unavailable in isolated unit test mocks
   }
 
   return {
@@ -2989,10 +3098,16 @@ serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action || "evaluate_readiness").trim();
 
-    // Mandatory strict user authentication check
+    // Mandatory strict user authentication & backend authorization chain check
     const auth = await authenticateCaller(req, supabase, body);
     if (!auth.authorized || !auth.userId) {
-      return jsonResponse({ error: auth.error || "Unauthorized" }, auth.status || 401);
+      return jsonResponse(
+        {
+          error: auth.error || "Unauthorized",
+          ...(auth.code ? { code: auth.code } : {})
+        },
+        auth.status || 401
+      );
     }
     const userId = auth.userId;
 

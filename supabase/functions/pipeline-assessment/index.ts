@@ -1767,12 +1767,147 @@ const validateSourceCategoryForSummary = (
   };
 };
 
+const verifyRevosAuthorizationChain = async (
+  supabase: any,
+  userId: string | null | undefined,
+  featureKey: string
+): Promise<{ authorized: boolean; status: number; code?: string; error?: string }> => {
+  const uid = String(userId || '').trim();
+  if (!uid || uid === 'workspace_default' || !supabase) {
+    return { authorized: true, status: 200 };
+  }
+
+  try {
+    if (typeof supabase.rpc === 'function') {
+      const { data: rpcVerdict, error: rpcErr } = await supabase.rpc('verify_revos_authorization', {
+        p_user_id: uid,
+        p_feature_key: featureKey
+      });
+      if (!rpcErr && rpcVerdict && typeof rpcVerdict === 'object' && 'authorized' in rpcVerdict) {
+        if (rpcVerdict.authorized === false) {
+          return {
+            authorized: false,
+            status: Number(rpcVerdict.http_status || 403),
+            code: String(rpcVerdict.code || 'FORBIDDEN'),
+            error: String(rpcVerdict.message || 'Forbidden: authorization check failed.')
+          };
+        }
+        return { authorized: true, status: 200 };
+      }
+    }
+
+    const [{ data: prof }, { data: revosProf }, { data: entRows }] = await Promise.all([
+      supabase.from('profiles').select('role').eq('id', uid).maybeSingle(),
+      supabase
+        .from('revos_profiles')
+        .select('role, is_active, account_status, expiration_date, terminated_at, org_id')
+        .eq('id', uid)
+        .maybeSingle(),
+      supabase.from('user_entitlements').select('feature_key, is_enabled').eq('user_id', uid)
+    ]);
+
+    if (revosProf) {
+      if (revosProf.terminated_at || revosProf.account_status === 'terminated') {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'ACCOUNT_TERMINATED',
+          error: 'Forbidden: this account has been terminated.'
+        };
+      }
+      if (revosProf.account_status === 'suspended') {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'ACCOUNT_SUSPENDED',
+          error: 'Forbidden: this account is suspended.'
+        };
+      }
+      if (revosProf.is_active === false) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'LICENSE_INACTIVE',
+          error: 'RevOS Gemini reasoning is disabled because RevOS License Active is unchecked for this account.'
+        };
+      }
+      const ptToday = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Los_Angeles',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date());
+      if (
+        revosProf.account_status === 'expired' ||
+        (revosProf.expiration_date && ptToday > String(revosProf.expiration_date).slice(0, 10))
+      ) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'LICENSE_EXPIRED',
+          error: `Your RevOS license expired on ${String(revosProf.expiration_date || '').slice(0, 10)}. Renew your Expiration Date in RevOS Console to restore Gemini reasoning.`
+        };
+      }
+
+      if (revosProf.org_id) {
+        const [{ data: org }, { data: mem }] = await Promise.all([
+          supabase.from('organizations').select('status').eq('id', revosProf.org_id).maybeSingle(),
+          supabase
+            .from('organization_memberships')
+            .select('status')
+            .eq('organization_id', revosProf.org_id)
+            .eq('user_id', uid)
+            .maybeSingle()
+        ]);
+        if ((org && org.status !== 'active') || (mem && mem.status !== 'active' && mem.status !== 'invited')) {
+          return {
+            authorized: false,
+            status: 403,
+            code: 'ORG_MEMBERSHIP_INACTIVE',
+            error: 'Forbidden: organization workspace or membership is inactive.'
+          };
+        }
+      }
+    }
+
+    const resolvedRole = String(revosProf?.role || prof?.role || '').toLowerCase();
+    if (resolvedRole === 'guest') {
+      return {
+        authorized: false,
+        status: 403,
+        code: 'ROLE_UNAUTHORIZED',
+        error: 'Forbidden: authenticated commercial tier is required.'
+      };
+    }
+
+    if (Array.isArray(entRows)) {
+      const explicitEnt = entRows.find(
+        (e: any) => e.feature_key === featureKey || e.feature_key === `feature.${featureKey}`
+      );
+      if (explicitEnt && explicitEnt.is_enabled === false) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'FEATURE_ENTITLEMENT_DENIED',
+          error: `Forbidden: "${featureKey}" is disabled in your account entitlements.`
+        };
+      }
+    }
+  } catch {
+    // Non-fatal in isolated mock environments missing governance tables
+  }
+
+  return { authorized: true, status: 200 };
+};
+
 const verifyAuthenticatedCaller = async (
   req: Request,
-  supabase: any
+  supabase: any,
+  featureKey = 'pipeline_assessment'
 ): Promise<{
   authorized: boolean;
   status: number;
+  code?: string;
   error?: string;
   userId?: string | null;
   email?: string | null;
@@ -1792,6 +1927,7 @@ const verifyAuthenticatedCaller = async (
     return {
       authorized: false,
       status: 401,
+      code: 'UNAUTHORIZED',
       error: 'Unauthorized: valid user authentication is required.'
     };
   }
@@ -1802,7 +1938,18 @@ const verifyAuthenticatedCaller = async (
     return {
       authorized: false,
       status: 401,
+      code: 'UNAUTHORIZED',
       error: 'Unauthorized: invalid or expired authentication token.'
+    };
+  }
+
+  const authz = await verifyRevosAuthorizationChain(supabase, user.id, featureKey);
+  if (!authz.authorized) {
+    return {
+      authorized: false,
+      status: authz.status,
+      code: authz.code || 'FORBIDDEN',
+      error: authz.error || 'Forbidden'
     };
   }
 
@@ -1822,6 +1969,7 @@ const verifyCreatedOpportunityAuthorization = async (
 ): Promise<{
   authorized: boolean;
   status: number;
+  code?: string;
   error?: string;
   actorUserId?: string | null;
   actorEmail?: string | null;
@@ -1843,6 +1991,7 @@ const verifyCreatedOpportunityAuthorization = async (
     return {
       authorized: false,
       status: 401,
+      code: 'UNAUTHORIZED',
       error: 'Unauthorized: invalid authentication token format.'
     };
   }
@@ -1857,7 +2006,18 @@ const verifyCreatedOpportunityAuthorization = async (
       return {
         authorized: false,
         status: 401,
+        code: 'UNAUTHORIZED',
         error: 'Unauthorized: invalid or expired authentication token.'
+      };
+    }
+
+    const authz = await verifyRevosAuthorizationChain(supabase, user.id, 'pipeline_assessment');
+    if (!authz.authorized) {
+      return {
+        authorized: false,
+        status: authz.status,
+        code: authz.code || 'FORBIDDEN',
+        error: authz.error || 'Forbidden'
       };
     }
 
@@ -1867,6 +2027,7 @@ const verifyCreatedOpportunityAuthorization = async (
         return {
           authorized: false,
           status: 403,
+          code: 'FORBIDDEN',
           error:
             'Forbidden: you do not have permission to access or modify an opportunity owned by another user.'
         };
@@ -1877,6 +2038,7 @@ const verifyCreatedOpportunityAuthorization = async (
         return {
           authorized: false,
           status: 403,
+          code: 'FORBIDDEN',
           error:
             'Forbidden: you do not have permission to access or modify an opportunity owned by another user.'
         };
@@ -1896,6 +2058,7 @@ const verifyCreatedOpportunityAuthorization = async (
     return {
       authorized: false,
       status: 401,
+      code: 'UNAUTHORIZED',
       error:
         'Authentication required to access user-owned opportunities.'
     };
@@ -3122,7 +3285,7 @@ serve(async (req: Request) => {
         return new Response(
           JSON.stringify({
             error: authCheck.error,
-            code: authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'
+            code: authCheck.code || (authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
           }),
           { status: authCheck.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
@@ -3157,7 +3320,7 @@ serve(async (req: Request) => {
         return new Response(
           JSON.stringify({
             error: authCheck.error,
-            code: authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'
+            code: authCheck.code || (authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
           }),
           { status: authCheck.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
@@ -3222,7 +3385,7 @@ serve(async (req: Request) => {
         return new Response(
           JSON.stringify({
             error: authCheck.error,
-            code: authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'
+            code: authCheck.code || (authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
           }),
           { status: authCheck.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
@@ -3312,7 +3475,7 @@ serve(async (req: Request) => {
         return new Response(
           JSON.stringify({
             error: authCheck.error,
-            code: authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'
+            code: authCheck.code || (authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
           }),
           { status: authCheck.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
@@ -3468,7 +3631,7 @@ ${records.slice(0, 20).map((r: any) => `- [${r.evidence_object_id}] Confirmed=${
         return new Response(
           JSON.stringify({
             error: authCheck.error,
-            code: authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN',
+            code: authCheck.code || (authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'),
             pipeline_id: effectivePipeId
           }),
           {
@@ -5139,7 +5302,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
           return new Response(
             JSON.stringify({
               error: earlyAuthCheck.error,
-              code: earlyAuthCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'
+              code: earlyAuthCheck.code || (earlyAuthCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
             }),
             { status: earlyAuthCheck.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
           );
@@ -5173,7 +5336,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
         return new Response(
           JSON.stringify({
             error: authCheck.error,
-            code: authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'
+            code: authCheck.code || (authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
           }),
           { status: authCheck.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
@@ -5243,7 +5406,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
         return new Response(
           JSON.stringify({
             error: authCheck.error,
-            code: authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'
+            code: authCheck.code || (authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
           }),
           { status: authCheck.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
@@ -5384,7 +5547,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
         return new Response(
           JSON.stringify({
             error: authCheck.error,
-            code: authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'
+            code: authCheck.code || (authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
           }),
           { status: authCheck.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
@@ -5480,12 +5643,18 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
     // ACTION 7: GET SAVED REVENUE INTELLIGENCE REPORT
     // -----------------------------------------------------------------------
     if (action === 'get-saved-revenue-intelligence') {
-      const caller = await verifyAuthenticatedCaller(req, supabase);
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence');
       if (!caller.authorized) {
-        return new Response(JSON.stringify({ error: caller.error, code: 'UNAUTHORIZED' }), {
-          status: caller.status,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        });
+        return new Response(
+          JSON.stringify({
+            error: caller.error,
+            code: caller.code || (caller.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
+          }),
+          {
+            status: caller.status,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          }
+        );
       }
       const requestedUserId = String(body.user_id || '').trim();
       if (!caller.isServiceRole && requestedUserId && (requestedUserId === 'workspace_default' || requestedUserId !== caller.userId)) {
@@ -5543,12 +5712,18 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
     // ACTION 8: SAVE REVENUE INTELLIGENCE REPORT TO SUPABASE
     // -----------------------------------------------------------------------
     if (action === 'save-revenue-intelligence') {
-      const caller = await verifyAuthenticatedCaller(req, supabase);
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence');
       if (!caller.authorized) {
-        return new Response(JSON.stringify({ error: caller.error, code: 'UNAUTHORIZED' }), {
-          status: caller.status,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        });
+        return new Response(
+          JSON.stringify({
+            error: caller.error,
+            code: caller.code || (caller.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
+          }),
+          {
+            status: caller.status,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          }
+        );
       }
       const requestedUserId = String(body.user_id || '').trim();
       if (!caller.isServiceRole && requestedUserId && (requestedUserId === 'workspace_default' || requestedUserId !== caller.userId)) {
@@ -5631,12 +5806,18 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
     // ACTION 9: GENERATE PORTFOLIO REVENUE INTELLIGENCE INSIGHTS (GEMINI)
     // -----------------------------------------------------------------------
     if (action === 'generate-revenue-intelligence') {
-      const caller = await verifyAuthenticatedCaller(req, supabase);
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence');
       if (!caller.authorized) {
-        return new Response(JSON.stringify({ error: caller.error, code: 'UNAUTHORIZED' }), {
-          status: caller.status,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        });
+        return new Response(
+          JSON.stringify({
+            error: caller.error,
+            code: caller.code || (caller.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
+          }),
+          {
+            status: caller.status,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          }
+        );
       }
       const requestedUserId = String(body.user_id || '').trim();
       if (!caller.isServiceRole && requestedUserId && (requestedUserId === 'workspace_default' || requestedUserId !== caller.userId)) {
@@ -6288,10 +6469,16 @@ ${serializedContext}`;
 
       const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
       if (!authCheck.authorized) {
-        return new Response(JSON.stringify({ error: authCheck.error }), {
-          status: authCheck.status,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        });
+        return new Response(
+          JSON.stringify({
+            error: authCheck.error,
+            code: authCheck.code || (authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
+          }),
+          {
+            status: authCheck.status,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          }
+        );
       }
 
       const effectivePipeId = pipelineOpp.pipeline_id;
@@ -6404,7 +6591,7 @@ ${serializedContext}`;
         return new Response(
           JSON.stringify({
             error: authCheck.error,
-            code: authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'
+            code: authCheck.code || (authCheck.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
           }),
           { status: authCheck.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );

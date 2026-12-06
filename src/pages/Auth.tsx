@@ -16,6 +16,7 @@ import {
   EyeOff
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { registerAccountBackend } from '../apps/revos/services/authAdminService';
 
 export function Auth() {
   const [view, setView] = useState<'signin' | 'signup' | 'forgot' | 'reset'>('signin');
@@ -202,26 +203,29 @@ export function Auth() {
           return;
         }
 
-        const { data, error: signUpError } = await supabase.auth.signUp({
+        const registration = await registerAccountBackend({
           email,
           password,
-          options: {
-            data: { 
-              full_name: fullName,
-              terms_version: '1.0',
-              terms_accepted_at: new Date().toISOString()
-            },
-            emailRedirectTo: `${window.location.origin}/auth`,
-          }
+          fullName,
+          termsAccepted: agreedToTerms,
+          emailRedirectTo: `${window.location.origin}/auth`
         });
-        
-        if (signUpError) throw signUpError;
 
-        if (data.session) {
-          navigate(from, { replace: true });
-        } else {
-          setMessage('Account created! Please check your email to confirm your identity.');
+        if (!registration.requires_email_verification) {
+          const { error: signInAfterRegErr } = await supabase.auth.signInWithPassword({
+            email,
+            password
+          });
+          if (!signInAfterRegErr) {
+            navigate(from, { replace: true });
+            return;
+          }
         }
+
+        setMessage(
+          registration.message ||
+            'Account created! Please check your email to confirm your identity.'
+        );
       } else {
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email,

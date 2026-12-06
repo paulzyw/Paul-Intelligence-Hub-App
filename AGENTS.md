@@ -88,3 +88,26 @@ All new features, engines, database tables, Edge Functions, client services, and
 5. **Verification Requirement**:
    - Every new RevOS component, database migration, or Edge Function route MUST include automated test coverage (following `tests/strictUserIsolation.test.ts`) verifying unauthenticated rejection (`401`), cross-user and `super_admin` rejection (`403`), and clean browser cache isolation across account switches.
 
+---
+
+## RevOS Backend-Controlled Auth & Authorization Architecture (Mandatory)
+
+All authentication provisioning, identity administration, organization membership, role/permission assignment, feature entitlement verification, and account lifecycle enforcement across **RevOS** and this website MUST strictly follow the three-layer **Hybrid Supabase Auth + Backend-Controlled Authority** model:
+
+1. **Layer 1 — Supabase Auth SDK (Frontend Session & Credentials Layer)**:
+   - Use `@supabase/supabase-js` (`src/lib/supabase.ts`) strictly for credential login (`signInWithPassword`), Google OAuth (`signInWithOAuth`), email verification (`resend` / `verifyOtp` / `exchangeCodeForSession`), password resets (`resetPasswordForEmail` / `updateUser`), sign-out, and JWT session refresh. Never route login passwords unnecessarily through custom backend endpoints.
+   - Frontend session state (`src/context/AuthContext.tsx`) MUST resolve `profile`, `accountStatus`, `organization`, `entitlements`, and `authorized` status from `revos-auth-admin` (`resolve-session-context` via `src/apps/revos/services/authAdminService.ts`).
+   - **Prohibited on Frontend**: Never hardcode privileged admin email lists in client bundles, never insert/upsert `profiles`, `revos_profiles`, `organizations`, `organization_memberships`, or `user_entitlements` from browser code, and never rely on client-side state alone to gate protected operations.
+
+2. **Layer 2 — Backend Auth & Governance Service (`supabase/functions/revos-auth-admin/index.ts`)**:
+   - Self-service registration (`src/pages/Auth.tsx`) MUST invoke `registerAccountBackend()` (`action: 'register-account'`), which provisions new accounts server-side strictly as `free_user` inside a `Personal` workspace.
+   - All administrative identity operations (`src/pages/RevOSConsole.tsx` via `src/apps/revos/services/authAdminService.ts`)—listing identities, provisioning accounts, inviting enterprise users (`inviteUserByEmail`), editing roles/limits/organization types, suspending/reactivating accounts (including Supabase Auth `ban_duration`), toggling per-user `user_entitlements`, terminating accounts, and triggering lifecycle maintenance—MUST execute exclusively through `revos-auth-admin` using `SUPABASE_SERVICE_ROLE_KEY`.
+   - Administrative endpoints MUST verify a valid caller JWT belonging to an active `revos_admin` or `super_admin`, forbid `revos_admin` from creating/modifying/terminating `super_admin` identities, block self-suspension/self-termination, and log mutations to `public.revos_auth_audit_logs`.
+
+3. **Layer 3 — Database Enforcement & Authorization Chain (PostgreSQL + RLS + Protected Engine Edge Functions)**:
+   - **Mandatory 5-Step Engine Chain**: Every protected RevOS Edge Function (`revenue-intelligence`, `gtmos-api`, `lead-qualification`, `pipeline-assessment`, and any future module) MUST validate the caller JWT via `supabase.auth.getUser(token)` and execute `verify_revos_authorization(p_user_id, p_feature_key)` before running business logic or Gemini reasoning:
+     `Validate JWT` → `Verify Account Status` (`active`, non-suspended, non-terminated, non-expired) → `Verify Organization Membership` (`organizations` & `organization_memberships` active) → `Verify Assigned Role` → `Verify Feature Entitlement` (`user_entitlements` override + `role_permissions`).
+   - **Database Anti-Escalation**: `public.handle_new_user()` MUST ignore client-supplied signup metadata roles and default to `'free_user'`. `public.prevent_client_privilege_escalation()` triggers MUST block non-`service_role` mutations to `role`, `is_active`, `account_status`, `org_id`, `organization_type`, `expiration_date`, and quotas.
+   - **Least-Privilege Grants & Lifecycle Jobs**: Revoke `anon` on governance/profile tables and keep `revos_auth_audit_logs`, `verify_revos_authorization`, `process_expired_revos_accounts`, and `purge_terminated_revos_accounts` strictly `service_role`-only (`supabase/migrations/20261209_backend_controlled_auth_rbac.sql`). Never expose `SUPABASE_SERVICE_ROLE_KEY` to the frontend.
+   - **Regression Verification**: Any new auth route, entitlement key, or protected Edge Function MUST maintain passing coverage in `tests/backendAuthRbac.test.ts`.
+

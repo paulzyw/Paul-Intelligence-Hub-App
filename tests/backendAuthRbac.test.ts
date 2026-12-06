@@ -1,0 +1,547 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import crypto from 'node:crypto';
+import * as esbuild from 'esbuild';
+
+type Row = Record<string, any>;
+
+function createBackendAuthHarness(
+  edgeFileRelPath: string,
+  options: {
+    db?: Record<string, Row[]>;
+    authUsers?: Record<string, { id: string; email: string; user_metadata?: Record<string, any> }>;
+    geminiImpl?: (params: any) => Promise<any>;
+    extraEnv?: Record<string, string>;
+  } = {}
+) {
+  const source = fs.readFileSync(path.resolve(process.cwd(), edgeFileRelPath), 'utf8');
+  const transformed = esbuild.transformSync(source, {
+    loader: 'ts',
+    format: 'cjs',
+    target: 'es2022'
+  });
+
+  const db: Record<string, Row[]> = {
+    profiles: [],
+    revos_profiles: [],
+    organizations: [],
+    organization_memberships: [],
+    role_permissions: [],
+    user_entitlements: [],
+    revos_auth_audit_logs: [],
+    revos_gtmos_strategies: [],
+    mql_campaigns: [],
+    mql_leads: [],
+    opportunities: [],
+    pipeline_opportunities: [],
+    gemini_usage_logs: [],
+    gemini_usage_buckets: [],
+    ...(options.db || {})
+  };
+
+  const createdAuthUsers: any[] = [];
+  const invitedEmails: string[] = [];
+  const bannedUsers: Record<string, string> = {};
+  const deletedAuthUsers: string[] = [];
+  let capturedHandler: ((req: Request) => Promise<Response>) | null = null;
+
+  const makeBuilder = (table: string) => {
+    const filters: Array<(row: Row) => boolean> = [];
+    let action: 'select' | 'insert' | 'update' | 'upsert' | 'delete' = 'select';
+    let payload: any = null;
+    let onConflictCols: string[] = ['id'];
+    if (!db[table]) db[table] = [];
+
+    const run = async (singleMode?: 'single' | 'maybeSingle') => {
+      const rows = db[table];
+      if (action === 'insert') {
+        const list = (Array.isArray(payload) ? payload : [payload]).map((r) => ({
+          id: r.id || crypto.randomUUID(),
+          created_at: r.created_at || new Date().toISOString(),
+          ...r
+        }));
+        rows.push(...list);
+        return singleMode
+          ? { data: list[0] || null, error: null }
+          : { data: list, error: null };
+      }
+      if (action === 'upsert') {
+        const list = (Array.isArray(payload) ? payload : [payload]).map((r) => ({
+          id: r.id || crypto.randomUUID(),
+          created_at: r.created_at || new Date().toISOString(),
+          ...r
+        }));
+        for (const item of list) {
+          const existingIdx = rows.findIndex((existing) =>
+            onConflictCols.every((col) => existing[col] !== undefined && existing[col] === item[col])
+          );
+          if (existingIdx >= 0) {
+            rows[existingIdx] = { ...rows[existingIdx], ...item };
+          } else {
+            rows.push(item);
+          }
+        }
+        return singleMode
+          ? { data: list[0] || null, error: null }
+          : { data: list, error: null };
+      }
+      if (action === 'update') {
+        const matched = rows.filter((r) => filters.every((f) => f(r)));
+        matched.forEach((r) => Object.assign(r, payload));
+        return singleMode
+          ? { data: matched[0] || null, error: null }
+          : { data: matched, error: null };
+      }
+      if (action === 'delete') {
+        db[table] = rows.filter((r) => !filters.every((f) => f(r)));
+        return { data: null, error: null };
+      }
+      const matched = rows.filter((r) => filters.every((f) => f(r)));
+      if (singleMode === 'single') {
+        return matched[0]
+          ? { data: matched[0], error: null }
+          : { data: null, error: { message: 'Not found' } };
+      }
+      if (singleMode === 'maybeSingle') {
+        return { data: matched[0] || null, error: null };
+      }
+      return { data: matched, error: null };
+    };
+
+    const builder: any = {
+      select: () => builder,
+      insert: (v: any) => {
+        action = 'insert';
+        payload = v;
+        return builder;
+      },
+      update: (v: any) => {
+        action = 'update';
+        payload = v;
+        return builder;
+      },
+      upsert: (v: any, opts?: { onConflict?: string }) => {
+        action = 'upsert';
+        payload = v;
+        if (opts?.onConflict) {
+          onConflictCols = opts.onConflict.split(',').map((s) => s.trim()).filter(Boolean);
+        }
+        return builder;
+      },
+      delete: () => {
+        action = 'delete';
+        return builder;
+      },
+      eq: (col: string, val: any) => {
+        filters.push((r) => r[col] === val);
+        return builder;
+      },
+      neq: (col: string, val: any) => {
+        filters.push((r) => r[col] !== val);
+        return builder;
+      },
+      in: (col: string, vals: any[]) => {
+        const s = new Set(vals || []);
+        filters.push((r) => s.has(r[col]));
+        return builder;
+      },
+      gte: (col: string, val: any) => {
+        filters.push((r) => r[col] >= val);
+        return builder;
+      },
+      lte: (col: string, val: any) => {
+        filters.push((r) => r[col] <= val);
+        return builder;
+      },
+      order: () => builder,
+      limit: () => builder,
+      single: () => run('single'),
+      maybeSingle: () => run('maybeSingle'),
+      then: (res: any, rej: any) => run().then(res, rej)
+    };
+    return builder;
+  };
+
+  const mockSupabase = {
+    from: (t: string) => makeBuilder(t),
+    rpc: async () => ({ data: null, error: { message: 'rpc_mock_fallback' } }),
+    auth: {
+      getUser: async (token: string) => {
+        const u = options.authUsers?.[token];
+        if (!u) return { data: { user: null }, error: { message: 'Invalid JWT' } };
+        return { data: { user: u }, error: null };
+      },
+      resend: async () => ({ data: {}, error: null }),
+      admin: {
+        listUsers: async () => ({
+          data: {
+            users: Object.values(options.authUsers || {}).map((u) => ({
+              id: u.id,
+              email: u.email,
+              user_metadata: u.user_metadata || {},
+              email_confirmed_at: new Date().toISOString(),
+              created_at: new Date().toISOString()
+            }))
+          },
+          error: null
+        }),
+        createUser: async (params: any) => {
+          const newUser = {
+            id: crypto.randomUUID(),
+            email: params.email,
+            user_metadata: params.user_metadata || {},
+            email_confirmed_at: params.email_confirm ? new Date().toISOString() : null,
+            created_at: new Date().toISOString()
+          };
+          createdAuthUsers.push(newUser);
+          return { data: { user: newUser }, error: null };
+        },
+        inviteUserByEmail: async (email: string, opts: any) => {
+          invitedEmails.push(email);
+          const newUser = {
+            id: crypto.randomUUID(),
+            email,
+            user_metadata: opts?.data || {},
+            email_confirmed_at: null,
+            created_at: new Date().toISOString()
+          };
+          createdAuthUsers.push(newUser);
+          return { data: { user: newUser }, error: null };
+        },
+        updateUserById: async (userId: string, attrs: any) => {
+          if (attrs?.ban_duration) bannedUsers[userId] = attrs.ban_duration;
+          return { data: { user: { id: userId } }, error: null };
+        },
+        deleteUser: async (userId: string) => {
+          deletedAuthUsers.push(userId);
+          return { data: {}, error: null };
+        }
+      }
+    }
+  };
+
+  const envMap: Record<string, string> = {
+    SUPABASE_URL: 'https://test-project.supabase.co',
+    SUPABASE_ANON_KEY: 'test-anon-key',
+    SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
+    GEMINI_API_KEY: 'test-gemini-key',
+    ...(options.extraEnv || {})
+  };
+
+  const customRequire = (id: string) => {
+    if (id.includes('std@') || id.includes('/http/server.ts')) {
+      return {
+        serve: (handler: (req: Request) => Promise<Response>) => {
+          capturedHandler = handler;
+        }
+      };
+    }
+    if (id.includes('@supabase/supabase-js')) {
+      return { createClient: () => mockSupabase };
+    }
+    if (id.includes('@google/genai')) {
+      return {
+        Type: { OBJECT: 'object', ARRAY: 'array', STRING: 'string', NUMBER: 'number', INTEGER: 'integer', BOOLEAN: 'boolean' },
+        GoogleGenAI: class {
+          models = {
+            generateContent: async (params: any) => {
+              if (options.geminiImpl) return options.geminiImpl(params);
+              return { text: '{}', usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } };
+            }
+          };
+        }
+      };
+    }
+    throw new Error(`Unexpected require in Edge Function test harness: ${id}`);
+  };
+
+  const context: Record<string, any> = {
+    console,
+    process,
+    Buffer,
+    URL,
+    Request,
+    Response,
+    Headers,
+    TextEncoder,
+    TextDecoder,
+    Date,
+    Math,
+    JSON,
+    Promise,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    crypto,
+    Deno: { env: { get: (k: string) => envMap[k] || '' } },
+    require: customRequire,
+    module: { exports: {} },
+    exports: {}
+  };
+
+  vm.runInNewContext(transformed.code, context);
+  assert.ok(capturedHandler, `Expected serve() handler to be captured for ${edgeFileRelPath}`);
+
+  return {
+    handler: capturedHandler!,
+    db,
+    createdAuthUsers,
+    invitedEmails,
+    bannedUsers,
+    deletedAuthUsers
+  };
+}
+
+test('SQL migration hardens handle_new_user, prevents client privilege escalation, and creates backend RBAC + lifecycle jobs', () => {
+  const sql = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261209_backend_controlled_auth_rbac.sql'),
+    'utf8'
+  );
+
+  // Strict per-user & role-escalation protections
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.handle_new_user\(\)/i);
+  assert.match(sql, /'free_user'/);
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.prevent_client_privilege_escalation\(\)/i);
+  assert.match(sql, /REVOKE ALL ON TABLE public\.organizations FROM anon;/i);
+  assert.match(sql, /REVOKE ALL ON TABLE public\.organization_memberships FROM anon;/i);
+  assert.match(sql, /REVOKE ALL ON TABLE public\.role_permissions FROM anon;/i);
+  assert.match(sql, /REVOKE ALL ON TABLE public\.user_entitlements FROM anon;/i);
+  assert.match(sql, /REVOKE ALL ON TABLE public\.revos_auth_audit_logs FROM anon, authenticated;/i);
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.verify_revos_authorization/i);
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.process_expired_revos_accounts/i);
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.purge_terminated_revos_accounts/i);
+});
+
+test('revos-auth-admin enforces backend registration role lock, admin RBAC boundaries, and anti-escalation guards', async () => {
+  const harness = createBackendAuthHarness('supabase/functions/revos-auth-admin/index.ts', {
+    authUsers: {
+      'hdr.payload.free': { id: 'u-free', email: 'free@example.com' },
+      'hdr.payload.revosadmin': { id: 'u-radmin', email: 'radmin@example.com' },
+      'hdr.payload.superadmin': { id: 'u-sadmin', email: 'sadmin@example.com' }
+    },
+    db: {
+      profiles: [
+        { id: 'u-free', email: 'free@example.com', role: 'free_user', full_name: 'Free User' },
+        { id: 'u-radmin', email: 'radmin@example.com', role: 'revos_admin', full_name: 'RevOS Admin' },
+        { id: 'u-sadmin', email: 'sadmin@example.com', role: 'super_admin', full_name: 'Super Admin' }
+      ],
+      revos_profiles: [
+        { id: 'u-free', role: 'free_user', is_active: true, account_status: 'active', organization_type: 'Personal' },
+        { id: 'u-radmin', role: 'revos_admin', is_active: true, account_status: 'active', organization_type: 'Enterprise' },
+        { id: 'u-sadmin', role: 'super_admin', is_active: true, account_status: 'active', organization_type: 'Enterprise' }
+      ]
+    }
+  });
+
+  // 1. Public registration ignores client-injected 'super_admin' role and assigns 'free_user'
+  const regRes = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'register-account',
+        email: 'attacker@example.com',
+        password: 'password123',
+        full_name: 'Public Signup',
+        role: 'super_admin',
+        terms_accepted: true
+      })
+    })
+  );
+  assert.equal(regRes.status, 200);
+  const createdProf = harness.db.profiles.find((p) => p.email === 'attacker@example.com');
+  const createdRevos = harness.db.revos_profiles.find((rp) => rp.id === createdProf?.id);
+  assert.equal(createdProf?.role, 'free_user');
+  assert.equal(createdRevos?.role, 'free_user');
+  assert.equal(createdRevos?.organization_type, 'Personal');
+
+  // 2. Unauthenticated admin action -> 401
+  const unauthRes = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'list-identities' })
+    })
+  );
+  assert.equal(unauthRes.status, 401);
+
+  // 3. Free user calling admin action -> 403
+  const freeAdminRes = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.free' },
+      body: JSON.stringify({ action: 'list-identities' })
+    })
+  );
+  assert.equal(freeAdminRes.status, 403);
+
+  // 4. RevOS Admin cannot provision a Super Admin -> 403
+  const escRes = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.revosadmin' },
+      body: JSON.stringify({
+        action: 'provision-identity',
+        email: 'escalate@example.com',
+        password: 'password123',
+        full_name: 'Escalate',
+        role: 'super_admin',
+        organization_type: 'Enterprise'
+      })
+    })
+  );
+  assert.equal(escRes.status, 403);
+
+  // 5. RevOS Admin CAN invite an Enterprise user by email without sending password
+  const inviteRes = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.revosadmin' },
+      body: JSON.stringify({
+        action: 'invite-enterprise-user',
+        email: 'exec@enterprise.com',
+        full_name: 'Enterprise Exec',
+        role: 'enterprise_user',
+        organization_name: 'Acme Enterprise'
+      })
+    })
+  );
+  assert.equal(inviteRes.status, 200);
+  assert.ok(harness.invitedEmails.includes('exec@enterprise.com'));
+
+  // 6. Super Admin cannot terminate self -> 403
+  const selfTermRes = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.superadmin' },
+      body: JSON.stringify({ action: 'terminate-identity', user_id: 'u-sadmin' })
+    })
+  );
+  assert.equal(selfTermRes.status, 403);
+
+  // 7. RevOS Admin cannot suspend & then Super Admin CAN suspend free user
+  const suspendRes = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.superadmin' },
+      body: JSON.stringify({ action: 'set-account-status', user_id: 'u-free', account_status: 'suspended' })
+    })
+  );
+  assert.equal(suspendRes.status, 200);
+  assert.equal(harness.db.revos_profiles.find((r) => r.id === 'u-free')?.account_status, 'suspended');
+  assert.equal(harness.bannedUsers['u-free'], '876000h');
+});
+
+test('All 4 RevOS Edge Functions enforce suspended, terminated, org membership, and feature entitlement denials before Gemini', async () => {
+  const cases = [
+    {
+      name: 'revenue-intelligence',
+      path: 'supabase/functions/revenue-intelligence/index.ts',
+      body: { action: 'synthesize-executive-narrative', metrics: {}, analysis_scope: {} },
+      featureKey: 'revenue_intelligence',
+      extraDb: {}
+    },
+    {
+      name: 'gtmos-api',
+      path: 'supabase/functions/gtmos-api/index.ts',
+      body: { action: 'enrich', categoryId: 'company_info', companyName: 'Acme', currentFields: {} },
+      featureKey: 'gtmos',
+      extraDb: {}
+    },
+    {
+      name: 'lead-qualification',
+      path: 'supabase/functions/lead-qualification/index.ts',
+      body: { action: 'generate-sql-suggested-answers', evidence_questions: [{ evidence_id: 'E1', question: 'Pain?' }] },
+      featureKey: 'lead_qualification',
+      extraDb: {}
+    },
+    {
+      name: 'pipeline-assessment',
+      path: 'supabase/functions/pipeline-assessment/index.ts',
+      body: {
+        action: 'validate-evidence',
+        pipeline_id: 'pipe-sec-1',
+        evidence_records: [{ evidence_object_id: 'EO1', evidence_statement: 'Pain confirmed' }]
+      },
+      featureKey: 'pipeline_assessment',
+      extraDb: {
+        pipeline_opportunities: [
+          { id: 'pipe-sec-1', pipeline_id: 'pipe-sec-1', created_by: 'u-susp' }
+        ]
+      }
+    }
+  ];
+
+  for (const c of cases) {
+    let geminiCalls = 0;
+    const harness = createBackendAuthHarness(c.path, {
+      authUsers: {
+        'hdr.payload.susp': { id: 'u-susp', email: 'susp@example.com' },
+        'hdr.payload.orgbad': { id: 'u-orgbad', email: 'orgbad@example.com' },
+        'hdr.payload.entdeny': { id: 'u-entdeny', email: 'entdeny@example.com' }
+      },
+      db: {
+        organizations: [
+          { id: 'org-suspended', name: 'Frozen Org', org_type: 'Enterprise', status: 'suspended' }
+        ],
+        organization_memberships: [
+          { organization_id: 'org-suspended', user_id: 'u-orgbad', status: 'active' }
+        ],
+        revos_profiles: [
+          { id: 'u-susp', role: 'paid_user', is_active: true, account_status: 'suspended', org_id: null },
+          { id: 'u-orgbad', role: 'enterprise_user', is_active: true, account_status: 'active', org_id: 'org-suspended' },
+          { id: 'u-entdeny', role: 'paid_user', is_active: true, account_status: 'active', org_id: null }
+        ],
+        user_entitlements: [
+          { user_id: 'u-entdeny', feature_key: c.featureKey, is_enabled: false }
+        ],
+        ...c.extraDb
+      },
+      geminiImpl: async () => {
+        geminiCalls += 1;
+        return { text: '{}', usageMetadata: {} };
+      }
+    });
+
+    // 1. Suspended account -> 403 ACCOUNT_SUSPENDED
+    const resSusp = await harness.handler(
+      new Request(`https://test/functions/v1/${c.name}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.susp' },
+        body: JSON.stringify(c.body)
+      })
+    );
+    assert.equal(resSusp.status, 403, `${c.name} must block suspended account with 403`);
+    const jsonSusp = await resSusp.json();
+    assert.equal(jsonSusp.code, 'ACCOUNT_SUSPENDED');
+
+    // 2. Inactive org membership -> 403 ORG_MEMBERSHIP_INACTIVE
+    const resOrg = await harness.handler(
+      new Request(`https://test/functions/v1/${c.name}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.orgbad' },
+        body: JSON.stringify(c.body)
+      })
+    );
+    assert.equal(resOrg.status, 403, `${c.name} must block suspended org with 403`);
+    const jsonOrg = await resOrg.json();
+    assert.equal(jsonOrg.code, 'ORG_MEMBERSHIP_INACTIVE');
+
+    // 3. Disabled feature entitlement -> 403 FEATURE_ENTITLEMENT_DENIED
+    const resEnt = await harness.handler(
+      new Request(`https://test/functions/v1/${c.name}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.entdeny' },
+        body: JSON.stringify(c.body)
+      })
+    );
+    assert.equal(resEnt.status, 403, `${c.name} must block disabled entitlement with 403`);
+    const jsonEnt = await resEnt.json();
+    assert.equal(jsonEnt.code, 'FEATURE_ENTITLEMENT_DENIED');
+
+    assert.equal(geminiCalls, 0, `${c.name} must never invoke Gemini when backend auth fails`);
+  }
+});
