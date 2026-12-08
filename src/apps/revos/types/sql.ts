@@ -2,7 +2,10 @@
 
 export interface SQLOpportunity {
   id: string;
+  org_id?: string | null;
   organization_id?: string;
+  owner_membership_id?: string | null;
+  organizational_unit_id?: string | null;
   company_name: string;
   industry: string;
   revenue_motion: string;
@@ -17,6 +20,10 @@ export interface SQLOpportunity {
   created_by?: string;
   created_at?: string;
   updated_at?: string;
+  access_mode?: 'owner' | 'org_admin' | 'edit_share' | 'view_share' | 'hierarchy_view';
+  can_edit?: boolean;
+  can_delete?: boolean;
+  can_reassign?: boolean;
 }
 
 export interface SQLAssessment {

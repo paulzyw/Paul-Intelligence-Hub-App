@@ -19,6 +19,7 @@ import {
 import { cn } from '../../lib/utils';
 import { RevOSProvider, useRevOS } from './context/RevOSContext';
 import { GeminiQuotaNoticeToast } from './components/GeminiQuotaNoticeToast';
+import { OrgSwitcherBar } from './components/OrgSwitcherBar';
 
 function lazyWithRetry<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
@@ -91,17 +92,39 @@ const PipelineModule = lazyWithRetry(() => import('./pipeline/PipelineModule').t
 const RevOSConsole = lazyWithRetry(() => import('../../pages/RevOSConsole').then(m => ({ default: m.RevOSConsole })));
 const RevOSDashboardPage = lazyWithRetry(() => import('./dashboard/RevOSDashboardPage').then(m => ({ default: m.RevOSDashboardPage })));
 const RevenueIntelligenceModule = lazyWithRetry(() => import('./intelligence/RevenueIntelligenceModule').then(m => ({ default: m.RevenueIntelligenceModule })));
+const OrganizationWorkspaceSettings = lazyWithRetry(() => import('./settings/OrganizationWorkspaceSettings').then(m => ({ default: m.OrganizationWorkspaceSettings })));
 
-const RevOSModulePlaceholder = ({ title }: { title: string }) => (
-  <div className="p-6 sm:p-8 flex flex-col items-center justify-center min-h-[50vh] sm:h-[60vh] text-center">
-    <ShieldAlert className="h-10 w-10 sm:h-12 sm:w-12 text-accent mb-4 animate-pulse" />
-    <h1 className="text-xl sm:text-2xl font-bold mb-2">{title} Module</h1>
-    <p className="text-text-secondary text-xs sm:text-sm max-w-md">
-      This commercial intelligence layer is currently being structured in the RevOS sandbox. 
-      AI Reasoning Layer (L2) configuration in progress.
-    </p>
-  </div>
-);
+const EngineEntitlementGate = ({
+  engineKey,
+  engineLabel,
+  enabled,
+  children
+}: {
+  engineKey: string;
+  engineLabel: string;
+  enabled: boolean;
+  children: ReactNode;
+}) => {
+  if (enabled) return <>{children}</>;
+  return (
+    <div className="p-8 sm:p-12 flex flex-col items-center justify-center min-h-[50vh] text-center">
+      <div className="max-w-md w-full p-6 sm:p-8 rounded-2xl border border-amber-500/30 bg-bg-surface space-y-3">
+        <Lock className="h-9 w-9 text-amber-500 mx-auto" />
+        <h2 className="text-lg font-bold text-text-primary">{engineLabel} Disabled</h2>
+        <p className="text-xs text-text-secondary leading-relaxed">
+          Your active organization subscription does not currently enable <code className="font-mono">{engineKey}</code>. Contact your Organization Admin or Platform Super Admin to enable this module.
+        </p>
+        <Link
+          to="/product/revos/settings"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-black text-xs font-extrabold hover:opacity-90 transition-opacity"
+        >
+          Open Workspace Settings
+          <ChevronRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+    </div>
+  );
+};
 
 const navigation = [
   { name: 'Dashboard', path: '', icon: LayoutDashboard },
@@ -114,7 +137,15 @@ const navigation = [
 
 function RevOSContent() {
   const location = useLocation();
-  const { isLoading, profile, error, signOut } = useRevOS();
+  const {
+    isLoading,
+    profile,
+    error,
+    signOut,
+    authorized,
+    authorizationMessage,
+    engineEntitlements
+  } = useRevOS();
   const currentPath = location.pathname.split('/').pop();
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 
@@ -201,7 +232,7 @@ function RevOSContent() {
   const isConsole = location.pathname.includes('/product/revos/console');
 
   return (
-    <div className="flex flex-col md:flex-row min-h-[60vh] md:min-h-[80vh] md:overflow-hidden w-full">
+    <div className="flex flex-col md:flex-row min-h-[60vh] md:min-h-[80vh] w-full">
       {/* RevOS Desktop Sidebar */}
       {!isConsole && (
         <aside className={cn(
@@ -351,7 +382,8 @@ function RevOSContent() {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 overflow-x-hidden md:overflow-y-auto relative bg-bg-surface/30 backdrop-blur-sm w-full min-w-0">
+      <main className="flex-1 flex flex-col overflow-x-clip relative bg-bg-surface/30 backdrop-blur-sm w-full min-w-0">
+        {!isConsole && <OrgSwitcherBar />}
         <AnimatePresence mode="wait">
           <motion.div
             key={location.pathname}
@@ -359,7 +391,7 @@ function RevOSContent() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -10 }}
             transition={{ duration: 0.2 }}
-            className="h-full w-full min-w-0"
+            className="flex-1 w-full min-w-0"
           >
             <ModuleErrorBoundary resetKey={location.pathname}>
               <Suspense fallback={
@@ -368,30 +400,93 @@ function RevOSContent() {
                   <span className="text-xs text-text-secondary uppercase tracking-widest font-semibold">Loading Module...</span>
                 </div>
               }>
-                <Routes>
-                  <Route index element={<RevOSDashboardPage />} />
-                  <Route path="gtmos" element={<GTMOSModule />} />
-                  <Route path="leads/*" element={<MQLModule />} />
-                  <Route path="pipeline/*" element={<PipelineModule />} />
-                  <Route path="revenue-intelligence/*" element={<RevenueIntelligenceModule />} />
-                  <Route path="settings" element={<RevOSModulePlaceholder title="Settings" />} />
-                  <Route 
-                    path="console/*" 
-                    element={
-                      profile?.role === 'super_admin' ? (
-                        <RevOSConsole />
-                      ) : (
-                        <div className="p-8 sm:p-12 text-center bg-bg-surface border border-red-500/20 rounded-2xl max-w-md mx-auto my-12 animate-in fade-in">
-                          <Lock className="h-10 w-10 text-red-500 mx-auto mb-4 animate-bounce" />
-                          <h3 className="text-lg font-black text-red-200">System Elevation Required</h3>
-                          <p className="text-xs text-text-secondary mt-1.5 max-w-sm mx-auto leading-relaxed">
-                            This controller is exclusively restricted to super administrators of the system directory.
-                          </p>
-                        </div>
-                      )
-                    } 
-                  />
-                </Routes>
+                {!authorized && !isConsole && currentPath !== 'settings' ? (
+                  <div className="p-8 sm:p-12 flex flex-col items-center justify-center min-h-[50vh] text-center">
+                    <div className="max-w-md w-full p-6 sm:p-8 rounded-2xl border border-amber-500/30 bg-bg-surface space-y-3">
+                      <ShieldAlert className="h-10 w-10 text-amber-500 mx-auto" />
+                      <h2 className="text-lg font-bold text-text-primary">Workspace Access Restricted</h2>
+                      <p className="text-xs text-text-secondary leading-relaxed">
+                        {authorizationMessage || 'Your active workspace requires an active seat license or active organization subscription.'}
+                      </p>
+                      <Link
+                        to="/product/revos/settings"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-black text-xs font-extrabold hover:opacity-90 transition-opacity"
+                      >
+                        Go to Workspace Settings
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <Routes>
+                    <Route index element={<RevOSDashboardPage />} />
+                    <Route
+                      path="gtmos"
+                      element={
+                        <EngineEntitlementGate
+                          engineKey="gtmos"
+                          engineLabel="GTMOS Engine"
+                          enabled={engineEntitlements.gtmos !== false}
+                        >
+                          <GTMOSModule />
+                        </EngineEntitlementGate>
+                      }
+                    />
+                    <Route
+                      path="leads/*"
+                      element={
+                        <EngineEntitlementGate
+                          engineKey="lead_qualification"
+                          engineLabel="Lead Qualification"
+                          enabled={engineEntitlements.lead_qualification !== false}
+                        >
+                          <MQLModule />
+                        </EngineEntitlementGate>
+                      }
+                    />
+                    <Route
+                      path="pipeline/*"
+                      element={
+                        <EngineEntitlementGate
+                          engineKey="pipeline_assessment"
+                          engineLabel="Pipeline Assessment"
+                          enabled={engineEntitlements.pipeline_assessment !== false}
+                        >
+                          <PipelineModule />
+                        </EngineEntitlementGate>
+                      }
+                    />
+                    <Route
+                      path="revenue-intelligence/*"
+                      element={
+                        <EngineEntitlementGate
+                          engineKey="revenue_intelligence"
+                          engineLabel="Revenue Intelligence"
+                          enabled={engineEntitlements.revenue_intelligence !== false}
+                        >
+                          <RevenueIntelligenceModule />
+                        </EngineEntitlementGate>
+                      }
+                    />
+                    <Route path="settings" element={<OrganizationWorkspaceSettings />} />
+                    <Route 
+                      path="console/*" 
+                      element={
+                        profile?.role === 'super_admin' ? (
+                          <RevOSConsole />
+                        ) : (
+                          <div className="p-8 sm:p-12 text-center bg-bg-surface border border-red-500/20 rounded-2xl max-w-md mx-auto my-12 animate-in fade-in">
+                            <Lock className="h-10 w-10 text-red-500 mx-auto mb-4 animate-bounce" />
+                            <h3 className="text-lg font-black text-red-200">System Elevation Required</h3>
+                            <p className="text-xs text-text-secondary mt-1.5 max-w-sm mx-auto leading-relaxed">
+                              This controller is exclusively restricted to super administrators of the system directory.
+                            </p>
+                          </div>
+                        )
+                      } 
+                    />
+                  </Routes>
+                )}
               </Suspense>
             </ModuleErrorBoundary>
           </motion.div>

@@ -19,6 +19,12 @@ export type RIInsightDomain = 'summary' | RIDomainId;
 
 export type RIAnalysisScope = 'full' | 'selected_domain';
 
+export type RIScopeType =
+  | 'personal'
+  | 'reporting_subtree'
+  | 'unit_subtree'
+  | 'organization';
+
 export type RIExecutionStatus =
   | 'completed'
   | 'partially_completed'
@@ -104,6 +110,7 @@ export interface RIClientCanvasContext {
 export interface RIAnalysisConfigInput {
   analysis_title?: string;
   analysis_scope: RIAnalysisScope;
+  scope_type?: RIScopeType;
   selected_domains: RIDomainId[];
   time_period: RITimePeriod;
   date_from?: string | null;
@@ -451,9 +458,19 @@ export interface RIValidationReport {
 }
 
 export interface RIAnalysisRun {
+  id?: string | null;
   analysis_id: string;
   analysis_title: string;
   analysis_scope: RIAnalysisScope;
+  scope_type?: RIScopeType;
+  scope_unit_id?: string | null;
+  scope_membership_id?: string | null;
+  org_id?: string | null;
+  owner_membership_id?: string | null;
+  organizational_unit_id?: string | null;
+  created_by?: string | null;
+  can_edit?: boolean;
+  can_delete?: boolean;
   selected_domains: RIDomainId[];
   time_period: RITimePeriod | string;
   date_from?: string | null;
@@ -483,9 +500,19 @@ export interface RIAnalysisRun {
 }
 
 export interface RIAnalysisRunListItem {
+  id?: string | null;
   analysis_id: string;
   analysis_title: string;
   analysis_scope: RIAnalysisScope;
+  scope_type?: RIScopeType;
+  scope_unit_id?: string | null;
+  scope_membership_id?: string | null;
+  org_id?: string | null;
+  owner_membership_id?: string | null;
+  organizational_unit_id?: string | null;
+  created_by?: string | null;
+  can_edit?: boolean;
+  can_delete?: boolean;
   selected_domains: RIDomainId[];
   time_period: string;
   filters: RIAnalysisFilters;

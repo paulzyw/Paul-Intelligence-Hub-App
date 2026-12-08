@@ -17,8 +17,16 @@ import {
   UserCheck
 } from 'lucide-react';
 import { useRevOS } from '../context/RevOSContext';
-import { subscribeRevOSUserChange } from '../utils/userIsolation';
+import { subscribeRevOSOrgChange, subscribeRevOSUserChange } from '../utils/userIsolation';
 import { getRevOSRoleDisplayLabel } from '../../../lib/roleLabels';
+import {
+  RevOSVisibilityContext,
+  RevOSVisibilityScope,
+  VISIBILITY_SCOPE_OPTIONS,
+  clampVisibilityScope,
+  getDefaultVisibilityScope,
+  loadRevOSVisibilityContext
+} from '../utils/visibilityScope';
 import {
   ActivityEngine,
   EngineBranchResult,
@@ -132,14 +140,18 @@ function getEngineActivityBadge(engine: ActivityEngine): { label: string; classe
 }
 
 export const RevOSDashboardPage: React.FC = () => {
-  const { profile, org } = useRevOS();
+  const { profile, org, subscription, orgRoleKeys } = useRevOS();
   const navigate = useNavigate();
 
+  const [visibilityCtx, setVisibilityCtx] = useState<RevOSVisibilityContext | null>(null);
+  const [visibilityScope, setVisibilityScope] = useState<RevOSVisibilityScope>(() =>
+    getDefaultVisibilityScope(orgRoleKeys)
+  );
   const [snapshot, setSnapshot] = useState<RevOSDashboardSnapshot | null>(() =>
-    profile?.id ? getCachedRevOSDashboardSnapshot(profile.id) : null
+    profile?.id ? getCachedRevOSDashboardSnapshot(profile.id, org?.id ?? null) : null
   );
   const [loading, setLoading] = useState<boolean>(() =>
-    profile?.id ? getCachedRevOSDashboardSnapshot(profile.id) === null : true
+    profile?.id ? getCachedRevOSDashboardSnapshot(profile.id, org?.id ?? null) === null : true
   );
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [retryingEngine, setRetryingEngine] = useState<ActivityEngine | null>(null);
@@ -152,48 +164,132 @@ export const RevOSDashboardPage: React.FC = () => {
   const [geminiUsageLoading, setGeminiUsageLoading] = useState<boolean>(true);
 
   const createMenuRef = useRef<HTMLDivElement>(null);
+  const visibilityCtxRef = useRef<RevOSVisibilityContext | null>(null);
+  const visibilityScopeRef = useRef<RevOSVisibilityScope>(visibilityScope);
+  visibilityCtxRef.current = visibilityCtx;
+  visibilityScopeRef.current = visibilityScope;
 
   const loadGeminiUsage = useCallback(
     async (explicitUserId?: string | null) => {
       try {
         const nextUsage = await fetchMyGeminiUsageSnapshot(
-          explicitUserId === undefined ? profile?.id ?? null : explicitUserId
+          explicitUserId === undefined ? profile?.id ?? null : explicitUserId,
+          new Date(),
+          org?.id ?? null
         );
         setGeminiUsage(nextUsage);
       } finally {
         setGeminiUsageLoading(false);
       }
     },
-    [profile?.id]
+    [profile?.id, org?.id]
   );
 
-  const loadDashboard = useCallback(async (background = false) => {
-    if (background) {
-      setIsRefreshing(true);
-    } else {
-      setLoading((prev) => prev || true);
-    }
-    try {
-      const [next] = await Promise.all([
-        fetchRevOSDashboardSnapshot(),
-        loadGeminiUsage()
-      ]);
-      setSnapshot(next);
-    } finally {
-      setLoading(false);
-      setIsRefreshing(false);
-    }
-  }, [loadGeminiUsage]);
+  const resolveCurrentScopeAndContext = useCallback(
+    async (overrideScope?: RevOSVisibilityScope, overrideCtx?: RevOSVisibilityContext | null) => {
+      let ctx = overrideCtx !== undefined ? overrideCtx : visibilityCtxRef.current;
+      if (
+        profile?.id &&
+        org?.id &&
+        (!ctx || ctx.userId !== profile.id || ctx.organizationId !== org.id)
+      ) {
+        ctx = await loadRevOSVisibilityContext({
+          userId: profile.id,
+          organizationId: org.id,
+          roleKeys: orgRoleKeys
+        });
+        setVisibilityCtx(ctx);
+        visibilityCtxRef.current = ctx;
+      }
+
+      const candidateScope = overrideScope ?? visibilityScopeRef.current;
+      const effectiveScope = ctx
+        ? clampVisibilityScope(candidateScope, ctx.allowedScopes, ctx.defaultScope)
+        : candidateScope;
+
+      if (ctx && effectiveScope !== visibilityScopeRef.current && overrideScope === undefined) {
+        setVisibilityScope(effectiveScope);
+        visibilityScopeRef.current = effectiveScope;
+      }
+
+      return { ctx, effectiveScope };
+    },
+    [profile?.id, org?.id, orgRoleKeys]
+  );
+
+  const loadDashboard = useCallback(
+    async (
+      background = false,
+      overrideScope?: RevOSVisibilityScope,
+      overrideCtx?: RevOSVisibilityContext | null
+    ) => {
+      if (background) {
+        setIsRefreshing(true);
+      } else {
+        setLoading((prev) => prev || true);
+      }
+      try {
+        const { ctx, effectiveScope } = await resolveCurrentScopeAndContext(
+          overrideScope,
+          overrideCtx
+        );
+        const [next] = await Promise.all([
+          fetchRevOSDashboardSnapshot({ scope: effectiveScope, visibilityCtx: ctx }),
+          loadGeminiUsage()
+        ]);
+        setSnapshot(next);
+      } finally {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [loadGeminiUsage, resolveCurrentScopeAndContext]
+  );
 
   useEffect(() => {
-    loadDashboard(Boolean(snapshot));
+    let active = true;
+    const bootstrapScopeAndLoad = async () => {
+      if (profile?.id && org?.id) {
+        const ctx = await loadRevOSVisibilityContext({
+          userId: profile.id,
+          organizationId: org.id,
+          roleKeys: orgRoleKeys
+        });
+        if (!active) return;
+        setVisibilityCtx(ctx);
+        visibilityCtxRef.current = ctx;
+        const nextScope = ctx
+          ? clampVisibilityScope(ctx.defaultScope, ctx.allowedScopes, ctx.defaultScope)
+          : getDefaultVisibilityScope(orgRoleKeys);
+        setVisibilityScope(nextScope);
+        visibilityScopeRef.current = nextScope;
+        await loadDashboard(Boolean(getCachedRevOSDashboardSnapshot(profile.id, org.id, nextScope)), nextScope, ctx);
+      } else {
+        setVisibilityCtx(null);
+        visibilityCtxRef.current = null;
+        await loadDashboard(Boolean(snapshot));
+      }
+    };
+
+    bootstrapScopeAndLoad();
 
     const unsubUser = subscribeRevOSUserChange((nextUserId) => {
       setSnapshot(null);
+      setVisibilityCtx(null);
+      visibilityCtxRef.current = null;
       setLoading(true);
       setGeminiUsage(createEmptyGeminiUsageSnapshot(nextUserId));
       setGeminiUsageLoading(true);
-      loadDashboard(false);
+      loadDashboard(false, undefined, null);
+    });
+
+    const unsubOrg = subscribeRevOSOrgChange(() => {
+      setSnapshot(null);
+      setVisibilityCtx(null);
+      visibilityCtxRef.current = null;
+      setLoading(true);
+      setGeminiUsageLoading(true);
+      loadDashboard(false, undefined, null);
     });
 
     const handleWorkspaceUpdate = () => {
@@ -225,7 +321,9 @@ export const RevOSDashboardPage: React.FC = () => {
     }
 
     return () => {
+      active = false;
       unsubUser();
+      unsubOrg();
       if (usagePollTimer !== undefined && typeof window !== 'undefined') {
         window.clearInterval(usagePollTimer);
       }
@@ -240,7 +338,17 @@ export const RevOSDashboardPage: React.FC = () => {
         window.removeEventListener('focus', handleFocus);
       }
     };
-  }, [profile?.id]);
+  }, [profile?.id, org?.id]);
+
+  const handleVisibilityScopeChange = (nextScope: RevOSVisibilityScope) => {
+    const ctx = visibilityCtxRef.current;
+    const clamped = ctx
+      ? clampVisibilityScope(nextScope, ctx.allowedScopes, ctx.defaultScope)
+      : nextScope;
+    setVisibilityScope(clamped);
+    visibilityScopeRef.current = clamped;
+    loadDashboard(true, clamped, ctx);
+  };
 
   useEffect(() => {
     if (!createMenuOpen) return;
@@ -264,13 +372,15 @@ export const RevOSDashboardPage: React.FC = () => {
     if (!profile?.id) return;
     setRetryingEngine(engine);
     try {
+      const { ctx, effectiveScope } = await resolveCurrentScopeAndContext();
+      const branchOpts = { scope: effectiveScope, visibilityCtx: ctx };
       let updatedBranch: EngineBranchResult<any>;
       if (engine === 'gtmos') {
-        updatedBranch = await fetchGtmosDashboardBranch(profile.id);
+        updatedBranch = await fetchGtmosDashboardBranch(profile.id, branchOpts);
       } else if (engine === 'leads') {
-        updatedBranch = await fetchLeadsDashboardBranch(profile.id);
+        updatedBranch = await fetchLeadsDashboardBranch(profile.id, branchOpts);
       } else {
-        updatedBranch = await fetchPipelineDashboardBranch(profile.id);
+        updatedBranch = await fetchPipelineDashboardBranch(profile.id, branchOpts);
       }
 
       setSnapshot((prev) => {
@@ -339,7 +449,14 @@ export const RevOSDashboardPage: React.FC = () => {
             RevOS Intelligence Dashboard
           </h1>
           <p className="text-text-secondary text-xs sm:text-sm">
-            {org ? `Enterprise Layer: ${org.name}` : 'Personal Workspace'} · Cross-engine operational visibility across GTMOS, Leads, and Pipeline.
+            {org
+              ? `${org.org_type === 'Enterprise' ? 'Enterprise' : 'Personal'}: ${org.name}${
+                  org.org_type === 'Enterprise' && subscription
+                    ? ` · Pool ${subscription.org_ai_credits_used.toLocaleString()}/${subscription.org_ai_credit_pool.toLocaleString()} credits`
+                    : ''
+                }`
+              : 'Personal Workspace'}{' '}
+            · Cross-engine operational visibility across GTMOS, Leads, and Pipeline.
           </p>
         </div>
 
@@ -347,6 +464,29 @@ export const RevOSDashboardPage: React.FC = () => {
           <GeminiUsageTelemetryBar usage={geminiUsage} loading={geminiUsageLoading} />
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {org?.org_type === 'Enterprise' && visibilityCtx && visibilityCtx.allowedScopes.length > 1 && (
+              <div className="flex items-center gap-2 bg-bg-surface border border-border rounded-xl px-3 py-2 shadow-sm">
+                <span className="text-[10px] font-mono font-bold text-text-secondary uppercase whitespace-nowrap">
+                  Team View:
+                </span>
+                <select
+                  value={visibilityScope}
+                  onChange={(e) => handleVisibilityScopeChange(e.target.value as RevOSVisibilityScope)}
+                  disabled={loading || isRefreshing}
+                  className="bg-transparent text-text-primary font-sans text-xs font-bold focus:outline-none cursor-pointer pr-1 disabled:opacity-50"
+                  aria-label="RevOS Dashboard Hierarchy Scope"
+                >
+                  {VISIBILITY_SCOPE_OPTIONS.filter((opt) =>
+                    visibilityCtx.allowedScopes.includes(opt.value)
+                  ).map((opt) => (
+                    <option key={opt.value} value={opt.value} className="bg-bg-surface text-text-primary font-medium">
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {snapshot?.fetchedAt && (
               <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono text-text-secondary mr-1">
                 <Clock className="h-3.5 w-3.5 text-text-secondary/70" />

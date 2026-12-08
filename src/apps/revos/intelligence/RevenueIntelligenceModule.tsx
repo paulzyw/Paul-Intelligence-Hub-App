@@ -10,9 +10,15 @@ import {
   Play,
   RefreshCw,
   Save,
+  Share2,
   X
 } from 'lucide-react';
 import { useRevOS } from '../context/RevOSContext';
+import { RecordAccessModal } from '../components/RecordAccessModal';
+import {
+  VISIBILITY_SCOPE_OPTIONS,
+  type RevOSVisibilityScope
+} from '../utils/visibilityScope';
 import { useRevenueIntelligence } from './hooks/useRevenueIntelligence';
 import type { RITabId } from './services/revenueIntelligenceService';
 import type { RIInsightRecord } from './types/revenueIntelligence.types';
@@ -40,11 +46,15 @@ const NAV_TABS: Array<{ id: RITabId; label: string }> = [
 ];
 
 export const RevenueIntelligenceModule: React.FC = () => {
-  const { profile, org } = useRevOS();
-  const ri = useRevenueIntelligence(profile?.id ?? null);
+  const { profile, org, orgRoleKeys, hasOrgPermission } = useRevOS();
+  const ri = useRevenueIntelligence(profile?.id ?? null, org?.id ?? null, orgRoleKeys);
+  const canAccessShareModal =
+    org?.org_type === 'Enterprise' &&
+    (hasOrgPermission('revenue_record.share') || hasOrgPermission('revenue_record.reassign'));
 
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [selectedInsight, setSelectedInsight] = useState<RIInsightRecord | null>(null);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const moduleTopRef = useRef<HTMLDivElement | null>(null);
 
   const handleNavigateRecommendations = () => {
@@ -141,6 +151,36 @@ export const RevenueIntelligenceModule: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+          {org?.org_type === 'Enterprise' && ri.visibilityCtx && ri.visibilityCtx.allowedScopes.length > 1 && (
+            <div className="flex items-center gap-2 bg-bg-surface border border-border rounded-xl px-3 py-1.5 shadow-sm">
+              <span className="text-[10px] font-mono font-bold text-text-secondary uppercase whitespace-nowrap">
+                Team View:
+              </span>
+              <select
+                value={ri.visibilityScope}
+                onChange={(e) => ri.setVisibilityScope(e.target.value as RevOSVisibilityScope)}
+                disabled={ri.isRunningAnalysis}
+                className="bg-transparent text-text-primary font-sans text-xs font-bold focus:outline-none cursor-pointer pr-1 disabled:opacity-50"
+                aria-label="Revenue Intelligence Hierarchy Scope"
+              >
+                {VISIBILITY_SCOPE_OPTIONS.filter((opt) =>
+                  ri.visibilityCtx!.allowedScopes.includes(opt.value)
+                ).map((opt) => (
+                  <option key={opt.value} value={opt.value} className="bg-bg-surface text-text-primary font-medium">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {ri.activeRun?.is_saved && !ri.canEditActiveRun && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+              <Lock className="h-3 w-3" />
+              Read-Only
+            </span>
+          )}
+
           <button
             type="button"
             disabled={ri.refreshingReadiness || ri.isRunningAnalysis}
@@ -154,10 +194,10 @@ export const RevenueIntelligenceModule: React.FC = () => {
           {ri.activeRun && (
             <button
               type="button"
-              disabled={!canSaveActiveRun || ri.isSavingAnalysis || ri.isRunningAnalysis}
+              disabled={!canSaveActiveRun || !ri.canEditActiveRun || ri.isSavingAnalysis || ri.isRunningAnalysis}
               onClick={() => ri.saveActiveRun()}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
-                canSaveActiveRun
+                canSaveActiveRun && ri.canEditActiveRun
                   ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
                   : 'border border-border bg-bg-surface text-text-secondary opacity-65 cursor-default'
               }`}
@@ -173,6 +213,17 @@ export const RevenueIntelligenceModule: React.FC = () => {
                   {ri.isSavingAnalysis ? 'Saving...' : 'Save Insights'}
                 </>
               )}
+            </button>
+          )}
+
+          {ri.activeRun?.is_saved && ri.activeRun.id && canAccessShareModal && (
+            <button
+              type="button"
+              onClick={() => setShareModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent/40 hover:text-accent transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Share / Reassign
             </button>
           )}
 
@@ -319,6 +370,7 @@ export const RevenueIntelligenceModule: React.FC = () => {
           {ri.activeTab === 'recommendations' && (
             <RecommendationsActionsTab
               activeRun={ri.activeRun}
+              canEditRun={ri.canEditActiveRun}
               actions={ri.actions}
               mutatingRecommendationUid={ri.mutatingRecommendationUid}
               mutatingActionUid={ri.mutatingActionUid}
@@ -357,6 +409,8 @@ export const RevenueIntelligenceModule: React.FC = () => {
         liveMaturity={ri.liveMaturity}
         isRunning={ri.isRunningAnalysis}
         runningStageIndex={ri.runningStageIndex}
+        visibilityCtx={ri.visibilityCtx}
+        currentVisibilityScope={ri.visibilityScope}
         onExecute={async (config) => {
           const generated = await ri.runAnalysis(config);
           if (generated) {
@@ -376,6 +430,18 @@ export const RevenueIntelligenceModule: React.FC = () => {
         onClose={() => setSelectedInsight(null)}
         onSubmitFeedback={ri.submitFeedback}
       />
+
+      {shareModalOpen && org?.id && ri.activeRun?.id && (
+        <RecordAccessModal
+          isOpen={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          organizationId={org.id}
+          resourceType="ri_analysis_run"
+          resourceId={ri.activeRun.id}
+          recordTitle={ri.activeRun.analysis_title || 'Revenue Intelligence Analysis'}
+          onReassigned={() => ri.refreshReadiness()}
+        />
+      )}
     </div>
   );
 };

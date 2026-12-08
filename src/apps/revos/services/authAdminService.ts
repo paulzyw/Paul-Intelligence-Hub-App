@@ -1,5 +1,10 @@
 import { supabase } from '../../../lib/supabase';
 import { UserRole } from '../../../types';
+import type {
+  OrganizationLifecycleStatus,
+  OrganizationMembershipRecord,
+  OrganizationSubscriptionRecord
+} from '../types/uoam';
 
 export type RevosAccountStatus = 'active' | 'suspended' | 'expired' | 'terminated';
 
@@ -7,7 +12,20 @@ export interface RevosOrganizationInfo {
   id: string;
   name: string;
   org_type: 'Personal' | 'Enterprise';
-  status: 'active' | 'suspended' | 'terminated';
+  status: OrganizationLifecycleStatus;
+  retention_days?: number;
+}
+
+export interface AvailableOrganizationContext {
+  id: string;
+  name: string;
+  org_type: 'Personal' | 'Enterprise';
+  status: OrganizationLifecycleStatus;
+  retention_days: number;
+  membership_id: string;
+  membership_role: 'owner' | 'admin' | 'member';
+  membership_status: string;
+  organizational_unit_id: string | null;
 }
 
 export type RevosFeatureKey =
@@ -49,6 +67,13 @@ export interface BackendSessionContext {
     expiration_date: string | null;
   } | null;
   organization: RevosOrganizationInfo | null;
+  active_membership?: OrganizationMembershipRecord | null;
+  available_organizations?: AvailableOrganizationContext[];
+  org_role_keys?: string[];
+  org_permissions?: string[];
+  subscription?: OrganizationSubscriptionRecord | null;
+  engine_entitlements?: Record<string, boolean>;
+  license_allocated?: boolean;
   account_status: RevosAccountStatus;
   authorized: boolean;
   authorization_code: string | null;
@@ -80,7 +105,7 @@ export interface BackendAdminIdentity {
   created_at: string;
 }
 
-const invokeAuthAdmin = async <T = any>(
+export const invokeAuthAdmin = async <T = any>(
   action: string,
   payload: Record<string, unknown> = {}
 ): Promise<T> => {
@@ -129,20 +154,34 @@ export const registerAccountBackend = async (params: {
   });
 };
 
-export const resolveSessionContextBackend = async (): Promise<BackendSessionContext> => {
-  return invokeAuthAdmin<BackendSessionContext>('resolve-session-context');
+export const resolveSessionContextBackend = async (
+  organizationId?: string
+): Promise<BackendSessionContext> => {
+  return invokeAuthAdmin<BackendSessionContext>(
+    'resolve-session-context',
+    organizationId ? { organization_id: organizationId } : {}
+  );
 };
 
 export const verifyFeatureAccessBackend = async (
-  featureKey: RevosFeatureKey
+  featureKey: RevosFeatureKey,
+  organizationId?: string
 ): Promise<{
   authorized: boolean;
   code?: string;
   message?: string;
   role?: string;
+  org_id?: string | null;
+  membership_id?: string | null;
+  organizational_unit_id?: string | null;
+  organization_type?: 'Personal' | 'Enterprise';
+  license_allocated?: boolean;
   entitlements?: string[];
 }> => {
-  return invokeAuthAdmin('verify-access', { feature_key: featureKey });
+  return invokeAuthAdmin('verify-access', {
+    feature_key: featureKey,
+    ...(organizationId ? { organization_id: organizationId } : {})
+  });
 };
 
 export const listIdentitiesBackend = async (): Promise<{

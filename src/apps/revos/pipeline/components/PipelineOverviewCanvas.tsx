@@ -34,6 +34,19 @@ import {
   invalidatePipelinePortfolioCache,
   updateCachedCanonicalPipelinePortfolio
 } from '../services/pipelinePortfolioLoader';
+import { useRevOS } from '../../context/RevOSContext';
+import { RecordAccessModal } from '../../components/RecordAccessModal';
+import type { RecordShareResourceType } from '../../types/uoam';
+import {
+  canEditRevOSRecordClient,
+  isRecordVisibleInScope,
+  loadRevOSVisibilityContext,
+  RevOSVisibilityContext,
+  RevOSVisibilityScope,
+  VISIBILITY_SCOPE_OPTIONS
+} from '../../utils/visibilityScope';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type PipelineCanvasItem = PipelineCardItem;
 
@@ -54,9 +67,20 @@ export interface PipelineOverviewCanvasProps {
 }
 
 export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ embedded = false }) => {
+  const { org, orgRoleKeys, hasOrgPermission } = useRevOS();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const highlightId = searchParams.get('highlight') || '';
+  const canAccessShareModal =
+    org?.org_type === 'Enterprise' &&
+    (hasOrgPermission('revenue_record.share') || hasOrgPermission('revenue_record.reassign'));
+  const [shareTarget, setShareTarget] = useState<{
+    resourceType: RecordShareResourceType;
+    resourceId: string;
+    recordTitle: string;
+  } | null>(null);
+  const [visibilityCtx, setVisibilityCtx] = useState<RevOSVisibilityContext | null>(null);
+  const [visibilityScope, setVisibilityScope] = useState<RevOSVisibilityScope>('org');
   const [items, setItems] = useState<PipelineCardItem[]>(
     () => getCachedCanonicalPipelinePortfolio() || []
   );
@@ -74,6 +98,24 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
     'Negotiation/Commit': 1,
     Closed: 1
   });
+
+  useEffect(() => {
+    let active = true;
+    if (!org?.id) {
+      setVisibilityCtx(null);
+      return;
+    }
+    loadRevOSVisibilityContext({ organizationId: org.id, roleKeys: orgRoleKeys }).then((ctx) => {
+      if (!active || !ctx) return;
+      setVisibilityCtx(ctx);
+      setVisibilityScope((prev) =>
+        ctx.allowedScopes.includes(prev) ? prev : ctx.defaultScope
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [org?.id, orgRoleKeys]);
 
   const loadPipelinePortfolio = async (forceRefresh = false) => {
     const hasCached = items.length > 0 || getCachedCanonicalPipelinePortfolio() !== null;
@@ -143,9 +185,23 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
     }
   }, [highlightId, items]);
 
+  const scopeFilteredItems = useMemo(() => {
+    if (!visibilityCtx || org?.org_type !== 'Enterprise') {
+      return items;
+    }
+    return items.filter((item) => {
+      const ownershipRecord = item.pipeline_opp || {
+        id: item.id,
+        org_id: org.id
+      };
+      const resourceType = item.pipeline_opp ? 'pipeline_opportunity' : 'opportunity';
+      return isRecordVisibleInScope(ownershipRecord, visibilityScope, visibilityCtx, resourceType);
+    });
+  }, [items, visibilityCtx, visibilityScope, org?.id, org?.org_type]);
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
+    return scopeFilteredItems.filter((item) => {
       if (q) {
         const matched =
           item.company_name.toLowerCase().includes(q) ||
@@ -162,17 +218,17 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
       if (healthFilter !== 'ALL') return health === healthFilter;
       return true;
     });
-  }, [items, searchQuery, healthFilter]);
+  }, [scopeFilteredItems, searchQuery, healthFilter]);
 
   const metrics = useMemo(() => {
-    const active = items.filter(
+    const active = scopeFilteredItems.filter(
       (i) =>
         resolveCanvasColumn(i) !== 'Closed' &&
         i.pipeline_opp?.lifecycle_status !== 'CLOSED_WON' &&
         i.pipeline_opp?.lifecycle_status !== 'CLOSED_LOST'
     );
     const totalVal = active.reduce((s, i) => s + (i.estimated_value || 0), 0);
-    const assessed = items.filter((i) => Boolean(i.pipeline_opp?.latest_assessment));
+    const assessed = scopeFilteredItems.filter((i) => Boolean(i.pipeline_opp?.latest_assessment));
     const avgRiskAdj =
       assessed.length > 0
         ? Math.round(
@@ -186,7 +242,7 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
       const h = i.pipeline_opp?.latest_assessment?.pipeline_health;
       return h === 'AT_RISK' || h === 'CRITICAL';
     }).length;
-    const closedWonVal = items
+    const closedWonVal = scopeFilteredItems
       .filter(
         (i) =>
           i.pipeline_stage === 'Closed Won' || i.pipeline_opp?.lifecycle_status === 'CLOSED_WON'
@@ -201,7 +257,7 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
       atRiskCount,
       closedWonVal
     };
-  }, [items]);
+  }, [scopeFilteredItems]);
 
   const handleSaveIsolatedCardEdits = async (
     item: PipelineCardItem,
@@ -391,6 +447,23 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
             <option value="AT_RISK">At Risk / Critical</option>
             <option value="UNASSESSED">Unassessed</option>
           </select>
+
+          {org?.org_type === 'Enterprise' && visibilityCtx && visibilityCtx.allowedScopes.length > 1 && (
+            <select
+              value={visibilityScope}
+              onChange={(e) => setVisibilityScope(e.target.value as RevOSVisibilityScope)}
+              className="px-3 py-2 bg-bg-surface border border-border rounded-xl text-xs text-text-primary focus:outline-none focus:border-accent"
+              aria-label="Visibility Scope"
+            >
+              {VISIBILITY_SCOPE_OPTIONS.filter((opt) =>
+                visibilityCtx.allowedScopes.includes(opt.value)
+              ).map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  Scope: {opt.label}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
@@ -498,7 +571,7 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
         </div>
       ) : viewMode === 'list' ? (
         <PipelineDirectoryTable
-          items={items}
+          items={scopeFilteredItems}
           loading={loading && items.length === 0}
           searchQuery={searchQuery}
           onSearchChange={handleSearchChange}
@@ -619,18 +692,53 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
 
                 {/* Column Cards List */}
                 <div className="flex flex-col gap-3 min-h-[160px]">
-                  {paginatedItems.map((item) => (
-                    <PipelineCard
-                      key={item.id}
-                      item={item}
-                      highlighted={
-                        Boolean(highlightId) &&
-                        (item.id === highlightId ||
-                          item.pipeline_opp?.pipeline_id === highlightId)
+                  {paginatedItems.map((item) => {
+                    const resolvedShareTarget = (() => {
+                      if (!canAccessShareModal) return null;
+                      if (item.pipeline_opp?.id && UUID_REGEX.test(item.pipeline_opp.id)) {
+                        return {
+                          resourceType: 'pipeline_opportunity' as RecordShareResourceType,
+                          resourceId: item.pipeline_opp.id,
+                          recordTitle: item.opportunity_name || item.company_name
+                        };
                       }
-                      onSaveIsolatedEdits={handleSaveIsolatedCardEdits}
-                    />
-                  ))}
+                      if (UUID_REGEX.test(item.id)) {
+                        return {
+                          resourceType: 'opportunity' as RecordShareResourceType,
+                          resourceId: item.id,
+                          recordTitle: item.opportunity_name || item.company_name
+                        };
+                      }
+                      return null;
+                    })();
+
+                    const cardCanEdit = item.pipeline_opp
+                      ? canEditRevOSRecordClient(
+                          item.pipeline_opp,
+                          visibilityCtx,
+                          'pipeline_opportunity'
+                        )
+                      : true;
+
+                    return (
+                      <PipelineCard
+                        key={item.id}
+                        item={item}
+                        canEdit={cardCanEdit}
+                        highlighted={
+                          Boolean(highlightId) &&
+                          (item.id === highlightId ||
+                            item.pipeline_opp?.pipeline_id === highlightId)
+                        }
+                        onSaveIsolatedEdits={handleSaveIsolatedCardEdits}
+                        onShareClick={
+                          resolvedShareTarget
+                            ? () => setShareTarget(resolvedShareTarget)
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
 
                   {colItems.length === 0 && (
                     <div className="p-8 text-center text-text-secondary text-sm border border-dashed border-border rounded-xl">
@@ -718,6 +826,18 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
           </div>
         </div>
       </div>
+
+      {shareTarget && org?.id && (
+        <RecordAccessModal
+          isOpen={Boolean(shareTarget)}
+          onClose={() => setShareTarget(null)}
+          organizationId={org.id}
+          resourceType={shareTarget.resourceType}
+          resourceId={shareTarget.resourceId}
+          recordTitle={shareTarget.recordTitle}
+          onReassigned={() => loadPipelinePortfolio(true)}
+        />
+      )}
     </div>
   );
 };

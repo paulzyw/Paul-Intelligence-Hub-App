@@ -79,6 +79,13 @@ export interface PipelineOpportunity {
   creation_date?: string;
   initial_context?: CreatedOpportunityContextPayload;
   created_by?: string;
+  org_id?: string | null;
+  owner_membership_id?: string | null;
+  organizational_unit_id?: string | null;
+  access_mode?: 'view' | 'edit';
+  can_edit?: boolean;
+  can_delete?: boolean;
+  can_reassign?: boolean;
   owner_email?: string;
   lifecycle_status: 'ACTIVE' | 'ON_HOLD' | 'CLOSED_WON' | 'CLOSED_LOST';
   source?: string;

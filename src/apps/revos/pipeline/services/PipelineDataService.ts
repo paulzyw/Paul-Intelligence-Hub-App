@@ -28,13 +28,23 @@ import {
 import { PipelineConfigService } from './PipelineConfigService';
 import { parseLegacyLocationToCountryAndState } from '../../leads/constants/countries';
 import {
+  getActiveRevOSOrganizationId,
   getScopedStorageItem,
   removeScopedStorageItem,
   resolveAuthenticatedRevOSUser,
   resolveAuthenticatedRevOSUserId,
   scopedStorageKey,
-  setScopedStorageItem
+  setScopedStorageItem,
+  subscribeRevOSOrgChange
 } from '../../utils/userIsolation';
+import {
+  canEditRevOSRecordClient,
+  isRecordVisibleInScope,
+  loadRevOSVisibilityContext,
+  RevOSVisibilityContext,
+  RevOSVisibilityScope,
+  verifyRecordAccessRpc
+} from '../../utils/visibilityScope';
 import {
   isCreatedOpportunitySource,
   isSyntheticShadowPipelineOpportunity,
@@ -60,25 +70,163 @@ export class PipelineDataService {
     }>
   >();
 
+  private static readonly _orgChangeUnsub = subscribeRevOSOrgChange(() => {
+    PipelineDataService.pendingGetOrCreate.clear();
+  });
+
   public static emitPortfolioUpdated(): void {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('pipeline_portfolio_updated'));
     }
   }
 
-  private static async assertOwnedPipeline(pipelineId: string): Promise<string> {
+  private static async resolveActiveMembershipOwnership(
+    userId: string,
+    orgId: string | null
+  ): Promise<{ owner_membership_id?: string; organizational_unit_id?: string | null }> {
+    if (!userId || !orgId) return {};
+    try {
+      const { data: mem } = await supabase
+        .from('organization_memberships')
+        .select('id, organizational_unit_id')
+        .eq('organization_id', orgId)
+        .eq('user_id', userId)
+        .eq('status', 'active')
+        .maybeSingle();
+      if (!mem?.id) return {};
+      return {
+        owner_membership_id: String(mem.id),
+        organizational_unit_id: mem.organizational_unit_id ? String(mem.organizational_unit_id) : null
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  static async canAccessPipelineRecord(
+    pipelineIdOrUuid: string,
+    mode: 'view' | 'edit' | 'delete' = 'view'
+  ): Promise<boolean> {
+    const userId = await resolveAuthenticatedRevOSUserId();
+    if (!userId || !pipelineIdOrUuid) return false;
+
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const isUuid = isValidUuid(pipelineIdOrUuid);
+    let query = supabase
+      .from('pipeline_opportunities')
+      .select('id, pipeline_id, org_id, owner_membership_id, organizational_unit_id, created_by');
+    query = isUuid ? query.eq('id', pipelineIdOrUuid) : query.eq('pipeline_id', pipelineIdOrUuid);
+    if (activeOrgId) {
+      query = query.eq('org_id', activeOrgId);
+    }
+
+    const { data: oppRow, error } = await query.maybeSingle();
+    if (error || !oppRow) return false;
+
+    if (mode === 'view') {
+      return true;
+    }
+
+    if (oppRow.id && isValidUuid(String(oppRow.id))) {
+      const rpcAllowed = await verifyRecordAccessRpc({
+        resourceType: 'pipeline_opportunity',
+        resourceId: String(oppRow.id),
+        accessMode: mode,
+        organizationId: activeOrgId || oppRow.org_id || null
+      });
+      if (!rpcAllowed) return false;
+    }
+
+    const ctx = await loadRevOSVisibilityContext({
+      userId,
+      organizationId: activeOrgId || oppRow.org_id || null
+    });
+    if (mode === 'edit') {
+      return canEditRevOSRecordClient(oppRow, ctx, 'pipeline_opportunity');
+    }
+    if (mode === 'delete') {
+      if (!ctx) return String(oppRow.created_by || '') === userId;
+      if (ctx.isOrgWide) return true;
+      return oppRow.owner_membership_id
+        ? String(oppRow.owner_membership_id) === ctx.membershipId
+        : String(oppRow.created_by || '') === userId;
+    }
+    return false;
+  }
+
+  static async reassignPipelineOwner(
+    pipelineIdOrUuid: string,
+    newOwnerMembershipId: string
+  ): Promise<{
+    opportunity: PipelineOpportunity;
+    previous_owner_membership_id: string | null;
+    new_owner_membership_id: string;
+    preserved_created_by: string | null;
+  }> {
+    const userId = await resolveAuthenticatedRevOSUserId();
+    if (!userId) {
+      throw new Error('Authentication required to reassign Pipeline Opportunity owner.');
+    }
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const isUuid = isValidUuid(pipelineIdOrUuid);
+
+    const { data, error } = await supabase.functions.invoke('pipeline-assessment', {
+      body: {
+        action: 'reassign-pipeline-owner',
+        ...(isUuid ? { resource_id: pipelineIdOrUuid } : { pipeline_id: pipelineIdOrUuid }),
+        new_owner_membership_id: newOwnerMembershipId,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
+      }
+    });
+
+    if (error) {
+      let msg = error.message || 'Failed to reassign pipeline opportunity owner.';
+      try {
+        if ((error as any)?.context?.json) {
+          const parsed = await (error as any).context.json();
+          if (parsed?.error) msg = String(parsed.error);
+        }
+      } catch {}
+      throw new Error(msg);
+    }
+
+    if (data?.error) {
+      throw new Error(String(data.error));
+    }
+
+    this.emitPortfolioUpdated();
+    return data;
+  }
+
+  private static async assertOwnedPipeline(
+    pipelineId: string,
+    mode: 'view' | 'edit' = 'edit'
+  ): Promise<string> {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) {
       throw new Error('Authentication required to access Pipeline Assessment records.');
     }
-    const { data, error } = await supabase
+    const activeOrgId = getActiveRevOSOrganizationId();
+    let query = supabase
       .from('pipeline_opportunities')
-      .select('pipeline_id, created_by')
-      .eq('pipeline_id', pipelineId)
-      .maybeSingle();
+      .select('id, pipeline_id, org_id, owner_membership_id, organizational_unit_id, created_by')
+      .eq('pipeline_id', pipelineId);
+    if (activeOrgId) {
+      query = query.eq('org_id', activeOrgId);
+    }
+    const { data, error } = await query.maybeSingle();
 
-    if (error || !data || (data as any).created_by !== userId) {
-      throw new Error('Unauthorized: This pipeline opportunity does not belong to your account.');
+    if (error || !data) {
+      throw new Error('Unauthorized: This pipeline opportunity is not accessible to your account.');
+    }
+
+    if (mode === 'edit') {
+      const canEdit = await this.canAccessPipelineRecord(data.pipeline_id || pipelineId, 'edit');
+      if (!canEdit) {
+        throw new Error(
+          'Forbidden: Managers have read-only visibility on subordinate records unless explicitly granted edit permission.'
+        );
+      }
     }
     return userId;
   }
@@ -225,7 +373,6 @@ export class PipelineDataService {
     const { data: exactPipe, error: exactPipeErr } = await supabase
       .from('pipeline_opportunities')
       .select('*')
-      .eq('created_by', userId)
       .eq('pipeline_id', primaryId)
       .maybeSingle();
 
@@ -248,7 +395,6 @@ export class PipelineDataService {
       const { data: pipeMatches, error: pipeErr } = await supabase
         .from('pipeline_opportunities')
         .select('*')
-        .eq('created_by', userId)
         .or(lookupFilters.join(','))
         .order('created_at', { ascending: false });
 
@@ -306,7 +452,6 @@ export class PipelineDataService {
         .from('opportunities')
         .select('*')
         .eq('id', primaryId)
-        .eq('created_by', userId)
         .maybeSingle();
 
       if (directOpp) {
@@ -320,7 +465,6 @@ export class PipelineDataService {
           .from('opportunities')
           .select('*')
           .eq('mql_reference_id', candidateLeadId)
-          .eq('created_by', userId)
           .order('created_at', { ascending: false })
           .limit(1);
 
@@ -341,7 +485,6 @@ export class PipelineDataService {
     const { data: dedupeMatches, error: dedupeErr } = await supabase
       .from('pipeline_opportunities')
       .select('*')
-      .eq('created_by', userId)
       .or(resolvedFilters.join(','))
       .order('created_at', { ascending: false });
 
@@ -403,7 +546,7 @@ export class PipelineDataService {
             .maybeSingle()
         : Promise.resolve(emptyRes),
       isValidUuid(resolvedLeadId)
-        ? supabase.from('mql_leads').select('*').eq('id', resolvedLeadId).eq('created_by', userId).maybeSingle()
+        ? supabase.from('mql_leads').select('*').eq('id', resolvedLeadId).maybeSingle()
         : Promise.resolve(emptyRes)
     ]);
 
@@ -515,10 +658,19 @@ export class PipelineDataService {
       }
     };
 
-    const newOpportunity: PipelineOpportunity & { created_by?: string } = {
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const ownership = await this.resolveActiveMembershipOwnership(userId, activeOrgId);
+    const newOpportunity: PipelineOpportunity & {
+      created_by?: string;
+      org_id?: string;
+      owner_membership_id?: string;
+      organizational_unit_id?: string | null;
+    } = {
       ...baseOpportunity,
       source: 'Inherited',
-      created_by: userId
+      created_by: userId,
+      ...(activeOrgId ? { org_id: activeOrgId } : {}),
+      ...ownership
     };
 
     let { data: savedOpp, error: insertOppErr } = await supabase
@@ -645,18 +797,25 @@ export class PipelineDataService {
   }
 
   /**
-   * 2. List All Pipeline Opportunities for Active User with Latest Assessment Summary
+   * 2. List All Pipeline Opportunities for Active User & Optional Visibility Scope
    */
-  static async listPipelineOpportunities(): Promise<Array<PipelineOpportunity & {
+  static async listPipelineOpportunities(
+    scope?: RevOSVisibilityScope,
+    visibilityCtx?: RevOSVisibilityContext | null
+  ): Promise<Array<PipelineOpportunity & {
     latest_assessment?: PipelineAssessment;
   }>> {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return [];
 
-    const { data: opportunities, error } = await supabase
+    const activeOrgId = getActiveRevOSOrganizationId();
+    let query = supabase
       .from('pipeline_opportunities')
-      .select('*')
-      .eq('created_by', userId)
+      .select('*');
+    if (activeOrgId) {
+      query = query.eq('org_id', activeOrgId);
+    }
+    const { data: opportunities, error } = await query
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -668,9 +827,17 @@ export class PipelineDataService {
       return [];
     }
 
-    const cleanOpportunities = opportunities.filter(
+    let cleanOpportunities = opportunities.filter(
       (opp: any) => !isSyntheticShadowPipelineOpportunity(opp)
     );
+    if (scope && activeOrgId) {
+      const ctx = visibilityCtx || (await loadRevOSVisibilityContext({ userId, organizationId: activeOrgId }));
+      if (ctx) {
+        cleanOpportunities = cleanOpportunities.filter((opp: any) =>
+          isRecordVisibleInScope(opp, scope, ctx, 'pipeline_opportunity')
+        );
+      }
+    }
     if (cleanOpportunities.length === 0) {
       return [];
     }
@@ -723,7 +890,6 @@ export class PipelineDataService {
         .from('pipeline_opportunities')
         .select('pipeline_id')
         .eq('pipeline_id', pipelineId)
-        .eq('created_by', userId)
         .maybeSingle();
       if (!ownedOpp) return empty;
 
@@ -792,7 +958,6 @@ export class PipelineDataService {
         .from('pipeline_opportunities')
         .select('pipeline_id')
         .eq('pipeline_id', pipelineId)
-        .eq('created_by', userId)
         .maybeSingle();
       if (!ownedOpp) return [];
 
@@ -824,7 +989,6 @@ export class PipelineDataService {
         .from('pipeline_opportunities')
         .select('pipeline_id')
         .eq('pipeline_id', pipelineId)
-        .eq('created_by', userId)
         .maybeSingle();
       if (!ownedOpp) return [];
 
@@ -895,12 +1059,11 @@ export class PipelineDataService {
       };
     }
   ): Promise<PipelineOpportunity | null> {
-    const userId = await this.assertOwnedPipeline(pipelineId);
+    await this.assertOwnedPipeline(pipelineId);
     const { data: currentRow } = await supabase
       .from('pipeline_opportunities')
       .select('metadata')
       .eq('pipeline_id', pipelineId)
-      .eq('created_by', userId)
       .maybeSingle();
 
     const mergedMetadata = {
@@ -924,7 +1087,6 @@ export class PipelineDataService {
       .from('pipeline_opportunities')
       .update(payload)
       .eq('pipeline_id', pipelineId)
-      .eq('created_by', userId)
       .select()
       .maybeSingle();
 
@@ -1105,12 +1267,12 @@ export class PipelineDataService {
     evidence_count: number;
     evidence: PipelineEvidence[];
   }> {
-    const userId = await this.assertOwnedPipeline(pipelineId);
+    await this.assertOwnedPipeline(pipelineId);
+    const activeOrgId = getActiveRevOSOrganizationId();
     const { data: preOpp } = await supabase
       .from('pipeline_opportunities')
       .select('pipeline_stage')
       .eq('pipeline_id', pipelineId)
-      .eq('created_by', userId)
       .maybeSingle();
 
     const preserveStage = Boolean(
@@ -1124,7 +1286,8 @@ export class PipelineDataService {
           action: 'submit-pipeline-evidence',
           pipeline_id: pipelineId,
           pipeline_opportunity_id: pipelineId,
-          evidence_records: evidenceRecords
+          evidence_records: evidenceRecords,
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
       if (!error && data?.status === 'success') {
@@ -1226,12 +1389,14 @@ export class PipelineDataService {
     ai_validation_verdict: string;
   }> {
     try {
+      const activeOrgId = getActiveRevOSOrganizationId();
       const { data, error } = await supabase.functions.invoke('pipeline-assessment', {
         body: {
           action: 'validate-evidence',
           pipeline_id: pipelineId,
           pipeline_opportunity_id: pipelineId,
-          evidence_records: evidenceRecords
+          evidence_records: evidenceRecords,
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
       if (!error && data && data.dimension_coverage) {
@@ -1288,13 +1453,12 @@ export class PipelineDataService {
    * Stage 7 Enhancement: Preserves active commercial Kanban stage and syncs pipeline_evidence_relationships
    */
   static async runPipelineAssessment(pipelineId: string): Promise<any> {
-    const userId = await this.assertOwnedPipeline(pipelineId);
+    await this.assertOwnedPipeline(pipelineId);
     // Capture prior commercial stage before Edge Function executes
     const { data: preOpp } = await supabase
       .from('pipeline_opportunities')
       .select('pipeline_stage, lifecycle_status')
       .eq('pipeline_id', pipelineId)
-      .eq('created_by', userId)
       .maybeSingle();
 
     const extractErrorInfo = (rawMsg: string, httpStatus?: number, rawCode?: string) => {
@@ -1345,12 +1509,14 @@ export class PipelineDataService {
     const MAX_ATTEMPTS = 3;
     let data: any = null;
 
+    const activeOrgId = getActiveRevOSOrganizationId();
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const { data: invokeData, error } = await supabase.functions.invoke('pipeline-assessment', {
         body: {
           action: 'run-pipeline-assessment',
           pipeline_id: pipelineId,
-          pipeline_opportunity_id: pipelineId
+          pipeline_opportunity_id: pipelineId,
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
 
@@ -1432,12 +1598,14 @@ export class PipelineDataService {
    * 12. Edge Function: Retrieve Assessment Result
    */
   static async retrieveAssessmentResult(pipelineId: string, assessmentId?: string): Promise<any> {
+    const activeOrgId = getActiveRevOSOrganizationId();
     const { data, error } = await supabase.functions.invoke('pipeline-assessment', {
       body: {
         action: 'retrieve-assessment',
         pipeline_id: pipelineId,
         pipeline_opportunity_id: pipelineId,
-        assessment_id: assessmentId
+        assessment_id: assessmentId,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
       }
     });
     if (error) throw error;
@@ -1461,6 +1629,7 @@ export class PipelineDataService {
   ): Promise<PipelineAssessment | null> {
     if (!pipelineId || !assessmentId) return null;
     await this.assertOwnedPipeline(pipelineId);
+    const activeOrgId = getActiveRevOSOrganizationId();
 
     try {
       const { data, error } = await supabase.functions.invoke('pipeline-assessment', {
@@ -1469,7 +1638,8 @@ export class PipelineDataService {
           pipeline_id: pipelineId,
           assessment_id: assessmentId,
           executive_summary: payload.executive_summary,
-          raw_reasoning_output: payload.raw_reasoning_output
+          raw_reasoning_output: payload.raw_reasoning_output,
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
       if (!error && data?.assessment) {
@@ -1643,7 +1813,6 @@ export class PipelineDataService {
       .from('pipeline_opportunities')
       .select('pipeline_id')
       .eq('pipeline_id', pipelineId)
-      .eq('created_by', userId)
       .maybeSingle();
     if (!ownedOpp) return [];
 
@@ -1862,7 +2031,6 @@ export class PipelineDataService {
       .from('pipeline_opportunities')
       .select('pipeline_id')
       .eq('pipeline_id', pipelineId)
-      .eq('created_by', userId)
       .maybeSingle();
     if (!ownedOpp) return null;
 
@@ -1903,7 +2071,7 @@ export class PipelineDataService {
     inheritance?: PipelineInheritance | null,
     forceRefresh = false
   ): Promise<PipelineOpportunityHandoverDetail> {
-    const userId = await this.assertOwnedPipeline(opportunity.pipeline_id);
+    const userId = await this.assertOwnedPipeline(opportunity.pipeline_id, 'view');
     const existing = await this.getOpportunityHandoverDetail(opportunity.pipeline_id);
     const isCreatedSource = isCreatedOpportunitySource({
       opportunity,
@@ -1964,11 +2132,11 @@ export class PipelineDataService {
     const emptySingle = Promise.resolve({ data: null });
     const emptyList = Promise.resolve({ data: [] });
 
-    // Read upstream Opportunity Qualification intelligence strictly read-only for the owning user
+    // Read upstream Opportunity Qualification intelligence strictly read-only via RLS
     const [oppRes, formRes, sessionRes, handoverRes, historyRes, leadRes] =
       await Promise.all([
         isValidUuid(oppId)
-          ? supabase.from('opportunities').select('*').eq('id', oppId).eq('created_by', userId).maybeSingle()
+          ? supabase.from('opportunities').select('*').eq('id', oppId).maybeSingle()
           : emptySingle,
         isValidUuid(oppId)
           ? supabase.from('opportunity_form_records').select('*').eq('opportunity_id', oppId).maybeSingle()
@@ -1998,7 +2166,7 @@ export class PipelineDataService {
               .limit(10)
           : emptyList,
         isValidUuid(leadId)
-          ? supabase.from('mql_leads').select('*').eq('id', leadId).eq('created_by', userId).maybeSingle()
+          ? supabase.from('mql_leads').select('*').eq('id', leadId).maybeSingle()
           : emptySingle
       ]);
 
@@ -2651,7 +2819,7 @@ export class PipelineDataService {
       return isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
     };
 
-    const userId = await this.assertOwnedPipeline(opportunity.pipeline_id);
+    const userId = await this.assertOwnedPipeline(opportunity.pipeline_id, 'view');
 
     // 1. Check dedicated pipeline_form_records, pipeline_opportunities, and pipeline_opportunity_handover_details
     const [{ data: existingForm, error: formErr }, { data: dbPipeRow, error: pipeRowErr }] =
@@ -2665,7 +2833,6 @@ export class PipelineDataService {
           .from('pipeline_opportunities')
           .select('*')
           .eq('pipeline_id', opportunity.pipeline_id)
-          .eq('created_by', userId)
           .maybeSingle()
       ]);
 
@@ -2784,7 +2951,7 @@ export class PipelineDataService {
           ? supabase.from('opportunity_sql_handover_details').select('*').eq('opportunity_id', oppId).maybeSingle()
           : emptyRes,
         isValidUuid(oppId)
-          ? supabase.from('opportunities').select('*').eq('id', oppId).eq('created_by', userId).maybeSingle()
+          ? supabase.from('opportunities').select('*').eq('id', oppId).maybeSingle()
           : emptyRes
       ]);
 
@@ -2846,7 +3013,6 @@ export class PipelineDataService {
             .from('mql_leads')
             .select('*')
             .eq('id', effectiveLeadId)
-            .eq('created_by', userId)
             .maybeSingle();
 
           let campaignName = '';
@@ -3203,9 +3369,15 @@ export class PipelineDataService {
         resolveOpportunitySourceCategory({ opportunity }) ||
         'Inherited';
 
+    const { data: existingFormOwner } = await supabase
+      .from('pipeline_form_records')
+      .select('created_by')
+      .eq('pipeline_id', opportunity.pipeline_id)
+      .maybeSingle();
+
     const fullDbFormPayload = {
       ...baseDbFormPayload,
-      created_by: userId,
+      created_by: (existingFormOwner as any)?.created_by || (opportunity as any)?.created_by || userId,
       country: formInput.country || null,
       campaign_assignment: formInput.campaign_assignment || null,
       business_segment: formInput.business_segment || null,
@@ -3298,7 +3470,6 @@ export class PipelineDataService {
       .from('pipeline_opportunities')
       .update(fullOppUpdatePayload)
       .eq('pipeline_id', opportunity.pipeline_id)
-      .eq('created_by', userId)
       .select()
       .maybeSingle();
 
@@ -3307,7 +3478,6 @@ export class PipelineDataService {
         .from('pipeline_opportunities')
         .update(baseOppUpdatePayload)
         .eq('pipeline_id', opportunity.pipeline_id)
-        .eq('created_by', userId)
         .select()
         .maybeSingle();
       updatedOppRow = fallbackOppRes.data;
@@ -3510,10 +3680,6 @@ export class PipelineDataService {
             .limit(1)
         ]);
 
-      if (existingOppRow && (existingOppRow as any).created_by && (existingOppRow as any).created_by !== activeUserId) {
-        throw new Error('Unauthorized: This opportunity belongs to another account.');
-      }
-
       existingOppMeta = ((existingOppRow as any)?.metadata || {}) as Record<string, unknown>;
       const isLocked =
         Boolean(existingOppMeta.assessment_started) ||
@@ -3569,6 +3735,24 @@ export class PipelineDataService {
       updated_at: nowIso
     };
 
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const preservedCreatedBy = isNew ? activeUserId : (existingOppMeta as any)?.created_by;
+    const { data: existingCreatedRow } = !isNew
+      ? await supabase
+          .from('pipeline_opportunities')
+          .select('created_by, org_id, owner_membership_id, organizational_unit_id')
+          .eq('pipeline_id', pipelineId)
+          .maybeSingle()
+      : { data: null };
+    const effectiveCreatedBy = (existingCreatedRow as any)?.created_by || preservedCreatedBy || activeUserId;
+    const effectiveOrgId = (existingCreatedRow as any)?.org_id || activeOrgId;
+    const defaultOwnership = isNew
+      ? await this.resolveActiveMembershipOwnership(activeUserId, effectiveOrgId)
+      : {
+          owner_membership_id: (existingCreatedRow as any)?.owner_membership_id || undefined,
+          organizational_unit_id: (existingCreatedRow as any)?.organizational_unit_id ?? undefined
+        };
+
     const fullOppPayload: Record<string, unknown> = {
       ...baseOppPayload,
       source: 'Created',
@@ -3578,8 +3762,15 @@ export class PipelineDataService {
       commercial_model: initialContextPayload.commercial_model || null,
       product_solution: initialContextPayload.proposed_solution || null,
       initial_context: initialContextPayload,
-      created_by: activeUserId,
-      ...(resolvedAuth?.email ? { owner_email: resolvedAuth.email } : {})
+      created_by: effectiveCreatedBy,
+      ...(effectiveOrgId ? { org_id: effectiveOrgId } : {}),
+      ...(defaultOwnership.owner_membership_id
+        ? { owner_membership_id: defaultOwnership.owner_membership_id }
+        : {}),
+      ...(defaultOwnership.organizational_unit_id !== undefined
+        ? { organizational_unit_id: defaultOwnership.organizational_unit_id }
+        : {}),
+      ...(resolvedAuth?.email && isNew ? { owner_email: resolvedAuth.email } : {})
     };
 
     let { data: savedOppRow, error: oppErr } = await supabase
@@ -3591,7 +3782,8 @@ export class PipelineDataService {
     if (oppErr && isMissingColumnOrSchemaErr(oppErr)) {
       const fallbackOppPayload: Record<string, unknown> = {
         ...baseOppPayload,
-        created_by: activeUserId,
+        created_by: effectiveCreatedBy,
+        ...(effectiveOrgId ? { org_id: effectiveOrgId } : {}),
         source: 'Created',
         country: initialContextPayload.country || null,
         business_segment: initialContextPayload.business_segment || null,
@@ -3611,7 +3803,7 @@ export class PipelineDataService {
           .upsert(
             {
               ...baseOppPayload,
-              created_by: activeUserId,
+              created_by: effectiveCreatedBy,
               source: 'Created'
             },
             { onConflict: 'pipeline_id' }
@@ -3658,7 +3850,7 @@ export class PipelineDataService {
 
     const fullFormPayload: Record<string, unknown> = {
       ...baseFormPayload,
-      created_by: activeUserId,
+      created_by: effectiveCreatedBy,
       source: 'Created',
       country: initialContextPayload.country || null,
       business_segment: initialContextPayload.business_segment || null,
@@ -3680,7 +3872,7 @@ export class PipelineDataService {
         .upsert(
           {
             ...baseFormPayload,
-            created_by: activeUserId,
+            created_by: effectiveCreatedBy,
             source: 'Created',
             country: initialContextPayload.country || null,
             business_segment: initialContextPayload.business_segment || null,
@@ -3699,7 +3891,7 @@ export class PipelineDataService {
           .upsert(
             {
               ...baseFormPayload,
-              created_by: activeUserId,
+              created_by: effectiveCreatedBy,
               source: 'Created'
             },
             { onConflict: 'pipeline_id' }
@@ -3779,7 +3971,7 @@ export class PipelineDataService {
 
       const handoverPayload: Record<string, unknown> = {
         pipeline_id: pipelineId,
-        created_by: activeUserId,
+        created_by: (existingHandover as any)?.created_by || effectiveCreatedBy,
         source: 'Created',
         source_module: 'RevOS_Pipeline_Direct_Creation',
         framework_version: 'DIRECT_CREATION_v1.0',
@@ -3806,7 +3998,7 @@ export class PipelineDataService {
           .upsert(
             {
               pipeline_id: pipelineId,
-              created_by: activeUserId,
+              created_by: (existingHandover as any)?.created_by || effectiveCreatedBy,
               source: 'Created',
               source_module: 'RevOS_Pipeline_Direct_Creation',
               framework_version: 'DIRECT_CREATION_v1.0',
@@ -3827,7 +4019,7 @@ export class PipelineDataService {
           .upsert(
             {
               pipeline_id: pipelineId,
-              created_by: activeUserId,
+              created_by: (existingHandover as any)?.created_by || effectiveCreatedBy,
               source_module: 'RevOS_Pipeline_Direct_Creation',
               framework_version: 'DIRECT_CREATION_v1.0',
               handover_lifecycle_state: 'CREATED',
@@ -3921,7 +4113,6 @@ export class PipelineDataService {
   ): Promise<import('../../types/pipeline').CreatedOpportunityDraftRecord[]> {
     const resolvedAuth = authUser?.id ? authUser : await resolveAuthenticatedRevOSUser();
     const userId = resolvedAuth?.id || '';
-    const userEmail = resolvedAuth?.email?.toLowerCase();
     if (!userId) return [];
 
     const draftsById = new Map<
@@ -3931,19 +4122,26 @@ export class PipelineDataService {
     const excludedPipelineIds = new Set<string>();
 
     try {
-      let { data: oppRows, error: oppListErr } = await supabase
+      const activeOrgId = getActiveRevOSOrganizationId();
+      let draftQuery = supabase
         .from('pipeline_opportunities')
-        .select('*')
-        .eq('created_by', userId)
+        .select('*');
+      if (activeOrgId) {
+        draftQuery = draftQuery.eq('org_id', activeOrgId);
+      }
+      let { data: oppRows, error: oppListErr } = await draftQuery
         .or('source_system.eq.RevOS_Pipeline_Direct_Creation,source.eq.Created')
         .order('updated_at', { ascending: false })
         .limit(50);
 
       if (oppListErr) {
-        const fallbackOppRes = await supabase
+        let fallbackDraftQuery = supabase
           .from('pipeline_opportunities')
-          .select('*')
-          .eq('created_by', userId)
+          .select('*');
+        if (activeOrgId) {
+          fallbackDraftQuery = fallbackDraftQuery.eq('org_id', activeOrgId);
+        }
+        const fallbackOppRes = await fallbackDraftQuery
           .eq('source_system', 'RevOS_Pipeline_Direct_Creation')
           .order('updated_at', { ascending: false })
           .limit(50);
@@ -3993,15 +4191,6 @@ export class PipelineDataService {
 
       (oppRows || []).forEach((opp: any) => {
         if (!opp?.pipeline_id) return;
-        // Strict owner isolation: row created_by must match the active userId
-        if (!opp.created_by || opp.created_by !== userId) {
-          excludedPipelineIds.add(opp.pipeline_id);
-          return;
-        }
-        if (userEmail && opp.owner_email && opp.owner_email.toLowerCase() !== userEmail) {
-          excludedPipelineIds.add(opp.pipeline_id);
-          return;
-        }
 
         const handover = handoverMap.get(opp.pipeline_id);
         const form = formMap.get(opp.pipeline_id);
@@ -4143,19 +4332,6 @@ export class PipelineDataService {
             .limit(1)
         ]);
 
-      // Reject access if the opportunity or child records belong to a different owner or lack matching ownership
-      if (opp && (opp as any).created_by !== userId) {
-        return null;
-      }
-      if (!opp) {
-        const handoverOwner = (handover as any)?.created_by;
-        const formOwner = (form as any)?.created_by;
-        if ((handover && handoverOwner !== userId) || (form && formOwner !== userId) || (!handover && !form)) {
-          // Check user-scoped cache only if not in DB for another owner
-          if (handover || form) return null;
-        }
-      }
-
       if (opp || handover || form) {
         const meta = ((opp as any)?.metadata || {}) as Record<string, any>;
         const rawCtx = {
@@ -4291,6 +4467,7 @@ export class PipelineDataService {
       throw new Error('pipeline_id is required to generate Initial Opportunity Context Summary.');
     }
     await this.assertOwnedPipeline(pipelineId);
+    const activeOrgId = getActiveRevOSOrganizationId();
 
     const { data, error } = await supabase.functions.invoke('pipeline-assessment', {
       body: {
@@ -4298,7 +4475,8 @@ export class PipelineDataService {
         pipeline_id: pipelineId,
         pipeline_opportunity_id: pipelineId,
         force_regenerate: Boolean(options?.forceRegenerate),
-        retry: Boolean(options?.retry)
+        retry: Boolean(options?.retry),
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
       }
     });
 
@@ -4366,11 +4544,13 @@ export class PipelineDataService {
     }
 
     try {
+      const activeOrgId = getActiveRevOSOrganizationId();
       const { data, error } = await supabase.functions.invoke('pipeline-assessment', {
         body: {
           action: 'get-initial-opportunity-context-summary',
           pipeline_id: pipelineId,
-          pipeline_opportunity_id: pipelineId
+          pipeline_opportunity_id: pipelineId,
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
       if (!error && data && !data.error) {
@@ -4462,7 +4642,7 @@ export class PipelineDataService {
 
     const fullPayload: Record<string, unknown> = {
       pipeline_id: pipelineId,
-      created_by: userId,
+      created_by: (existingHandover as any)?.created_by || userId,
       source: 'Created',
       source_module: existingHandover?.source_module || 'RevOS_Pipeline_Direct_Creation',
       framework_version: existingHandover?.framework_version || 'DIRECT_CREATION_v1.0',

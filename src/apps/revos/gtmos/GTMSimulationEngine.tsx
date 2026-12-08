@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { GTMOSProject } from './types';
 import { supabase } from '../../../lib/supabase';
+import { getActiveRevOSOrganizationId } from '../utils/userIsolation';
 import {
   Sparkles,
   Bot,
@@ -527,9 +528,11 @@ export const GTMSimulationEngine: React.FC<GTMSimulationEngineProps> = ({
       let data: any = null;
       if (supabase) {
         try {
+          const activeOrgId = getActiveRevOSOrganizationId();
           const { data: edgeData, error: edgeError } = await supabase.functions.invoke('gtmos-api', {
             body: {
               action: 'simulate-recommendations',
+              strategyId: currentProject.id,
               onboardingData: currentProject.onboarding,
               projectName: currentProject.title,
               activeScenario: activeScenarioId,
@@ -539,7 +542,8 @@ export const GTMSimulationEngine: React.FC<GTMSimulationEngineProps> = ({
                 acv,
                 cycleLength,
                 revenueVelocity
-              }
+              },
+              ...(activeOrgId ? { organization_id: activeOrgId } : {})
             }
           });
           if (edgeError) throw edgeError;

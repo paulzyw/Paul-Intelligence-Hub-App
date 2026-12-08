@@ -9,16 +9,25 @@ import {
   getIsolatedPipelineCardEdits
 } from '../components/PipelineCard';
 import {
+  getActiveRevOSOrganizationId,
   getActiveRevOSUserId,
   getScopedStorageItem,
   resolveAuthenticatedRevOSUserId,
   setScopedStorageItem,
+  subscribeRevOSOrgChange,
   subscribeRevOSUserChange
 } from '../../utils/userIsolation';
 import {
   isSyntheticShadowPipelineOpportunity,
   resolveOpportunitySourceCategory
 } from '../utils/sourceCategory';
+import {
+  canEditRevOSRecordClient,
+  isRecordVisibleInScope,
+  loadRevOSVisibilityContext,
+  RevOSVisibilityContext,
+  RevOSVisibilityScope
+} from '../../utils/visibilityScope';
 
 const PORTFOLIO_CACHE_STORAGE_KEY = 'revos_cached_pipeline_portfolio_v2';
 const PORTFOLIO_FRESH_WINDOW_MS = 15_000;
@@ -29,6 +38,12 @@ let portfolioCacheDirty = false;
 let portfolioListenersAttached = false;
 
 subscribeRevOSUserChange(() => {
+  memoryPortfolioCache = null;
+  inFlightPortfolioLoad = null;
+  portfolioCacheDirty = true;
+});
+
+subscribeRevOSOrgChange(() => {
   memoryPortfolioCache = null;
   inFlightPortfolioLoad = null;
   portfolioCacheDirty = true;
@@ -276,11 +291,33 @@ export function applyIsolatedEdits(
  */
 export async function loadCanonicalPipelinePortfolio(options?: {
   forceRefresh?: boolean;
+  scope?: RevOSVisibilityScope;
+  visibilityContext?: RevOSVisibilityContext | null;
 }): Promise<PipelineCardItem[]> {
   ensurePortfolioInvalidationListeners();
 
   const userId = await resolveAuthenticatedRevOSUserId();
   if (!userId) return [];
+
+  const filterItemsByScope = async (rawItems: PipelineCardItem[]): Promise<PipelineCardItem[]> => {
+    const activeOrgId = getActiveRevOSOrganizationId();
+    if (!options?.scope || !activeOrgId) {
+      return rawItems;
+    }
+    const visCtx =
+      options.visibilityContext ||
+      (await loadRevOSVisibilityContext({ userId, organizationId: activeOrgId }));
+    if (!visCtx) return rawItems;
+
+    return rawItems.filter((item) => {
+      const ownershipSource = item.pipeline_opp || {
+        id: item.id,
+        org_id: activeOrgId
+      };
+      const resourceType = item.pipeline_opp ? 'pipeline_opportunity' : 'opportunity';
+      return isRecordVisibleInScope(ownershipSource, options.scope!, visCtx, resourceType);
+    });
+  };
 
   if (
     !options?.forceRefresh &&
@@ -288,11 +325,14 @@ export async function loadCanonicalPipelinePortfolio(options?: {
     memoryPortfolioCache &&
     memoryPortfolioCache.userId === userId
   ) {
-    return memoryPortfolioCache.items.map((item) => applyIsolatedEdits(item, userId));
+    return filterItemsByScope(
+      memoryPortfolioCache.items.map((item) => applyIsolatedEdits(item, userId))
+    );
   }
 
   if (!options?.forceRefresh && inFlightPortfolioLoad?.userId === userId) {
-    return inFlightPortfolioLoad.promise;
+    const res = await inFlightPortfolioLoad.promise;
+    return filterItemsByScope(res);
   }
 
   const runPromise = executeLoadCanonicalPipelinePortfolio(userId).finally(() => {
@@ -302,31 +342,41 @@ export async function loadCanonicalPipelinePortfolio(options?: {
   });
 
   inFlightPortfolioLoad = { userId, promise: runPromise };
-  return runPromise;
+  const loaded = await runPromise;
+  return filterItemsByScope(loaded);
 }
 
 async function executeLoadCanonicalPipelinePortfolio(userId: string): Promise<PipelineCardItem[]> {
+  const activeOrgId = getActiveRevOSOrganizationId();
+
+  let oppsQuery = supabase
+    .from('opportunities')
+    .select(
+      'id, mql_reference_id, company_name, opportunity_name, industry, revenue_motion, expected_revenue, description, created_at'
+    );
+  if (activeOrgId) oppsQuery = oppsQuery.eq('org_id', activeOrgId);
+
+  let promosQuery = supabase
+    .from('sql_opportunity_promotions')
+    .select('lead_id, opportunity_id');
+  if (activeOrgId) promosQuery = promosQuery.eq('org_id', activeOrgId);
+
+  let mqlPromosQuery = supabase
+    .from('mql_sql_promotions')
+    .select('lead_id, opportunity_id');
+  if (activeOrgId) mqlPromosQuery = mqlPromosQuery.eq('org_id', activeOrgId);
+
+  let leadsQuery = supabase
+    .from('mql_leads')
+    .select('id, company_name, lead_industry, status');
+  if (activeOrgId) leadsQuery = leadsQuery.eq('org_id', activeOrgId);
+
   const [rawPipeList, oppsRes, promosRes, mqlPromosRes, leadsRes] = await Promise.all([
     PipelineDataService.listPipelineOpportunities(),
-    supabase
-      .from('opportunities')
-      .select(
-        'id, mql_reference_id, company_name, opportunity_name, industry, revenue_motion, expected_revenue, description, created_at'
-      )
-      .eq('created_by', userId)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('sql_opportunity_promotions')
-      .select('lead_id, opportunity_id')
-      .eq('created_by', userId),
-    supabase
-      .from('mql_sql_promotions')
-      .select('lead_id, opportunity_id')
-      .eq('created_by', userId),
-    supabase
-      .from('mql_leads')
-      .select('id, company_name, lead_industry, status')
-      .eq('created_by', userId)
+    oppsQuery.order('created_at', { ascending: false }),
+    promosQuery,
+    mqlPromosQuery,
+    leadsQuery
   ]);
 
   const pipeList = rawPipeList.filter((p) => !isSyntheticShadowPipelineOpportunity(p));

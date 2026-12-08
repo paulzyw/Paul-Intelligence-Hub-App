@@ -6,7 +6,7 @@ import { PromotionDataService } from '../services/promotionDataService';
 import { SQLOpportunity } from '../../types/sql';
 import { MQLDataService } from '../services/mqlDataService';
 import { supabase } from '@/src/lib/supabase';
-import { getScopedStorageItem, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import { getActiveRevOSOrganizationId, getScopedStorageItem, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
 import { 
   ArrowLeft, BadgeCheck, ShieldAlert, FileText, User, 
   Layers, BarChart3, ChevronRight, Activity, Zap, 
@@ -146,12 +146,15 @@ export const MQLToSQLDetailsPage: React.FC<MQLToSQLDetailsPageProps> = ({
       try {
         const userId = await resolveAuthenticatedRevOSUserId();
         if (!userId) return;
-        const { data: ownedLead } = await supabase
+        const activeOrgId = getActiveRevOSOrganizationId();
+        let leadQuery = supabase
           .from('mql_leads')
           .select('id')
-          .eq('id', lead.id)
-          .eq('created_by', userId)
-          .maybeSingle();
+          .eq('id', lead.id);
+        if (activeOrgId) {
+          leadQuery = leadQuery.eq('org_id', activeOrgId);
+        }
+        const { data: ownedLead } = await leadQuery.maybeSingle();
         if (!ownedLead) return;
 
         const { data, error } = await supabase

@@ -4,9 +4,17 @@ import { assessRunCompatibility } from '../services/revenueIntelligenceEngine';
 import { revenueIntelligenceService } from '../services/revenueIntelligenceService';
 import type {
   RIAnalysisRun,
-  RIAnalysisRunListItem
+  RIAnalysisRunListItem,
+  RIScopeType
 } from '../types/revenueIntelligence.types';
 import { formatDateTime, getMaturityToneClass } from './riFormatters';
+
+const SCOPE_BADGE_LABELS: Record<RIScopeType, string> = {
+  personal: 'My Records',
+  reporting_subtree: 'Descendants',
+  unit_subtree: 'Team / Dept',
+  organization: 'Organization'
+};
 
 interface HistoryTabProps {
   savedAnalyses: RIAnalysisRunListItem[];
@@ -108,7 +116,14 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                       </td>
                       <td className="py-3 pr-3 text-text-secondary">
                         <div>{item.analysis_scope === 'full' ? 'Full Cross-Engine' : 'Selected Domains'}</div>
-                        <div className="text-[11px]">{item.time_period}</div>
+                        <div className="text-[11px] flex items-center gap-1.5 flex-wrap">
+                          <span>{item.time_period}</span>
+                          {item.scope_type && (
+                            <span className="px-1.5 py-0.5 rounded border border-border bg-bg-primary text-[10px] font-mono text-text-secondary">
+                              {SCOPE_BADGE_LABELS[item.scope_type] || item.scope_type}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 pr-3 font-mono tabular-nums">
                         <span className={`font-semibold ${getMaturityToneClass(item.overall_maturity_level)}`}>
@@ -137,44 +152,45 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                             {isLoading ? 'Loading...' : isActive ? 'Reload' : 'Load'}
                           </button>
 
-                          {confirmDeleteId === item.analysis_id ? (
-                            <div className="inline-flex items-center gap-1">
+                          {item.can_delete !== false &&
+                            (confirmDeleteId === item.analysis_id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={async () => {
+                                    await onDeleteRun(item.analysis_id);
+                                    setConfirmDeleteId(null);
+                                    if (
+                                      compareRuns &&
+                                      (compareRuns.baseline.analysis_id === item.analysis_id ||
+                                        compareRuns.target.analysis_id === item.analysis_id)
+                                    ) {
+                                      setCompareRuns(null);
+                                    }
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px]"
+                                >
+                                  {isDeleting ? 'Deleting...' : 'Confirm Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-2 py-1 rounded-lg border border-border text-[11px] text-text-secondary"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
-                                disabled={isDeleting}
-                                onClick={async () => {
-                                  await onDeleteRun(item.analysis_id);
-                                  setConfirmDeleteId(null);
-                                  if (
-                                    compareRuns &&
-                                    (compareRuns.baseline.analysis_id === item.analysis_id ||
-                                      compareRuns.target.analysis_id === item.analysis_id)
-                                  ) {
-                                    setCompareRuns(null);
-                                  }
-                                }}
-                                className="px-2 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px]"
+                                onClick={() => setConfirmDeleteId(item.analysis_id)}
+                                className="p-1.5 rounded-lg border border-border text-text-secondary hover:text-rose-500"
+                                aria-label={`Delete ${item.analysis_title}`}
                               >
-                                {isDeleting ? 'Deleting...' : 'Confirm Delete'}
+                                <Trash2 className="h-3.5 w-3.5" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="px-2 py-1 rounded-lg border border-border text-[11px] text-text-secondary"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(item.analysis_id)}
-                              className="p-1.5 rounded-lg border border-border text-text-secondary hover:text-rose-500"
-                              aria-label={`Delete ${item.analysis_title}`}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                            ))}
                         </div>
                       </td>
                     </tr>

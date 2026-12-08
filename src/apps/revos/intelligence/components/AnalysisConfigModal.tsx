@@ -7,8 +7,15 @@ import type {
   RIDataMaturityEvaluation,
   RIDeterministicKPIs,
   RIDomainId,
+  RIScopeType,
   RITimePeriod
 } from '../types/revenueIntelligence.types';
+import {
+  VISIBILITY_SCOPE_OPTIONS,
+  mapVisibilityScopeToRIScope,
+  type RevOSVisibilityContext,
+  type RevOSVisibilityScope
+} from '../../utils/visibilityScope';
 import { DOMAIN_LABELS, getReadinessLabel, getReadinessToneClass } from './riFormatters';
 
 interface AnalysisConfigModalProps {
@@ -19,6 +26,8 @@ interface AnalysisConfigModalProps {
   liveMaturity: RIDataMaturityEvaluation | null;
   isRunning: boolean;
   runningStageIndex: number;
+  visibilityCtx?: RevOSVisibilityContext | null;
+  currentVisibilityScope?: RevOSVisibilityScope;
   onExecute: (config: RIAnalysisConfigInput) => Promise<void>;
 }
 
@@ -46,15 +55,23 @@ export const AnalysisConfigModal: React.FC<AnalysisConfigModalProps> = ({
   liveMaturity,
   isRunning,
   runningStageIndex,
+  visibilityCtx,
+  currentVisibilityScope,
   onExecute
 }) => {
   const [config, setConfig] = useState<RIAnalysisConfigInput>(initialConfig);
 
   useEffect(() => {
     if (open) {
-      setConfig(initialConfig);
+      const defaultScopeType: RIScopeType | undefined = currentVisibilityScope
+        ? mapVisibilityScopeToRIScope(currentVisibilityScope)
+        : initialConfig.scope_type;
+      setConfig({
+        ...initialConfig,
+        ...(defaultScopeType ? { scope_type: defaultScopeType } : {})
+      });
     }
-  }, [open, initialConfig]);
+  }, [open, initialConfig, currentVisibilityScope]);
 
   // Prevent background scrolling and support ESC key to close modal
   useEffect(() => {
@@ -190,6 +207,38 @@ export const AnalysisConfigModal: React.FC<AnalysisConfigModalProps> = ({
             </div>
 
             {/* Scope + Time Period */}
+            {visibilityCtx && visibilityCtx.allowedScopes.length > 1 && (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-text-primary">
+                  Organizational Data Scope
+                </label>
+                <select
+                  value={
+                    config.scope_type ||
+                    mapVisibilityScopeToRIScope(currentVisibilityScope || visibilityCtx.defaultScope)
+                  }
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      scope_type: e.target.value as RIScopeType
+                    }))
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary focus:outline-none focus:border-accent"
+                >
+                  {VISIBILITY_SCOPE_OPTIONS.filter((opt) =>
+                    visibilityCtx.allowedScopes.includes(opt.value)
+                  ).map((opt) => (
+                    <option key={opt.riScope} value={opt.riScope}>
+                      {opt.label} — {opt.description}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-text-secondary">
+                  Only records authorized under your selected scope are aggregated and stamped onto this analysis run.
+                </p>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-text-primary">

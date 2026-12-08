@@ -5,10 +5,25 @@ import {
   loadCanonicalPipelinePortfolio
 } from '../../pipeline/services/pipelinePortfolioLoader';
 import {
+  getActiveRevOSOrganizationId,
   getScopedStorageItem,
   resolveAuthenticatedRevOSUserId,
+  subscribeRevOSOrgChange,
   subscribeRevOSUserChange
 } from '../../utils/userIsolation';
+import {
+  RevOSVisibilityContext,
+  RevOSVisibilityScope,
+  clampVisibilityScope,
+  getExplicitShareLevel,
+  isRecordVisibleInScope,
+  loadRevOSVisibilityContext
+} from '../../utils/visibilityScope';
+
+export interface DashboardFetchOptions {
+  scope?: RevOSVisibilityScope;
+  visibilityCtx?: RevOSVisibilityContext | null;
+}
 
 export type EngineBranchStatus = 'ready' | 'error' | 'permission_denied';
 
@@ -127,6 +142,8 @@ export type DashboardAdoptionState = 'first_time' | 'progressive' | 'active';
 
 export interface RevOSDashboardSnapshot {
   userId: string | null;
+  organizationId?: string | null;
+  scope?: RevOSVisibilityScope;
   fetchedAt: string;
   gtmos: EngineBranchResult<GtmosDashboardData>;
   leads: EngineBranchResult<LeadsDashboardData>;
@@ -1162,14 +1179,59 @@ function readScopedLeadHandoverSet(leadIds: string[], userId: string): Set<strin
   return result;
 }
 
+async function resolveDashboardScopeContext(
+  userId: string,
+  options?: DashboardFetchOptions
+): Promise<{
+  activeOrgId: string | null;
+  visibilityCtx: RevOSVisibilityContext | null;
+  effectiveScope: RevOSVisibilityScope;
+}> {
+  const activeOrgId = getActiveRevOSOrganizationId();
+  if (!activeOrgId) {
+    return {
+      activeOrgId: null,
+      visibilityCtx: null,
+      effectiveScope: options?.scope || 'my'
+    };
+  }
+
+  const visibilityCtx =
+    options?.visibilityCtx !== undefined
+      ? options.visibilityCtx
+      : await loadRevOSVisibilityContext({ userId, organizationId: activeOrgId });
+
+  const effectiveScope = visibilityCtx
+    ? clampVisibilityScope(
+        options?.scope || visibilityCtx.defaultScope,
+        visibilityCtx.allowedScopes,
+        visibilityCtx.defaultScope
+      )
+    : options?.scope || 'my';
+
+  return {
+    activeOrgId,
+    visibilityCtx,
+    effectiveScope
+  };
+}
+
 export async function fetchGtmosDashboardBranch(
-  userId: string
+  userId: string,
+  options?: DashboardFetchOptions
 ): Promise<EngineBranchResult<GtmosDashboardData>> {
   try {
-    const { data, error } = await supabase
+    const { activeOrgId, visibilityCtx, effectiveScope } = await resolveDashboardScopeContext(
+      userId,
+      options
+    );
+    let gtmosQuery = supabase
       .from('revos_gtmos_strategies')
-      .select('*')
-      .eq('creator_id', userId)
+      .select('*');
+    if (activeOrgId) {
+      gtmosQuery = gtmosQuery.eq('org_id', activeOrgId);
+    }
+    const { data, error } = await gtmosQuery
       .order('updated_at', { ascending: false });
 
     if (error) {
@@ -1177,9 +1239,25 @@ export async function fetchGtmosDashboardBranch(
       return { status: classified.status, errorMessage: classified.message, data: null };
     }
 
+    const scopedRows = (data || []).filter((row: any) => {
+      if (!visibilityCtx) return true;
+      return isRecordVisibleInScope(
+        {
+          id: row.id,
+          org_id: row.org_id,
+          owner_membership_id: row.owner_membership_id,
+          organizational_unit_id: row.organizational_unit_id,
+          creator_id: row.creator_id
+        },
+        effectiveScope,
+        visibilityCtx,
+        'gtmos_strategy'
+      );
+    });
+
     return {
       status: 'ready',
-      data: buildGtmosDashboardData(data || [])
+      data: buildGtmosDashboardData(scopedRows)
     };
   } catch (err: any) {
     const classified = classifyDashboardError(err);
@@ -1188,13 +1266,23 @@ export async function fetchGtmosDashboardBranch(
 }
 
 export async function fetchLeadsDashboardBranch(
-  userId: string
+  userId: string,
+  options?: DashboardFetchOptions
 ): Promise<EngineBranchResult<LeadsDashboardData>> {
   try {
-    const { data: leadRows, error: leadsError } = await supabase
+    const { activeOrgId, visibilityCtx, effectiveScope } = await resolveDashboardScopeContext(
+      userId,
+      options
+    );
+    let leadsQuery = supabase
       .from('mql_leads')
-      .select('id, campaign_id, first_name, last_name, email, company_name, job_title, status, lead_date, created_at, updated_at')
-      .eq('created_by', userId)
+      .select(
+        'id, campaign_id, first_name, last_name, email, company_name, job_title, status, lead_date, created_at, updated_at, org_id, owner_membership_id, organizational_unit_id, created_by'
+      );
+    if (activeOrgId) {
+      leadsQuery = leadsQuery.eq('org_id', activeOrgId);
+    }
+    const { data: leadRows, error: leadsError } = await leadsQuery
       .order('created_at', { ascending: false });
 
     if (leadsError) {
@@ -1202,7 +1290,19 @@ export async function fetchLeadsDashboardBranch(
       return { status: classified.status, errorMessage: classified.message, data: null };
     }
 
-    const ownedLeads = leadRows || [];
+    const ownedLeads = (leadRows || []).filter((l: any) => {
+      if (!visibilityCtx) return true;
+      if (isRecordVisibleInScope(l, effectiveScope, visibilityCtx, 'mql_lead')) {
+        return true;
+      }
+      if (
+        l.campaign_id &&
+        getExplicitShareLevel({ id: l.campaign_id }, visibilityCtx, 'mql_campaign')
+      ) {
+        return true;
+      }
+      return false;
+    });
     const ownedLeadIds = ownedLeads.map((l: any) => l.id).filter(Boolean);
 
     if (ownedLeadIds.length === 0) {
@@ -1225,12 +1325,10 @@ export async function fetchLeadsDashboardBranch(
       supabase
         .from('mql_sql_promotions')
         .select('lead_id, opportunity_id, status, promoted_at')
-        .eq('created_by', userId)
         .in('lead_id', ownedLeadIds),
       supabase
         .from('sql_opportunity_promotions')
         .select('lead_id, opportunity_id, status, promoted_at, updated_at')
-        .eq('created_by', userId)
         .in('lead_id', ownedLeadIds)
     ]);
 
@@ -1276,24 +1374,34 @@ export async function fetchLeadsDashboardBranch(
 }
 
 export async function fetchPipelineDashboardBranch(
-  userId: string
+  userId: string,
+  options?: DashboardFetchOptions
 ): Promise<EngineBranchResult<PipelineDashboardData>> {
   try {
+    const { activeOrgId, visibilityCtx, effectiveScope } = await resolveDashboardScopeContext(
+      userId,
+      options
+    );
     // Exact 1-to-1 parity with Pipeline Canvas ("PipelineOverviewCanvas"):
     // source opportunities exclusively from the canonical Pipeline Canvas portfolio loader.
-    const canvasItems = await loadCanonicalPipelinePortfolio({ forceRefresh: true });
+    const canvasItems = await loadCanonicalPipelinePortfolio({
+      forceRefresh: true,
+      scope: visibilityCtx ? effectiveScope : undefined,
+      visibilityContext: visibilityCtx
+    });
 
     if (canvasItems.length === 0) {
-      const [pipeProbe, oppProbe] = await Promise.all([
-        supabase
-          .from('pipeline_opportunities')
-          .select('pipeline_id', { count: 'exact', head: true })
-          .eq('created_by', userId),
-        supabase
-          .from('opportunities')
-          .select('id', { count: 'exact', head: true })
-          .eq('created_by', userId)
-      ]);
+      let pipeProbeQuery = supabase
+        .from('pipeline_opportunities')
+        .select('pipeline_id', { count: 'exact', head: true });
+      if (activeOrgId) pipeProbeQuery = pipeProbeQuery.eq('org_id', activeOrgId);
+
+      let oppProbeQuery = supabase
+        .from('opportunities')
+        .select('id', { count: 'exact', head: true });
+      if (activeOrgId) oppProbeQuery = oppProbeQuery.eq('org_id', activeOrgId);
+
+      const [pipeProbe, oppProbe] = await Promise.all([pipeProbeQuery, oppProbeQuery]);
       const probeError = pipeProbe.error || oppProbe.error;
       if (probeError) {
         const classified = classifyDashboardError(probeError);
@@ -1315,15 +1423,33 @@ let inMemorySnapshot: RevOSDashboardSnapshot | null = null;
 subscribeRevOSUserChange(() => {
   inMemorySnapshot = null;
 });
+subscribeRevOSOrgChange(() => {
+  inMemorySnapshot = null;
+});
 
-export function getCachedRevOSDashboardSnapshot(userId: string): RevOSDashboardSnapshot | null {
-  if (inMemorySnapshot && inMemorySnapshot.userId === userId) {
-    return inMemorySnapshot;
+export function getCachedRevOSDashboardSnapshot(
+  userId: string,
+  organizationId?: string | null,
+  scope?: RevOSVisibilityScope
+): RevOSDashboardSnapshot | null {
+  if (!inMemorySnapshot || inMemorySnapshot.userId !== userId) {
+    return null;
   }
-  return null;
+  if (
+    organizationId !== undefined &&
+    (inMemorySnapshot.organizationId ?? null) !== (organizationId ?? null)
+  ) {
+    return null;
+  }
+  if (scope !== undefined && inMemorySnapshot.scope !== scope) {
+    return null;
+  }
+  return inMemorySnapshot;
 }
 
-export async function fetchRevOSDashboardSnapshot(): Promise<RevOSDashboardSnapshot> {
+export async function fetchRevOSDashboardSnapshot(
+  options?: DashboardFetchOptions
+): Promise<RevOSDashboardSnapshot> {
   const userId = await resolveAuthenticatedRevOSUserId();
   const now = new Date().toISOString();
 
@@ -1335,6 +1461,8 @@ export async function fetchRevOSDashboardSnapshot(): Promise<RevOSDashboardSnaps
     };
     return {
       userId: null,
+      organizationId: null,
+      scope: 'my',
       fetchedAt: now,
       gtmos: unauthBranch,
       leads: unauthBranch,
@@ -1344,15 +1472,23 @@ export async function fetchRevOSDashboardSnapshot(): Promise<RevOSDashboardSnaps
     };
   }
 
+  const resolvedScope = await resolveDashboardScopeContext(userId, options);
+  const branchOptions: DashboardFetchOptions = {
+    scope: resolvedScope.effectiveScope,
+    visibilityCtx: resolvedScope.visibilityCtx
+  };
+
   const [gtmos, leads, pipeline] = await Promise.all([
-    fetchGtmosDashboardBranch(userId),
-    fetchLeadsDashboardBranch(userId),
-    fetchPipelineDashboardBranch(userId)
+    fetchGtmosDashboardBranch(userId, branchOptions),
+    fetchLeadsDashboardBranch(userId, branchOptions),
+    fetchPipelineDashboardBranch(userId, branchOptions)
   ]);
 
   const branches = { gtmos, leads, pipeline };
   const snapshot: RevOSDashboardSnapshot = {
     userId,
+    organizationId: resolvedScope.activeOrgId,
+    scope: resolvedScope.effectiveScope,
     fetchedAt: now,
     gtmos,
     leads,

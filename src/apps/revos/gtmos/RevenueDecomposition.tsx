@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Calculator, Target, Zap, TrendingUp, Save, BarChart3, Database, Loader2, Sparkles, RefreshCw } from 'lucide-react';
 import { GTMOSProject, RevenueDecompositionConfig, RevenueDecompositionData } from './types';
 import { supabase } from '../../../lib/supabase';
+import { getActiveRevOSOrganizationId } from '../utils/userIsolation';
 
 interface RevenueDecompositionProps {
   project: GTMOSProject;
@@ -13,8 +14,13 @@ interface RevenueDecompositionProps {
 
 const invokeGtmApi = async (action: string, payload: Record<string, any> = {}) => {
   if (!supabase) throw new Error("Supabase client is not initialized.");
+  const activeOrgId = getActiveRevOSOrganizationId();
   const { data, error } = await supabase.functions.invoke('gtmos-api', {
-    body: { action, ...payload }
+    body: {
+      action,
+      ...payload,
+      ...(activeOrgId && !('organization_id' in payload) ? { organization_id: activeOrgId } : {})
+    }
   });
   if (error) {
     console.error(`Supabase edge function error for action '${action}':`, error);
@@ -129,7 +135,10 @@ export const RevenueDecomposition: React.FC<RevenueDecompositionProps> = ({ proj
     updateProject({ revenueDecomposition: updatedData });
 
     try {
-      const response = await invokeGtmApi('generate-revenue-decomposition', { config });
+      const response = await invokeGtmApi('generate-revenue-decomposition', {
+        strategyId: project.id,
+        config
+      });
       
       const newRefinedData: RevenueDecompositionData = {
         config,

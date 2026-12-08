@@ -19,6 +19,7 @@ import {
 
 interface RecommendationsActionsTabProps {
   activeRun: RIAnalysisRun | null;
+  canEditRun?: boolean;
   actions: RIActionRecord[];
   mutatingRecommendationUid: string | null;
   mutatingActionUid: string | null;
@@ -78,6 +79,7 @@ const OUTCOME_CLASSES: RIOutcomeClassification[] = [
 
 export const RecommendationsActionsTab: React.FC<RecommendationsActionsTabProps> = ({
   activeRun,
+  canEditRun = true,
   actions,
   mutatingRecommendationUid,
   mutatingActionUid,
@@ -217,6 +219,12 @@ export const RecommendationsActionsTab: React.FC<RecommendationsActionsTabProps>
           </div>
         </div>
 
+        {!canEditRun && isSaved && (
+          <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 text-xs text-amber-700 dark:text-amber-300">
+            Read-Only View: This analysis run belongs to another team member and cannot be modified without explicit Edit permission.
+          </div>
+        )}
+
         {!isSaved && recommendations.length > 0 && (
           <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 text-xs text-amber-700 dark:text-amber-300">
             Save this analysis run first using the top "Save Insights" button before persisting Accept / Modify / Reject decisions.
@@ -256,53 +264,55 @@ export const RecommendationsActionsTab: React.FC<RecommendationsActionsTabProps>
                       <h3 className="text-sm font-bold text-text-primary">{rec.title}</h3>
                     </div>
 
-                    <div className="flex items-center gap-2 flex-wrap shrink-0">
-                      <button
-                        type="button"
-                        disabled={!isSaved || busy}
-                        onClick={() =>
-                          onDecideRecommendation({
-                            recommendation_uid: rec.recommendation_uid,
-                            decision_status: 'Accepted'
-                          })
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-bg-surface disabled:opacity-40"
-                      >
-                        <Check className="h-3 w-3" />
-                        Accept
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!isSaved || busy}
-                        onClick={() => openModify(rec)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:bg-bg-surface disabled:opacity-40"
-                      >
-                        <Edit3 className="h-3 w-3" />
-                        Modify
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!isSaved || busy}
-                        onClick={() =>
-                          onDecideRecommendation({
-                            recommendation_uid: rec.recommendation_uid,
-                            decision_status: 'Rejected'
-                          })
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-bg-surface disabled:opacity-40"
-                      >
-                        <X className="h-3 w-3" />
-                        Reject
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openActionModalFromRec(rec)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent text-black text-[11px] font-bold hover:opacity-90"
-                      >
-                        <Plus className="h-3 w-3" />
-                        Create Action
-                      </button>
-                    </div>
+                    {canEditRun && (
+                      <div className="flex items-center gap-2 flex-wrap shrink-0">
+                        <button
+                          type="button"
+                          disabled={!isSaved || busy}
+                          onClick={() =>
+                            onDecideRecommendation({
+                              recommendation_uid: rec.recommendation_uid,
+                              decision_status: 'Accepted'
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-bg-surface disabled:opacity-40"
+                        >
+                          <Check className="h-3 w-3" />
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!isSaved || busy}
+                          onClick={() => openModify(rec)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:bg-bg-surface disabled:opacity-40"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                          Modify
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!isSaved || busy}
+                          onClick={() =>
+                            onDecideRecommendation({
+                              recommendation_uid: rec.recommendation_uid,
+                              decision_status: 'Rejected'
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-bg-surface disabled:opacity-40"
+                        >
+                          <X className="h-3 w-3" />
+                          Reject
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openActionModalFromRec(rec)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent text-black text-[11px] font-bold hover:opacity-90"
+                        >
+                          <Plus className="h-3 w-3" />
+                          Create Action
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <p className="text-xs text-text-primary leading-relaxed">

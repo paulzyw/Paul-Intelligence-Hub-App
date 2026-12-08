@@ -5,11 +5,13 @@ import {
   OpportunityQualificationResult
 } from '../../types/opportunity_qualification';
 import {
+  getActiveRevOSOrganizationId,
   getActiveRevOSUserId,
   getScopedStorageItem,
   removeScopedStorageItem,
   resolveAuthenticatedRevOSUserId,
   setScopedStorageItem,
+  subscribeRevOSOrgChange,
   subscribeRevOSUserChange
 } from '../../utils/userIsolation';
 
@@ -17,6 +19,11 @@ let memoryOppRevenueMap: { userId: string; data: Record<string, number> } | null
 let memoryOppNameMap: { userId: string; data: Record<string, string> } | null = null;
 
 subscribeRevOSUserChange(() => {
+  memoryOppRevenueMap = null;
+  memoryOppNameMap = null;
+});
+
+subscribeRevOSOrgChange(() => {
   memoryOppRevenueMap = null;
   memoryOppNameMap = null;
 });
@@ -35,7 +42,6 @@ export class OpportunityDataService {
       .from('opportunities')
       .select('*')
       .eq('id', opportunityId)
-      .eq('created_by', userId)
       .maybeSingle();
     if (error || !data) return null;
     return { userId, opp: data };
@@ -49,9 +55,8 @@ export class OpportunityDataService {
     if (!userId) return null;
     const { data, error } = await supabase
       .from('opportunity_qualification_sessions')
-      .select('*, opportunities!inner(created_by)')
+      .select('*')
       .eq('id', sessionId)
-      .eq('opportunities.created_by', userId)
       .maybeSingle();
     if (error || !data) return null;
     return { userId, session: data as OpportunitySession };
@@ -69,13 +74,15 @@ export class OpportunityDataService {
     if (!owned) {
       throw new Error('Opportunity not found or access denied.');
     }
+    const activeOrgId = getActiveRevOSOrganizationId();
     const { data, error } = await supabase.functions.invoke('lead-qualification', {
       body: {
         action: 'create-opportunity-session',
         opportunity_id: opportunityId,
         sql_inheritance_data: options.sqlInheritanceData || {},
         revenue_motion: options.revenueMotion || 'Digital Solution Selling',
-        industry: options.industry || 'Enterprise Software'
+        industry: options.industry || 'Enterprise Software',
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
       }
     });
     if (error) throw error;
@@ -243,11 +250,13 @@ export class OpportunityDataService {
     }
 
     try {
+      const activeOrgId = getActiveRevOSOrganizationId();
       const { data, error } = await supabase.functions.invoke('lead-qualification', {
         body: {
           action: 'submit-opportunity-evidence',
           session_id: sessionId,
-          evidence
+          evidence,
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
       if (!error && data) return data;
@@ -320,13 +329,15 @@ export class OpportunityDataService {
     industry: string,
     evidenceQuestions: any[]
   ) {
+    const activeOrgId = getActiveRevOSOrganizationId();
     const { data, error } = await supabase.functions.invoke('lead-qualification', {
       body: {
         action: 'generate-opportunity-suggested-answers',
         opportunity_id: opportunityId,
         revenue_motion: revenueMotion,
         industry: industry,
-        evidence_questions: evidenceQuestions
+        evidence_questions: evidenceQuestions,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
       }
     });
     if (error) throw error;
@@ -345,10 +356,12 @@ export class OpportunityDataService {
       qualification_rules?: any;
     }
   ) {
+    const activeOrgId = getActiveRevOSOrganizationId();
     const { data, error } = await supabase.functions.invoke('lead-qualification', {
       body: {
         action: 'execute-opportunity-reasoning',
         session_id: sessionId,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {}),
         ...contexts
       }
     });
@@ -439,10 +452,12 @@ export class OpportunityDataService {
 
   // Retrieve Saved Assessment Results
   static async retrieveResult(sessionId: string) {
+    const activeOrgId = getActiveRevOSOrganizationId();
     const { data, error } = await supabase.functions.invoke('lead-qualification', {
       body: {
         action: 'retrieve-opportunity-qualification-result',
-        session_id: sessionId
+        session_id: sessionId,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
       }
     });
     if (error) throw error;
@@ -455,11 +470,13 @@ export class OpportunityDataService {
 
   // Promotion/Qualification Pipeline Execution
   static async promoteToOpportunity(opportunityId: string, sessionId: string) {
+    const activeOrgId = getActiveRevOSOrganizationId();
     const { data, error } = await supabase.functions.invoke('lead-qualification', {
       body: {
         action: 'promote-sql-to-opportunity',
         opportunity_id: opportunityId,
-        session_id: sessionId
+        session_id: sessionId,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
       }
     });
     if (error) throw error;
@@ -620,19 +637,19 @@ export class OpportunityDataService {
     };
 
     try {
+      const activeOrgId = getActiveRevOSOrganizationId();
+      let oppsQuery = supabase.from('opportunities').select('id, mql_reference_id, description');
+      let sqlPromosQuery = supabase.from('sql_opportunity_promotions').select('lead_id, opportunity_id');
+      let mqlPromosQuery = supabase.from('mql_sql_promotions').select('lead_id, opportunity_id');
+      if (activeOrgId) {
+        oppsQuery = oppsQuery.eq('org_id', activeOrgId);
+        sqlPromosQuery = sqlPromosQuery.eq('org_id', activeOrgId);
+        mqlPromosQuery = mqlPromosQuery.eq('org_id', activeOrgId);
+      }
       const [oppsRes, sqlPromosRes, mqlPromosRes] = await Promise.all([
-        supabase
-          .from('opportunities')
-          .select('id, mql_reference_id, description')
-          .eq('created_by', userId),
-        supabase
-          .from('sql_opportunity_promotions')
-          .select('lead_id, opportunity_id')
-          .eq('created_by', userId),
-        supabase
-          .from('mql_sql_promotions')
-          .select('lead_id, opportunity_id')
-          .eq('created_by', userId)
+        oppsQuery,
+        sqlPromosQuery,
+        mqlPromosQuery
       ]);
 
       const ownedOppIds = (oppsRes.data || []).map((o: any) => o.id).filter(Boolean);
@@ -710,19 +727,21 @@ export class OpportunityDataService {
     const nameMap: Record<string, string> = {};
 
     try {
+      const activeOrgId = getActiveRevOSOrganizationId();
+      let oppsQuery = supabase
+        .from('opportunities')
+        .select('id, mql_reference_id, opportunity_name, description, company_name');
+      let sqlPromosQuery = supabase.from('sql_opportunity_promotions').select('lead_id, opportunity_id');
+      let mqlPromosQuery = supabase.from('mql_sql_promotions').select('lead_id, opportunity_id');
+      if (activeOrgId) {
+        oppsQuery = oppsQuery.eq('org_id', activeOrgId);
+        sqlPromosQuery = sqlPromosQuery.eq('org_id', activeOrgId);
+        mqlPromosQuery = mqlPromosQuery.eq('org_id', activeOrgId);
+      }
       const [oppsRes, sqlPromosRes, mqlPromosRes] = await Promise.all([
-        supabase
-          .from('opportunities')
-          .select('id, mql_reference_id, opportunity_name, description, company_name')
-          .eq('created_by', userId),
-        supabase
-          .from('sql_opportunity_promotions')
-          .select('lead_id, opportunity_id')
-          .eq('created_by', userId),
-        supabase
-          .from('mql_sql_promotions')
-          .select('lead_id, opportunity_id')
-          .eq('created_by', userId)
+        oppsQuery,
+        sqlPromosQuery,
+        mqlPromosQuery
       ]);
 
       const ownedOppIds = (oppsRes.data || []).map((o: any) => o.id).filter(Boolean);
@@ -839,16 +858,14 @@ export class OpportunityDataService {
         business_segment: formData.business_segment ?? null,
         product_solution: formData.product_solution ?? null
       })
-      .eq('id', opportunityId)
-      .eq('created_by', userId);
+      .eq('id', opportunityId);
 
     if (oppError) {
       if (isMissingColumnError(oppError)) {
         const { error: fallbackOppError } = await supabase
           .from('opportunities')
           .update(baseOppUpdate)
-          .eq('id', opportunityId)
-          .eq('created_by', userId);
+          .eq('id', opportunityId);
         if (fallbackOppError) {
           console.error('Error updating opportunities record (fallback):', fallbackOppError);
         }
@@ -1576,10 +1593,12 @@ export class OpportunityDataService {
       const userId = await resolveAuthenticatedRevOSUserId();
       if (!userId) return [];
 
-      const { data: opps, error: oppsErr } = await supabase
-        .from('opportunities')
-        .select('id')
-        .eq('created_by', userId);
+      const activeOrgId = getActiveRevOSOrganizationId();
+      let oppsQuery = supabase.from('opportunities').select('id');
+      if (activeOrgId) {
+        oppsQuery = oppsQuery.eq('org_id', activeOrgId);
+      }
+      const { data: opps, error: oppsErr } = await oppsQuery;
       if (oppsErr || !opps || opps.length === 0) return [];
 
       const ownedOppIds = opps.map((o: any) => o.id).filter(Boolean);

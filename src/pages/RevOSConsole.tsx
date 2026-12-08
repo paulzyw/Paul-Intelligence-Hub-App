@@ -33,6 +33,8 @@ import {
   isWithinExpirationDate
 } from '../apps/revos/dashboard/services/geminiUsageService';
 import { AiCreditDefinitionSection } from '../apps/revos/components/AiCreditDefinitionSection';
+import { ConsoleEnterpriseOrgsPanel } from '../apps/revos/components/ConsoleEnterpriseOrgsPanel';
+import { ConsoleOrgLicensesPanel } from '../apps/revos/components/ConsoleOrgLicensesPanel';
 import {
   BackendAdminIdentity,
   REVOS_FEATURE_OPTIONS,
@@ -472,14 +474,13 @@ export function RevOSConsole() {
                       onClick={() => setActiveTab('orgs')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
                         activeTab === 'orgs' 
-                          ? 'bg-accent text-black' 
-                          : 'text-text-secondary opacity-60 cursor-not-allowed hover:bg-transparent'
+                          ? 'bg-accent text-black shadow-md shadow-accent/20' 
+                          : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
                       }`}
-                      disabled
                     >
                       <Database size={16} className="shrink-0" />
                       <span className="flex-1 text-left truncate">Enterprise Orgs</span>
-                      <span className="text-[8px] tracking-wide bg-border px-1.5 py-0.5 rounded uppercase font-black shrink-0">Hold</span>
+                      <ChevronRight size={14} className="ml-auto opacity-70 shrink-0" />
                     </button>
 
                     <button
@@ -487,14 +488,13 @@ export function RevOSConsole() {
                       onClick={() => setActiveTab('licenses')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
                         activeTab === 'licenses' 
-                          ? 'bg-accent text-black' 
-                          : 'text-text-secondary opacity-60 cursor-not-allowed hover:bg-transparent'
+                          ? 'bg-accent text-black shadow-md shadow-accent/20' 
+                          : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
                       }`}
-                      disabled
                     >
                       <Sliders size={16} className="shrink-0" />
                       <span className="flex-1 text-left truncate">Licenses & Quotas</span>
-                      <span className="text-[8px] tracking-wide bg-border px-1.5 py-0.5 rounded uppercase font-black shrink-0">Hold</span>
+                      <ChevronRight size={14} className="ml-auto opacity-70 shrink-0" />
                     </button>
 
                     <button
@@ -569,14 +569,13 @@ export function RevOSConsole() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('orgs')}
-                    title="Enterprise Orgs (Hold)"
-                    aria-label="Enterprise Orgs (Hold)"
+                    title="Enterprise Orgs"
+                    aria-label="Enterprise Orgs"
                     className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
                       activeTab === 'orgs'
-                        ? 'bg-accent text-black'
-                        : 'text-text-secondary opacity-50 cursor-not-allowed hover:bg-transparent'
+                        ? 'bg-accent text-black shadow-md shadow-accent/20'
+                        : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
                     }`}
-                    disabled
                   >
                     <Database size={16} />
                   </button>
@@ -584,14 +583,13 @@ export function RevOSConsole() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('licenses')}
-                    title="Licenses & Quotas (Hold)"
-                    aria-label="Licenses & Quotas (Hold)"
+                    title="Licenses & Quotas"
+                    aria-label="Licenses & Quotas"
                     className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
                       activeTab === 'licenses'
-                        ? 'bg-accent text-black'
-                        : 'text-text-secondary opacity-50 cursor-not-allowed hover:bg-transparent'
+                        ? 'bg-accent text-black shadow-md shadow-accent/20'
+                        : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
                     }`}
-                    disabled
                   >
                     <Sliders size={16} />
                   </button>
@@ -1013,6 +1011,12 @@ export function RevOSConsole() {
                 <AiCreditDefinitionSection userId={user?.id} />
               </div>
             )}
+
+            {/* 3. ENTERPRISE ORGS WORKSPACE */}
+            {activeTab === 'orgs' && <ConsoleEnterpriseOrgsPanel />}
+
+            {/* 4. LICENSES & QUOTAS WORKSPACE */}
+            {activeTab === 'licenses' && <ConsoleOrgLicensesPanel />}
 
           </main>
         </div>

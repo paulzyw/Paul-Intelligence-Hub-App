@@ -1,5 +1,5 @@
 import { supabase } from '../../../../lib/supabase';
-import { getScopedStorageItem } from '../../utils/userIsolation';
+import { getActiveRevOSOrganizationId, getScopedStorageItem } from '../../utils/userIsolation';
 import {
   clearRevenueIntelligenceScopedState,
   isValidAuthenticatedRevOSUserId,
@@ -23,6 +23,7 @@ import type {
   RIPriority,
   RIRecommendationDecisionStatus,
   RIRecommendationRecord,
+  RIScopeType,
   RITargetDomain,
   RIUserFeedbackRecord
 } from '../types/revenueIntelligence.types';
@@ -177,7 +178,12 @@ async function invokeRevenueIntelligence<T>(
     throw new Error('Active authenticated session token is required.');
   }
 
-  const bodyPayload: Record<string, unknown> = { action, ...payload };
+  const activeOrgId = getActiveRevOSOrganizationId();
+  const bodyPayload: Record<string, unknown> = {
+    action,
+    ...payload,
+    ...(activeOrgId && !('organization_id' in payload) ? { organization_id: activeOrgId } : {})
+  };
   if (includeCanvasContext) {
     bodyPayload.client_context = collectUserScopedCanvasContext(scope.userId);
   }
@@ -200,23 +206,53 @@ async function invokeRevenueIntelligence<T>(
 export const revenueIntelligenceService = {
   async evaluateReadiness(
     config?: Partial<RIAnalysisConfigInput>,
-    expectedUserId?: string | null
-  ): Promise<{ kpis: RIDeterministicKPIs; maturity: RIDataMaturityEvaluation }> {
+    expectedUserId?: string | null,
+    scopeType?: RIScopeType
+  ): Promise<{
+    kpis: RIDeterministicKPIs;
+    maturity: RIDataMaturityEvaluation;
+    scope_type?: RIScopeType;
+    allowed_scope_types?: RIScopeType[];
+  }> {
+    const resolvedScope = scopeType || config?.scope_type;
     const resp = await invokeRevenueIntelligence<{
       status: string;
       kpis: RIDeterministicKPIs;
       maturity: RIDataMaturityEvaluation;
-    }>('evaluate_readiness', { config: config || {} }, expectedUserId, true);
-    return { kpis: resp.kpis, maturity: resp.maturity };
+      scope_type?: RIScopeType;
+      allowed_scope_types?: RIScopeType[];
+    }>(
+      'evaluate_readiness',
+      {
+        config: config || {},
+        ...(resolvedScope ? { scope_type: resolvedScope } : {})
+      },
+      expectedUserId,
+      true
+    );
+    return {
+      kpis: resp.kpis,
+      maturity: resp.maturity,
+      scope_type: resp.scope_type,
+      allowed_scope_types: resp.allowed_scope_types
+    };
   },
 
   async runAnalysis(
     config: RIAnalysisConfigInput,
-    expectedUserId?: string | null
+    expectedUserId?: string | null,
+    scopeType?: RIScopeType
   ): Promise<RIAnalysisRun> {
+    const resolvedScope = scopeType || config.scope_type;
     const resp = await invokeRevenueIntelligence<{ status: string; run: RIAnalysisRun }>(
       'run_analysis',
-      { config },
+      {
+        config: {
+          ...config,
+          ...(resolvedScope ? { scope_type: resolvedScope } : {})
+        },
+        ...(resolvedScope ? { scope_type: resolvedScope } : {})
+      },
       expectedUserId,
       true
     );
@@ -226,23 +262,33 @@ export const revenueIntelligenceService = {
   async saveAnalysis(
     run: RIAnalysisRun,
     customTitle?: string,
-    expectedUserId?: string | null
+    expectedUserId?: string | null,
+    scopeType?: RIScopeType
   ): Promise<RIAnalysisRun> {
-    const payloadRun: RIAnalysisRun = customTitle?.trim()
-      ? { ...run, analysis_title: customTitle.trim() }
-      : run;
+    const resolvedScope = scopeType || run.scope_type;
+    const payloadRun: RIAnalysisRun = {
+      ...run,
+      ...(customTitle?.trim() ? { analysis_title: customTitle.trim() } : {}),
+      ...(resolvedScope ? { scope_type: resolvedScope } : {})
+    };
     const resp = await invokeRevenueIntelligence<{ status: string; run: RIAnalysisRun }>(
       'save_analysis',
-      { run: payloadRun },
+      {
+        run: payloadRun,
+        ...(resolvedScope ? { scope_type: resolvedScope } : {})
+      },
       expectedUserId
     );
     return resp.run;
   },
 
-  async listSavedAnalyses(expectedUserId?: string | null): Promise<RIAnalysisRunListItem[]> {
+  async listSavedAnalyses(
+    expectedUserId?: string | null,
+    scopeType?: RIScopeType
+  ): Promise<RIAnalysisRunListItem[]> {
     const resp = await invokeRevenueIntelligence<{ status: string; analyses: RIAnalysisRunListItem[] }>(
       'list_saved_analyses',
-      {},
+      scopeType ? { scope_type: scopeType } : {},
       expectedUserId
     );
     return resp.analyses || [];
@@ -288,10 +334,13 @@ export const revenueIntelligenceService = {
     return resp.recommendation;
   },
 
-  async listActions(expectedUserId?: string | null): Promise<RIActionRecord[]> {
+  async listActions(
+    expectedUserId?: string | null,
+    scopeType?: RIScopeType
+  ): Promise<RIActionRecord[]> {
     const resp = await invokeRevenueIntelligence<{ status: string; actions: RIActionRecord[] }>(
       'list_actions',
-      {},
+      scopeType ? { scope_type: scopeType } : {},
       expectedUserId
     );
     return resp.actions || [];

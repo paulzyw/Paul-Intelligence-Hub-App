@@ -1,9 +1,11 @@
 import { supabase } from '@/src/lib/supabase';
 import {
+  getActiveRevOSOrganizationId,
   getScopedStorageItem,
   removeScopedStorageItem,
   resolveAuthenticatedRevOSUserId,
   setScopedStorageItem,
+  subscribeRevOSOrgChange,
   subscribeRevOSUserChange
 } from '../../utils/userIsolation';
 
@@ -15,12 +17,20 @@ export interface MQLSQLPromotion {
   promoted_at?: string;
   promoted_by?: string;
   created_by?: string;
+  org_id?: string | null;
+  owner_membership_id?: string | null;
+  organizational_unit_id?: string | null;
 }
 
 let memoryPromotedLeadIds: { userId: string; ids: string[] } | null = null;
 let memorySqlOpportunityPromotedLeadIds: { userId: string; ids: string[] } | null = null;
 
 subscribeRevOSUserChange(() => {
+  memoryPromotedLeadIds = null;
+  memorySqlOpportunityPromotedLeadIds = null;
+});
+
+subscribeRevOSOrgChange(() => {
   memoryPromotedLeadIds = null;
   memorySqlOpportunityPromotedLeadIds = null;
 });
@@ -86,11 +96,15 @@ export class PromotionDataService {
   static async getPromotedLeadIds(): Promise<string[]> {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return [];
+    const activeOrgId = getActiveRevOSOrganizationId();
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('mql_sql_promotions')
-        .select('lead_id')
-        .eq('created_by', userId);
+        .select('lead_id');
+      if (activeOrgId) {
+        query = query.eq('org_id', activeOrgId);
+      }
+      const { data, error } = await query;
 
       if (error) {
         console.warn('mql_sql_promotions table fetch:', error.message);
@@ -112,11 +126,15 @@ export class PromotionDataService {
   static async getMqlSqlPromotions(): Promise<any[]> {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return [];
+    const activeOrgId = getActiveRevOSOrganizationId();
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('mql_sql_promotions')
-        .select('*')
-        .eq('created_by', userId);
+        .select('*');
+      if (activeOrgId) {
+        query = query.eq('org_id', activeOrgId);
+      }
+      const { data, error } = await query;
 
       if (error) {
         console.warn('mql_sql_promotions table fetch:', error.message);
@@ -141,7 +159,6 @@ export class PromotionDataService {
         .from('mql_sql_promotions')
         .select('id')
         .eq('lead_id', leadId)
-        .eq('created_by', userId)
         .limit(1);
 
       if (error) {
@@ -151,6 +168,63 @@ export class PromotionDataService {
     } catch {
       return false;
     }
+  }
+
+  private static async resolveParentOwnership(params: {
+    userId: string;
+    leadId?: string | null;
+    opportunityId?: string | null;
+  }): Promise<{
+    created_by: string;
+    org_id?: string | null;
+    owner_membership_id?: string | null;
+    organizational_unit_id?: string | null;
+  }> {
+    const activeOrgId = getActiveRevOSOrganizationId();
+    let parentRow: any = null;
+
+    if (params.opportunityId && isValidUuid(params.opportunityId)) {
+      const { data } = await supabase
+        .from('opportunities')
+        .select('created_by, org_id, owner_membership_id, organizational_unit_id')
+        .eq('id', params.opportunityId)
+        .maybeSingle();
+      if (data) parentRow = data;
+    }
+    if (!parentRow && params.leadId && isValidUuid(params.leadId)) {
+      const { data } = await supabase
+        .from('mql_leads')
+        .select('created_by, org_id, owner_membership_id, organizational_unit_id')
+        .eq('id', params.leadId)
+        .maybeSingle();
+      if (data) parentRow = data;
+    }
+
+    const orgId = parentRow?.org_id || activeOrgId || null;
+    let ownerMembershipId = parentRow?.owner_membership_id || null;
+    let unitId = parentRow?.organizational_unit_id || null;
+
+    if (!ownerMembershipId && orgId) {
+      try {
+        const { data: mem } = await supabase
+          .from('organization_memberships')
+          .select('id, organizational_unit_id')
+          .eq('organization_id', orgId)
+          .eq('user_id', params.userId)
+          .eq('status', 'active')
+          .maybeSingle();
+        if (mem?.id) {
+          ownerMembershipId = String(mem.id);
+          unitId = mem.organizational_unit_id ? String(mem.organizational_unit_id) : unitId;
+        }
+      } catch {}
+    }
+
+    return {
+      created_by: parentRow?.created_by || params.userId,
+      ...(orgId ? { org_id: orgId } : {}),
+      ...(ownerMembershipId ? { owner_membership_id: ownerMembershipId, organizational_unit_id: unitId ?? null } : {})
+    };
   }
 
   /**
@@ -166,23 +240,47 @@ export class PromotionDataService {
       if (memoryPromotedLeadIds?.userId === userId && !memoryPromotedLeadIds.ids.includes(leadId)) {
         memoryPromotedLeadIds.ids.push(leadId);
       }
-      const { error } = await supabase
+
+      const ownership = await this.resolveParentOwnership({ userId, leadId, opportunityId });
+      const { data: existing } = await supabase
         .from('mql_sql_promotions')
-        .upsert(
-          [
+        .select('id, created_by')
+        .eq('lead_id', leadId)
+        .maybeSingle();
+
+      if (existing?.id) {
+        const { error } = await supabase
+          .from('mql_sql_promotions')
+          .update({
+            opportunity_id: opportunityId,
+            status: 'Promoted',
+            promotion_date: dateToSave,
+            ...(ownership.owner_membership_id
+              ? {
+                  owner_membership_id: ownership.owner_membership_id,
+                  organizational_unit_id: ownership.organizational_unit_id ?? null
+                }
+              : {})
+          })
+          .eq('id', existing.id);
+        if (error) {
+          console.warn('Error updating promoted lead in Supabase:', error.message);
+        }
+      } else {
+        const { error } = await supabase
+          .from('mql_sql_promotions')
+          .insert([
             {
               lead_id: leadId,
               opportunity_id: opportunityId,
               status: 'Promoted',
               promotion_date: dateToSave,
-              created_by: userId
+              ...ownership
             }
-          ],
-          { onConflict: 'lead_id' }
-        );
-
-      if (error) {
-        console.warn('Error promoting lead in Supabase (will succeed once migration runs):', error.message);
+          ]);
+        if (error) {
+          console.warn('Error promoting lead in Supabase (will succeed once migration runs):', error.message);
+        }
       }
       return true;
     } catch (err) {
@@ -208,8 +306,7 @@ export class PromotionDataService {
       const { error } = await supabase
         .from('mql_sql_promotions')
         .delete()
-        .eq('lead_id', leadId)
-        .eq('created_by', userId);
+        .eq('lead_id', leadId);
 
       if (error) {
         console.error('Error unpromoting lead in Supabase:', error);
@@ -236,8 +333,7 @@ export class PromotionDataService {
       const { error } = await supabase
         .from('sql_opportunity_promotions')
         .delete()
-        .eq('opportunity_id', opportunityId)
-        .eq('created_by', userId);
+        .eq('opportunity_id', opportunityId);
 
       if (error) {
         console.error('Error unpromoting SQL opportunity in Supabase:', error);
@@ -258,11 +354,15 @@ export class PromotionDataService {
   static async getSqlOpportunityPromotedLeadIds(): Promise<string[]> {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return [];
+    const activeOrgId = getActiveRevOSOrganizationId();
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('sql_opportunity_promotions')
-        .select('lead_id, opportunity_id')
-        .eq('created_by', userId);
+        .select('lead_id, opportunity_id');
+      if (activeOrgId) {
+        query = query.eq('org_id', activeOrgId);
+      }
+      const { data, error } = await query;
 
       if (error) {
         console.warn('sql_opportunity_promotions table fetch:', error.message);
@@ -285,11 +385,15 @@ export class PromotionDataService {
   static async getSqlOpportunityPromotions(): Promise<any[]> {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return [];
+    const activeOrgId = getActiveRevOSOrganizationId();
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('sql_opportunity_promotions')
-        .select('*')
-        .eq('created_by', userId);
+        .select('*');
+      if (activeOrgId) {
+        query = query.eq('org_id', activeOrgId);
+      }
+      const { data, error } = await query;
 
       if (error) {
         console.warn('sql_opportunity_promotions table fetch:', error.message);
@@ -308,11 +412,15 @@ export class PromotionDataService {
   static async getSqlOpportunityPromotedOppIds(): Promise<string[]> {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return [];
+    const activeOrgId = getActiveRevOSOrganizationId();
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('sql_opportunity_promotions')
-        .select('opportunity_id')
-        .eq('created_by', userId);
+        .select('opportunity_id');
+      if (activeOrgId) {
+        query = query.eq('org_id', activeOrgId);
+      }
+      const { data, error } = await query;
 
       if (error) {
         console.warn('sql_opportunity_promotions table fetch:', error.message);
@@ -344,7 +452,6 @@ export class PromotionDataService {
           .from('sql_opportunity_promotions')
           .select('id, status')
           .eq('lead_id', leadId)
-          .eq('created_by', userId)
           .maybeSingle();
 
         if (!error && data) {
@@ -359,7 +466,6 @@ export class PromotionDataService {
           .from('sql_opportunity_promotions')
           .select('id, status, lead_id')
           .eq('opportunity_id', opportunityId)
-          .eq('created_by', userId)
           .maybeSingle();
 
         if (!error && data) {
@@ -398,7 +504,6 @@ export class PromotionDataService {
         .from('opportunities')
         .select('mql_reference_id')
         .eq('id', opportunityId)
-        .eq('created_by', userId)
         .maybeSingle();
 
       if (opp?.mql_reference_id) {
@@ -409,7 +514,6 @@ export class PromotionDataService {
         .from('mql_sql_promotions')
         .select('lead_id')
         .eq('opportunity_id', opportunityId)
-        .eq('created_by', userId)
         .maybeSingle();
 
       if (mqlPromo?.lead_id) {
@@ -433,6 +537,7 @@ export class PromotionDataService {
     if (!leadId && !opportunityId) return false;
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return false;
+    const activeOrgId = getActiveRevOSOrganizationId();
 
     if (leadId) setScopedStorageItem(`sql_opp_promoted_lead_${leadId}`, 'true', userId);
     if (opportunityId) {
@@ -455,24 +560,53 @@ export class PromotionDataService {
       memorySqlOpportunityPromotedLeadIds.ids.push(leadId);
     }
 
-    const payload = {
-      lead_id: leadId || null,
-      opportunity_id: opportunityId || null,
-      status: 'Promoted',
-      promoted_at: new Date().toISOString(),
-      promoted_by: 'Sales Representative',
-      notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
-      updated_at: new Date().toISOString(),
-      created_by: userId
-    };
-
     try {
-      const { error } = await supabase
-        .from('sql_opportunity_promotions')
-        .upsert(payload, { onConflict: 'opportunity_id' });
+      const ownership = await this.resolveParentOwnership({ userId, leadId, opportunityId });
+      const { data: existing } = isValidUuid(opportunityId)
+        ? await supabase
+            .from('sql_opportunity_promotions')
+            .select('id')
+            .eq('opportunity_id', opportunityId)
+            .maybeSingle()
+        : { data: null };
 
-      if (error) {
-        console.warn('sql_opportunity_promotions upsert note (will succeed once SQL migration is run in Supabase):', error.message);
+      if (existing?.id) {
+        const { error } = await supabase
+          .from('sql_opportunity_promotions')
+          .update({
+            lead_id: leadId || null,
+            status: 'Promoted',
+            promoted_at: new Date().toISOString(),
+            promoted_by: 'Sales Representative',
+            notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
+            updated_at: new Date().toISOString(),
+            ...(ownership.owner_membership_id
+              ? {
+                  owner_membership_id: ownership.owner_membership_id,
+                  organizational_unit_id: ownership.organizational_unit_id ?? null
+                }
+              : {})
+          })
+          .eq('id', existing.id);
+        if (error) {
+          console.warn('sql_opportunity_promotions update note:', error.message);
+        }
+      } else {
+        const { error } = await supabase
+          .from('sql_opportunity_promotions')
+          .insert({
+            lead_id: leadId || null,
+            opportunity_id: opportunityId || null,
+            status: 'Promoted',
+            promoted_at: new Date().toISOString(),
+            promoted_by: 'Sales Representative',
+            notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
+            updated_at: new Date().toISOString(),
+            ...ownership
+          });
+        if (error) {
+          console.warn('sql_opportunity_promotions insert note (will succeed once SQL migration is run in Supabase):', error.message);
+        }
       }
     } catch (e) {
       console.warn('sql_opportunity_promotions upsert exception:', e);
@@ -488,7 +622,7 @@ export class PromotionDataService {
   }
 
   /**
-   * Check if an owned opportunity has been promoted in Supabase dedicated table
+   * Check if an accessible opportunity has been promoted in Supabase dedicated table
    */
   static async isOpportunityPromoted(opportunityId: string): Promise<boolean> {
     if (!opportunityId) return false;
@@ -506,7 +640,6 @@ export class PromotionDataService {
         .from('opportunity_promotions')
         .select('id, promotion_status')
         .eq('opportunity_id', opportunityId)
-        .eq('created_by', userId)
         .maybeSingle();
 
       if (!error && data) {
@@ -522,7 +655,6 @@ export class PromotionDataService {
         .from('opportunities')
         .select('id')
         .eq('id', opportunityId)
-        .eq('created_by', userId)
         .maybeSingle();
       if (!opp) return false;
 
@@ -542,7 +674,7 @@ export class PromotionDataService {
   }
 
   /**
-   * Get promotion record for an owned opportunity
+   * Get promotion record for an accessible opportunity
    */
   static async getOpportunityPromotion(opportunityId: string): Promise<any | null> {
     if (!opportunityId) return null;
@@ -555,7 +687,6 @@ export class PromotionDataService {
           .from('opportunity_promotions')
           .select('*')
           .eq('opportunity_id', opportunityId)
-          .eq('created_by', userId)
           .maybeSingle();
 
         if (!error && data) {
@@ -592,28 +723,58 @@ export class PromotionDataService {
     if (!opportunityId) return false;
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return false;
+    const activeOrgId = getActiveRevOSOrganizationId();
 
     setScopedStorageItem(`oq_promoted_${opportunityId}`, 'true', userId);
     setScopedStorageItem(`oq_promotion_date_${opportunityId}`, promotionDate, userId);
 
-    const payload = {
-      opportunity_id: opportunityId,
-      session_id: sessionId || null,
-      promotion_date: promotionDate,
-      promotion_status: 'Promoted to Opportunity',
-      promoted_by: 'Sales Representative',
-      notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
-      updated_at: new Date().toISOString(),
-      created_by: userId
-    };
-
     try {
-      const { error } = await supabase
-        .from('opportunity_promotions')
-        .upsert(payload, { onConflict: 'opportunity_id' });
+      const ownership = await this.resolveParentOwnership({ userId, opportunityId });
+      const { data: existing } = isValidUuid(opportunityId)
+        ? await supabase
+            .from('opportunity_promotions')
+            .select('id')
+            .eq('opportunity_id', opportunityId)
+            .maybeSingle()
+        : { data: null };
 
-      if (error) {
-        console.warn('Direct opportunity_promotions upsert note (will succeed once migration runs):', error.message);
+      if (existing?.id) {
+        const { error } = await supabase
+          .from('opportunity_promotions')
+          .update({
+            session_id: sessionId || null,
+            promotion_date: promotionDate,
+            promotion_status: 'Promoted to Opportunity',
+            promoted_by: 'Sales Representative',
+            notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
+            updated_at: new Date().toISOString(),
+            ...(ownership.owner_membership_id
+              ? {
+                  owner_membership_id: ownership.owner_membership_id,
+                  organizational_unit_id: ownership.organizational_unit_id ?? null
+                }
+              : {})
+          })
+          .eq('id', existing.id);
+        if (error) {
+          console.warn('Direct opportunity_promotions update note:', error.message);
+        }
+      } else {
+        const { error } = await supabase
+          .from('opportunity_promotions')
+          .insert({
+            opportunity_id: opportunityId,
+            session_id: sessionId || null,
+            promotion_date: promotionDate,
+            promotion_status: 'Promoted to Opportunity',
+            promoted_by: 'Sales Representative',
+            notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
+            updated_at: new Date().toISOString(),
+            ...ownership
+          });
+        if (error) {
+          console.warn('Direct opportunity_promotions insert note (will succeed once migration runs):', error.message);
+        }
       }
     } catch (e) {
       console.warn('opportunity_promotions upsert exception:', e);
@@ -624,7 +785,6 @@ export class PromotionDataService {
         .from('opportunities')
         .select('id')
         .eq('id', opportunityId)
-        .eq('created_by', userId)
         .maybeSingle();
       if (!opp) return true;
 

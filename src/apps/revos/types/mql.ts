@@ -1,6 +1,8 @@
 export interface MQLCampaign {
   id: string;
   org_id: string;
+  owner_membership_id?: string | null;
+  organizational_unit_id?: string | null;
   name: string;
   objective?: string;
   target_market?: string;
@@ -10,11 +12,17 @@ export interface MQLCampaign {
   created_by?: string;
   created_at: string;
   updated_at: string;
+  access_mode?: 'owner' | 'org_admin' | 'edit_share' | 'view_share' | 'hierarchy_view';
+  can_edit?: boolean;
+  can_delete?: boolean;
+  can_reassign?: boolean;
 }
 
 export interface MQLLead {
   id: string;
   org_id: string;
+  owner_membership_id?: string | null;
+  organizational_unit_id?: string | null;
   campaign_id: string;
   first_name?: string;
   last_name?: string;
@@ -41,6 +49,10 @@ export interface MQLLead {
   handover_status?: string;
   qualification_result?: any;
   evidence?: any;
+  access_mode?: 'owner' | 'org_admin' | 'edit_share' | 'view_share' | 'hierarchy_view';
+  can_edit?: boolean;
+  can_delete?: boolean;
+  can_reassign?: boolean;
 }
 
 export interface MQLEvidenceAssessment {

@@ -1,17 +1,35 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { UserProfile, UserRole } from '../types';
-import { setActiveRevOSUserId } from '../apps/revos/utils/userIsolation';
 import {
+  getScopedStorageItem,
+  removeScopedStorageItem,
+  setActiveRevOSOrganizationId,
+  setActiveRevOSUserId,
+  setScopedStorageItem
+} from '../apps/revos/utils/userIsolation';
+import {
+  AvailableOrganizationContext,
   resolveSessionContextBackend,
   RevosAccountStatus,
   RevosOrganizationInfo
 } from '../apps/revos/services/authAdminService';
+import type {
+  OrganizationMembershipRecord,
+  OrganizationSubscriptionRecord
+} from '../apps/revos/types/uoam';
 
 interface ResolvedAuthSnapshot {
   profile: UserProfile | null;
   accountStatus: RevosAccountStatus;
   organization: RevosOrganizationInfo | null;
+  activeMembership: OrganizationMembershipRecord | null;
+  availableOrganizations: AvailableOrganizationContext[];
+  orgRoleKeys: string[];
+  orgPermissions: string[];
+  subscription: OrganizationSubscriptionRecord | null;
+  engineEntitlements: Record<string, boolean>;
+  licenseAllocated: boolean;
   entitlements: string[];
   authorized: boolean;
   authorizationCode: string | null;
@@ -24,15 +42,24 @@ interface AuthContextType {
   loading: boolean;
   accountStatus: RevosAccountStatus;
   organization: RevosOrganizationInfo | null;
+  activeMembership: OrganizationMembershipRecord | null;
+  availableOrganizations: AvailableOrganizationContext[];
+  orgRoleKeys: string[];
+  orgPermissions: string[];
+  subscription: OrganizationSubscriptionRecord | null;
+  engineEntitlements: Record<string, boolean>;
+  licenseAllocated: boolean;
   entitlements: string[];
   authorized: boolean;
   authorizationCode: string | null;
   authorizationMessage: string | null;
   hasRole: (roles: UserRole[]) => boolean;
   hasEntitlement: (featureKey: string) => boolean;
+  hasOrgPermission: (permissionKey: string) => boolean;
   isSuperAdmin: () => boolean;
   isRevOSAdmin: () => boolean;
   refreshAuthContext: () => Promise<void>;
+  switchOrganization: (organizationId: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -52,11 +79,20 @@ const normalizeRole = (raw: unknown): UserRole => {
   return VALID_ROLES.has(candidate) ? candidate : 'free_user';
 };
 
+const ACTIVE_ORG_PREF_KEY = 'active_org_id';
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [accountStatus, setAccountStatus] = useState<RevosAccountStatus>('active');
   const [organization, setOrganization] = useState<RevosOrganizationInfo | null>(null);
+  const [activeMembership, setActiveMembership] = useState<OrganizationMembershipRecord | null>(null);
+  const [availableOrganizations, setAvailableOrganizations] = useState<AvailableOrganizationContext[]>([]);
+  const [orgRoleKeys, setOrgRoleKeys] = useState<string[]>([]);
+  const [orgPermissions, setOrgPermissions] = useState<string[]>([]);
+  const [subscription, setSubscription] = useState<OrganizationSubscriptionRecord | null>(null);
+  const [engineEntitlements, setEngineEntitlements] = useState<Record<string, boolean>>({});
+  const [licenseAllocated, setLicenseAllocated] = useState<boolean>(true);
   const [entitlements, setEntitlements] = useState<string[]>([]);
   const [authorized, setAuthorized] = useState<boolean>(true);
   const [authorizationCode, setAuthorizationCode] = useState<string | null>(null);
@@ -104,14 +140,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * Never performs client-side role elevation or browser profile table inserts.
    */
   const fetchBackendAuthContext = useCallback(
-    async (userId: string, email?: string): Promise<ResolvedAuthSnapshot> => {
-      if (activeResolvePromiseRef.current) {
+    async (
+      userId: string,
+      email?: string,
+      explicitOrgId?: string | null,
+      forceNew = false
+    ): Promise<ResolvedAuthSnapshot> => {
+      if (activeResolvePromiseRef.current && !forceNew) {
         return activeResolvePromiseRef.current;
       }
 
       const resolvePromise = (async (): Promise<ResolvedAuthSnapshot> => {
+        const preferredOrgId =
+          explicitOrgId !== undefined
+            ? explicitOrgId
+            : getScopedStorageItem(ACTIVE_ORG_PREF_KEY, userId);
+
         try {
-          const ctx = await resolveSessionContextBackend();
+          let ctx;
+          try {
+            ctx = await resolveSessionContextBackend(preferredOrgId || undefined);
+          } catch (orgErr: any) {
+            // If stored org preference is stale or revoked, fall back to default membership
+            if (preferredOrgId) {
+              removeScopedStorageItem(ACTIVE_ORG_PREF_KEY, userId);
+              ctx = await resolveSessionContextBackend();
+            } else {
+              throw orgErr;
+            }
+          }
+
+          if (ctx.organization?.id) {
+            setScopedStorageItem(ACTIVE_ORG_PREF_KEY, ctx.organization.id, userId);
+          }
+
           const snapshot: ResolvedAuthSnapshot = {
             profile: {
               id: ctx.profile.id,
@@ -121,6 +183,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             },
             accountStatus: ctx.account_status || 'active',
             organization: ctx.organization || null,
+            activeMembership: ctx.active_membership || null,
+            availableOrganizations: Array.isArray(ctx.available_organizations)
+              ? ctx.available_organizations
+              : [],
+            orgRoleKeys: Array.isArray(ctx.org_role_keys) ? ctx.org_role_keys : [],
+            orgPermissions: Array.isArray(ctx.org_permissions) ? ctx.org_permissions : [],
+            subscription: ctx.subscription || null,
+            engineEntitlements: ctx.engine_entitlements || {},
+            licenseAllocated: ctx.license_allocated !== false,
             entitlements: Array.isArray(ctx.entitlements) ? ctx.entitlements : [],
             authorized: ctx.authorized !== false,
             authorizationCode: ctx.authorization_code || null,
@@ -162,6 +233,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     status: 'active'
                   }
                 : null,
+              activeMembership: null,
+              availableOrganizations: [],
+              orgRoleKeys: [],
+              orgPermissions: [],
+              subscription: null,
+              engineEntitlements: {
+                gtmos: true,
+                lead_qualification: true,
+                pipeline_assessment: true,
+                revenue_intelligence: true
+              },
+              licenseAllocated: true,
               entitlements: ['gtmos', 'lead_qualification', 'pipeline_assessment', 'revenue_intelligence'],
               authorized: derivedStatus === 'active',
               authorizationCode: null,
@@ -179,6 +262,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               },
               accountStatus: 'active',
               organization: null,
+              activeMembership: null,
+              availableOrganizations: [],
+              orgRoleKeys: [],
+              orgPermissions: [],
+              subscription: null,
+              engineEntitlements: {
+                gtmos: true,
+                lead_qualification: true,
+                pipeline_assessment: true,
+                revenue_intelligence: true
+              },
+              licenseAllocated: true,
               entitlements: ['gtmos', 'lead_qualification', 'pipeline_assessment', 'revenue_intelligence'],
               authorized: true,
               authorizationCode: null,
@@ -196,21 +291,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
-  const applySnapshot = (snapshot: ResolvedAuthSnapshot) => {
+  const applySnapshot = useCallback((snapshot: ResolvedAuthSnapshot) => {
     setProfile(snapshot.profile);
     setAccountStatus(snapshot.accountStatus);
     setOrganization(snapshot.organization);
+    setActiveMembership(snapshot.activeMembership);
+    setAvailableOrganizations(snapshot.availableOrganizations);
+    setOrgRoleKeys(snapshot.orgRoleKeys);
+    setOrgPermissions(snapshot.orgPermissions);
+    setSubscription(snapshot.subscription);
+    setEngineEntitlements(snapshot.engineEntitlements);
+    setLicenseAllocated(snapshot.licenseAllocated);
     setEntitlements(snapshot.entitlements);
     setAuthorized(snapshot.authorized);
     setAuthorizationCode(snapshot.authorizationCode);
     setAuthorizationMessage(snapshot.authorizationMessage);
-  };
+    setActiveRevOSOrganizationId(snapshot.organization?.id || null);
+  }, []);
 
   const refreshAuthContext = useCallback(async () => {
     if (!user?.id) return;
-    const snapshot = await fetchBackendAuthContext(user.id, user.email);
+    const preferredOrgId = getScopedStorageItem(ACTIVE_ORG_PREF_KEY, user.id) || organization?.id || null;
+    const snapshot = await fetchBackendAuthContext(user.id, user.email, preferredOrgId, true);
     applySnapshot(snapshot);
-  }, [user?.id, user?.email, fetchBackendAuthContext]);
+  }, [user?.id, user?.email, organization?.id, fetchBackendAuthContext, applySnapshot]);
+
+  const switchOrganization = useCallback(
+    async (organizationId: string) => {
+      const targetId = String(organizationId || '').trim();
+      if (!user?.id || !targetId) return;
+      if (organization?.id === targetId) return;
+
+      setScopedStorageItem(ACTIVE_ORG_PREF_KEY, targetId, user.id);
+      setActiveRevOSOrganizationId(targetId);
+      setCachedSnapshot(user.id, null);
+
+      const snapshot = await fetchBackendAuthContext(user.id, user.email, targetId, true);
+      applySnapshot(snapshot);
+    },
+    [user?.id, user?.email, organization?.id, fetchBackendAuthContext, applySnapshot]
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -250,6 +370,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else {
         setActiveRevOSUserId(null);
+        setActiveRevOSOrganizationId(null);
         lastHandledUserIdRef.current = null;
         clearAllCachedAuthSnapshots();
         if (mounted) {
@@ -257,6 +378,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setProfile(null);
           setAccountStatus('active');
           setOrganization(null);
+          setActiveMembership(null);
+          setAvailableOrganizations([]);
+          setOrgRoleKeys([]);
+          setOrgPermissions([]);
+          setSubscription(null);
+          setEngineEntitlements({});
+          setLicenseAllocated(true);
           setEntitlements([]);
           setAuthorized(true);
           setAuthorizationCode(null);
@@ -300,7 +428,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
     const {
-      data: { subscription }
+      data: { subscription: authSubscription }
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (
         event === 'INITIAL_SESSION' &&
@@ -314,9 +442,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       mounted = false;
-      subscription.unsubscribe();
+      authSubscription.unsubscribe();
     };
-  }, [fetchBackendAuthContext]);
+  }, [fetchBackendAuthContext, applySnapshot]);
 
   const hasRole = (roles: UserRole[]) => {
     return profile !== null && roles.includes(profile.role);
@@ -326,6 +454,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const clean = String(featureKey || '').replace(/^feature\./, '').trim();
     if (!clean) return false;
     return authorized && entitlements.includes(clean);
+  };
+
+  const hasOrgPermission = (permissionKey: string) => {
+    const clean = String(permissionKey || '').trim();
+    if (!clean) return false;
+    return orgPermissions.includes(clean);
   };
 
   const isSuperAdmin = () => profile?.role === 'super_admin';
@@ -339,15 +473,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         accountStatus,
         organization,
+        activeMembership,
+        availableOrganizations,
+        orgRoleKeys,
+        orgPermissions,
+        subscription,
+        engineEntitlements,
+        licenseAllocated,
         entitlements,
         authorized,
         authorizationCode,
         authorizationMessage,
         hasRole,
         hasEntitlement,
+        hasOrgPermission,
         isSuperAdmin,
         isRevOSAdmin,
-        refreshAuthContext
+        refreshAuthContext,
+        switchOrganization
       }}
     >
       {children}

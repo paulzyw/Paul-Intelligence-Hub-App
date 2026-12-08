@@ -1,25 +1,104 @@
 import { supabase } from '@/src/lib/supabase';
 import { SQLOpportunity, SQLAssessment, SQLEvidenceRecord, SQLDimensionResult, SQLRecommendation } from '../../types/sql';
-import { resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import { getActiveRevOSOrganizationId, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import {
+  isRecordVisibleInScope,
+  loadRevOSVisibilityContext,
+  RevOSVisibilityContext,
+  RevOSVisibilityScope,
+  verifyRecordAccessRpc
+} from '../../utils/visibilityScope';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isValidUuid = (id?: string | null): id is string => typeof id === 'string' && UUID_REGEX.test(id);
 
 export class SQLDataService {
+  private static async resolveActiveMembershipOwnership(
+    userId: string,
+    orgId: string | null
+  ): Promise<{ owner_membership_id?: string; organizational_unit_id?: string | null }> {
+    if (!userId || !orgId) return {};
+    try {
+      const { data: mem } = await supabase
+        .from('organization_memberships')
+        .select('id, organizational_unit_id')
+        .eq('organization_id', orgId)
+        .eq('user_id', userId)
+        .eq('status', 'active')
+        .maybeSingle();
+      if (!mem?.id) return {};
+      return {
+        owner_membership_id: String(mem.id),
+        organizational_unit_id: mem.organizational_unit_id ? String(mem.organizational_unit_id) : null
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  static async canAccessOpportunityRecord(
+    opportunityId: string,
+    mode: 'view' | 'edit' | 'delete' = 'view'
+  ): Promise<boolean> {
+    if (!isValidUuid(opportunityId)) return false;
+    return verifyRecordAccessRpc({
+      resourceType: 'opportunity',
+      resourceId: opportunityId,
+      accessMode: mode,
+      organizationId: getActiveRevOSOrganizationId()
+    });
+  }
+
+  static async reassignOpportunityOwner(
+    opportunityId: string,
+    targetMembershipId: string
+  ): Promise<SQLOpportunity> {
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const { data, error } = await supabase.functions.invoke('lead-qualification', {
+      body: {
+        action: 'reassign-lead-owner',
+        resource_type: 'opportunity',
+        resource_id: opportunityId,
+        target_membership_id: targetMembershipId,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
+      }
+    });
+    if (error) throw error;
+    if (data?.error) throw new Error(data.error);
+    return data.record as SQLOpportunity;
+  }
+
   // Opportunity management
-  static async getOpportunities() {
+  static async getOpportunities(options?: {
+    scope?: RevOSVisibilityScope;
+    visibilityContext?: RevOSVisibilityContext | null;
+  }) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return [];
-    const { data, error } = await supabase
+    const activeOrgId = getActiveRevOSOrganizationId();
+    let query = supabase
       .from('opportunities')
       .select('*')
-      .eq('created_by', userId)
       .order('created_at', { ascending: false });
+    if (activeOrgId) {
+      query = query.eq('org_id', activeOrgId);
+    }
+    const { data, error } = await query;
     if (error) {
       console.error(error);
       return [];
     }
-    return (data || []) as SQLOpportunity[];
+    const list = (data || []) as SQLOpportunity[];
+    if (options?.scope && activeOrgId) {
+      const ctx =
+        options.visibilityContext !== undefined
+          ? options.visibilityContext
+          : await loadRevOSVisibilityContext({ userId, organizationId: activeOrgId });
+      if (ctx) {
+        return list.filter((opp) => isRecordVisibleInScope(opp, options.scope!, ctx, 'opportunity'));
+      }
+    }
+    return list;
   }
 
   static async getOpportunityByMqlId(mqlId: string) {
@@ -30,7 +109,6 @@ export class SQLDataService {
       .from('opportunities')
       .select('*')
       .eq('mql_reference_id', mqlId)
-      .eq('created_by', userId)
       .order('created_at', { ascending: false })
       .limit(1);
     if (error) {
@@ -50,7 +128,6 @@ export class SQLDataService {
       .from('opportunities')
       .select('*')
       .eq('id', id)
-      .eq('created_by', userId)
       .single();
     if (error) throw error;
     return data as SQLOpportunity;
@@ -59,7 +136,19 @@ export class SQLDataService {
   static async createOpportunity(opportunity: Partial<SQLOpportunity>) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) throw new Error('Authentication required to create opportunity.');
-    const scopedOpp = { ...opportunity, created_by: userId };
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const ownership = await this.resolveActiveMembershipOwnership(userId, activeOrgId);
+    const scopedOpp = {
+      ...opportunity,
+      created_by: userId,
+      ...(activeOrgId ? { org_id: activeOrgId } : {}),
+      ...(ownership.owner_membership_id && !opportunity.owner_membership_id
+        ? {
+            owner_membership_id: ownership.owner_membership_id,
+            organizational_unit_id: ownership.organizational_unit_id ?? null
+          }
+        : {})
+    };
     const { data, error } = await supabase
       .from('opportunities')
       .insert([scopedOpp])
@@ -103,12 +192,21 @@ export class SQLDataService {
   static async updateOpportunity(id: string, opportunity: Partial<SQLOpportunity>) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) throw new Error('Authentication required to update opportunity.');
-    const { created_by: _ignored, ...safeFields } = opportunity as any;
+    const {
+      created_by: _ignored,
+      org_id: _ignoredOrg,
+      owner_membership_id: _ignoredOwner,
+      organizational_unit_id: _ignoredUnit,
+      access_mode: _ignoredAccess,
+      can_edit: _ignoredCanEdit,
+      can_delete: _ignoredCanDelete,
+      can_reassign: _ignoredCanReassign,
+      ...safeFields
+    } = opportunity as any;
     const { data, error } = await supabase
       .from('opportunities')
       .update(safeFields)
       .eq('id', id)
-      .eq('created_by', userId)
       .select()
       .single();
     if (error) {
@@ -131,7 +229,6 @@ export class SQLDataService {
           .from('opportunities')
           .update(legacyOpp)
           .eq('id', id)
-          .eq('created_by', userId)
           .select()
           .single();
         if (retry.error) throw retry.error;
@@ -154,8 +251,7 @@ export class SQLDataService {
     const { error } = await supabase
       .from('opportunities')
       .delete()
-      .eq('id', id)
-      .eq('created_by', userId);
+      .eq('id', id);
     if (error) throw error;
     return true;
   }
@@ -168,7 +264,6 @@ export class SQLDataService {
       .from('opportunities')
       .select('id')
       .eq('id', opportunityId)
-      .eq('created_by', userId)
       .maybeSingle();
     return Boolean(data?.id);
   }
@@ -275,9 +370,8 @@ export class SQLDataService {
     if (!userId) return [];
     const { data: assessment } = await supabase
       .from('sql_assessments')
-      .select('id, opportunities!inner(created_by)')
+      .select('id')
       .eq('id', assessmentId)
-      .eq('opportunities.created_by', userId)
       .maybeSingle();
     if (!assessment) return [];
     const { data, error } = await supabase
@@ -296,9 +390,8 @@ export class SQLDataService {
     if (!userId) throw new Error('Authentication required to submit evidence.');
     const { data: assessment } = await supabase
       .from('sql_assessments')
-      .select('id, opportunities!inner(created_by)')
+      .select('id')
       .eq('id', assessmentId)
-      .eq('opportunities.created_by', userId)
       .maybeSingle();
     if (!assessment) throw new Error('Assessment not found or access denied.');
 
@@ -326,10 +419,12 @@ export class SQLDataService {
     assessmentId: string,
     contexts: { industry_context: any; evidence_context: any; qualification_policy: any }
   ) {
+    const activeOrgId = getActiveRevOSOrganizationId();
     const { data, error } = await supabase.functions.invoke('lead-qualification', {
       body: {
         action: 'execute-sql-reasoning',
         assessment_id: assessmentId,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {}),
         ...contexts
       }
     });
@@ -343,13 +438,15 @@ export class SQLDataService {
     industry?: string,
     evidenceQuestions?: any[]
   ) {
+    const activeOrgId = getActiveRevOSOrganizationId();
     const { data, error } = await supabase.functions.invoke('lead-qualification', {
       body: {
         action: 'generate-sql-suggested-answers',
         opportunity_id: opportunityId,
         revenue_motion: revenueMotion,
         industry: industry,
-        evidence_questions: evidenceQuestions
+        evidence_questions: evidenceQuestions,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
       }
     });
     if (error) {
@@ -366,7 +463,6 @@ export class SQLDataService {
       .from('sql_assessments')
       .select('*, opportunities!inner(*)')
       .eq('id', assessmentId)
-      .eq('opportunities.created_by', userId)
       .single();
     if (assessError) throw assessError;
 

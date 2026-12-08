@@ -101,6 +101,16 @@ const extractBearerToken = (req: Request): string => {
   return authHeader.replace(/^Bearer\s+/i, "").trim();
 };
 
+const ENGINE_FEATURE_KEYS = [
+  "gtmos",
+  "lead_qualification",
+  "pipeline_assessment",
+  "revenue_intelligence"
+] as const;
+
+const isEngineFeatureKey = (key: string): boolean =>
+  (ENGINE_FEATURE_KEYS as readonly string[]).includes(key);
+
 const recordAuthAudit = async (
   adminSupabase: any,
   entry: {
@@ -119,6 +129,171 @@ const recordAuthAudit = async (
     });
   } catch {
     // Do not fail auth workflow if audit table is unmigrated
+  }
+};
+
+const recordOrgAudit = async (
+  adminSupabase: any,
+  entry: {
+    organizationId: string;
+    actorUserId?: string | null;
+    actorMembershipId?: string | null;
+    eventType: string;
+    resourceType: string;
+    resourceId?: string | null;
+    beforeData?: Record<string, unknown> | null;
+    afterData?: Record<string, unknown> | null;
+    metadata?: Record<string, unknown>;
+  }
+) => {
+  try {
+    await adminSupabase.from("organization_audit_events").insert({
+      organization_id: entry.organizationId,
+      actor_user_id: entry.actorUserId || null,
+      actor_membership_id: entry.actorMembershipId || null,
+      event_type: entry.eventType,
+      resource_type: entry.resourceType,
+      resource_id: entry.resourceId || null,
+      before_data: entry.beforeData || null,
+      after_data: entry.afterData || null,
+      metadata: entry.metadata || {}
+    });
+  } catch {
+    // Non-blocking if org audit table is absent in isolated mocks
+  }
+};
+
+const resolvePlatformRetentionDefault = async (adminSupabase: any): Promise<number> => {
+  try {
+    const { data } = await adminSupabase
+      .from("platform_entitlement_settings")
+      .select("default_expiration_retention_days")
+      .eq("setting_key", "global_defaults")
+      .maybeSingle();
+    const val = Number(data?.default_expiration_retention_days ?? 7);
+    return Number.isFinite(val) && val >= 1 ? Math.round(val) : 7;
+  } catch {
+    return 7;
+  }
+};
+
+const seedDefaultOrgEntitlements = async (
+  adminSupabase: any,
+  params: {
+    organizationId: string;
+    orgType: "Personal" | "Enterprise";
+    ownerUserId?: string | null;
+    membershipId?: string | null;
+    isOwner?: boolean;
+    retentionDays?: number;
+    purchasedLicenses?: number;
+    planCode?: string;
+    planName?: string;
+    rpmLimit?: number;
+    rpdLimit?: number;
+    inTpmLimit?: number;
+    outTpmLimit?: number;
+    aiCreditPool?: number;
+    enabledEngines?: Record<string, boolean>;
+  }
+) => {
+  const retention = Math.max(1, Math.round(params.retentionDays ?? 7));
+  const purchasedLicenses =
+    params.purchasedLicenses !== undefined
+      ? Math.max(1, Math.round(params.purchasedLicenses))
+      : params.orgType === "Enterprise"
+        ? 25
+        : 1;
+
+  try {
+    await adminSupabase.from("organization_subscriptions").upsert(
+      {
+        organization_id: params.organizationId,
+        plan_code:
+          params.planCode ||
+          (params.orgType === "Enterprise" ? "enterprise_standard" : "personal_free"),
+        plan_name:
+          params.planName ||
+          (params.orgType === "Enterprise" ? "Enterprise Standard" : "Personal Workspace"),
+        status: "active",
+        purchased_licenses: purchasedLicenses,
+        retention_days: retention,
+        org_rpm_limit: params.rpmLimit ?? DEFAULT_LIMITS.rpm_limit,
+        org_rpd_limit: params.rpdLimit ?? DEFAULT_LIMITS.rpd_limit,
+        org_in_tpm_limit: params.inTpmLimit ?? DEFAULT_LIMITS.in_tpm_limit,
+        org_out_tpm_limit: params.outTpmLimit ?? DEFAULT_LIMITS.out_tpm_limit,
+        org_ai_credit_pool:
+          params.aiCreditPool ?? (params.orgType === "Enterprise" ? 1000 : 100),
+        created_by: params.ownerUserId || null,
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: "organization_id" }
+    );
+
+    for (const eng of ENGINE_FEATURE_KEYS) {
+      const enabled =
+        params.enabledEngines && eng in params.enabledEngines
+          ? Boolean(params.enabledEngines[eng])
+          : true;
+      await adminSupabase.from("organization_engine_entitlements").upsert(
+        {
+          organization_id: params.organizationId,
+          engine_key: eng,
+          is_enabled: enabled,
+          granted_by: params.ownerUserId || null,
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: "organization_id,engine_key" }
+      );
+    }
+
+    if (params.membershipId) {
+      await adminSupabase.from("membership_reporting_closure").upsert(
+        {
+          organization_id: params.organizationId,
+          ancestor_membership_id: params.membershipId,
+          descendant_membership_id: params.membershipId,
+          depth: 0
+        },
+        { onConflict: "organization_id,ancestor_membership_id,descendant_membership_id" }
+      );
+
+      const targetRoleKey = params.isOwner ? "org_owner" : "member";
+      const { data: roleTemplate } = await adminSupabase
+        .from("organization_roles")
+        .select("id")
+        .is("organization_id", null)
+        .eq("role_key", targetRoleKey)
+        .maybeSingle();
+
+      if (roleTemplate?.id) {
+        await adminSupabase.from("membership_role_assignments").upsert(
+          {
+            organization_id: params.organizationId,
+            membership_id: params.membershipId,
+            role_id: roleTemplate.id
+          },
+          { onConflict: "organization_id,membership_id,role_id" }
+        );
+      }
+
+      if (params.orgType === "Enterprise") {
+        await adminSupabase.from("membership_license_allocations").upsert(
+          {
+            organization_id: params.organizationId,
+            membership_id: params.membershipId,
+            license_type: "revos_seat",
+            status: "active",
+            allocated_by: params.ownerUserId || null,
+            allocated_at: new Date().toISOString(),
+            revoked_at: null
+          },
+          { onConflict: "organization_id,membership_id,license_type" }
+        );
+      }
+    }
+  } catch {
+    // Non-blocking if Phase 1/2 governance tables are mocked out in legacy unit tests
   }
 };
 
@@ -191,6 +366,7 @@ const ensureBackendProvisionedUser = async (
     params.organizationType ||
     (existingRevos?.organization_type === "Enterprise" ? "Enterprise" : "Personal");
 
+  let createdNewOrg = false;
   if (!resolvedOrgId) {
     const { data: existingMembership } = await adminSupabase
       .from("organization_memberships")
@@ -205,33 +381,52 @@ const ensureBackendProvisionedUser = async (
     } else {
       const workspaceName =
         params.organizationName?.trim() || `${cleanFullName || email.split("@")[0]} Workspace`;
+      const defaultRetention = await resolvePlatformRetentionDefault(adminSupabase);
       const { data: createdOrg } = await adminSupabase
         .from("organizations")
         .insert({
           name: workspaceName,
           org_type: orgType,
           status: "active",
-          owner_user_id: userId
+          owner_user_id: userId,
+          retention_days: defaultRetention
         })
         .select("id")
         .single();
       if (createdOrg?.id) {
         resolvedOrgId = createdOrg.id;
+        createdNewOrg = true;
       }
     }
   }
 
+  let resolvedMembershipId: string | null = null;
   if (resolvedOrgId) {
-    await adminSupabase.from("organization_memberships").upsert(
-      {
-        organization_id: resolvedOrgId,
-        user_id: userId,
-        membership_role: params.invitedBy ? "member" : "owner",
-        status: "active",
-        invited_by: params.invitedBy || null
-      },
-      { onConflict: "organization_id,user_id" }
-    );
+    const { data: memRow } = await adminSupabase
+      .from("organization_memberships")
+      .upsert(
+        {
+          organization_id: resolvedOrgId,
+          user_id: userId,
+          membership_role: params.invitedBy ? "member" : "owner",
+          status: "active",
+          invited_by: params.invitedBy || null
+        },
+        { onConflict: "organization_id,user_id" }
+      )
+      .select("id")
+      .maybeSingle();
+    resolvedMembershipId = memRow?.id || null;
+
+    if (createdNewOrg || orgType === "Enterprise") {
+      await seedDefaultOrgEntitlements(adminSupabase, {
+        organizationId: resolvedOrgId,
+        orgType,
+        ownerUserId: params.invitedBy || userId,
+        membershipId: resolvedMembershipId,
+        isOwner: !params.invitedBy
+      });
+    }
   }
 
   if (!existingRevos) {
@@ -282,13 +477,17 @@ const ensureBackendProvisionedUser = async (
 const verifyUserAccessBackend = async (
   adminSupabase: any,
   userId: string,
-  featureKey?: string
+  featureKey?: string,
+  organizationId?: string | null
 ) => {
+  const requestedOrgId = organizationId ? String(organizationId).trim() : null;
+
   if (typeof adminSupabase.rpc === "function" && featureKey) {
     try {
       const { data, error } = await adminSupabase.rpc("verify_revos_authorization", {
         p_user_id: userId,
-        p_feature_key: featureKey
+        p_feature_key: featureKey,
+        ...(requestedOrgId ? { p_organization_id: requestedOrgId } : {})
       });
       if (!error && data && typeof data === "object" && "authorized" in data) {
         return data;
@@ -351,22 +550,58 @@ const verifyUserAccessBackend = async (
     };
   }
 
-  if (revosProfile?.org_id) {
-    const [{ data: org }, { data: membership }] = await Promise.all([
-      adminSupabase
-        .from("organizations")
-        .select("id, name, org_type, status")
-        .eq("id", revosProfile.org_id)
-        .maybeSingle(),
-      adminSupabase
-        .from("organization_memberships")
-        .select("status, membership_role")
-        .eq("organization_id", revosProfile.org_id)
-        .eq("user_id", userId)
-        .maybeSingle()
-    ]);
+  const targetOrgId = requestedOrgId || revosProfile?.org_id || null;
+  const cleanKey = featureKey ? featureKey.replace(/^feature\./, "").trim().toLowerCase() : "";
+  const isEngine = Boolean(cleanKey && isEngineFeatureKey(cleanKey));
+  let resolvedOrgType: string = revosProfile?.organization_type || "Personal";
+  let resolvedMembership: any = null;
+  let licenseAllocated = true;
+  let disabledOrgEngines = new Set<string>();
 
-    if (org && org.status !== "active") {
+  if (targetOrgId) {
+    const [{ data: org }, { data: membership }, { data: sub }, { data: orgEngines }, { data: orgLicenses }] =
+      await Promise.all([
+        adminSupabase
+          .from("organizations")
+          .select("id, name, org_type, status")
+          .eq("id", targetOrgId)
+          .maybeSingle(),
+        adminSupabase
+          .from("organization_memberships")
+          .select("id, status, membership_role, organizational_unit_id")
+          .eq("organization_id", targetOrgId)
+          .eq("user_id", userId)
+          .maybeSingle(),
+        adminSupabase
+          .from("organization_subscriptions")
+          .select("status, expires_at, purchased_licenses")
+          .eq("organization_id", targetOrgId)
+          .maybeSingle(),
+        adminSupabase
+          .from("organization_engine_entitlements")
+          .select("engine_key, is_enabled")
+          .eq("organization_id", targetOrgId),
+        adminSupabase
+          .from("membership_license_allocations")
+          .select("membership_id, status")
+          .eq("organization_id", targetOrgId)
+      ]);
+
+    if (requestedOrgId && (!org || !membership)) {
+      return {
+        authorized: false,
+        http_status: 403,
+        code: "ORGANIZATION_ACCESS_DENIED",
+        message: "You do not belong to the requested organization."
+      };
+    }
+
+    if (org) {
+      resolvedOrgType = org.org_type || resolvedOrgType;
+    }
+    resolvedMembership = membership || null;
+
+    if (org && ["suspended", "expired", "closed", "terminated"].includes(org.status)) {
       return {
         authorized: false,
         http_status: 403,
@@ -374,13 +609,81 @@ const verifyUserAccessBackend = async (
         message: "Organization workspace is suspended or inactive."
       };
     }
-    if (membership && membership.status !== "active" && membership.status !== "invited") {
+    if (org && org.status === "pending_setup" && isEngine) {
+      return {
+        authorized: false,
+        http_status: 403,
+        code: "ORGANIZATION_PENDING_SETUP",
+        message: "Organization setup must be completed before accessing engines."
+      };
+    }
+    if (membership && !["active", "invited"].includes(membership.status)) {
       return {
         authorized: false,
         http_status: 403,
         code: "ORG_MEMBERSHIP_INACTIVE",
         message: "Organization membership is inactive or removed."
       };
+    }
+    if (isEngine && membership && membership.status === "invited") {
+      return {
+        authorized: false,
+        http_status: 403,
+        code: "ORG_MEMBERSHIP_INACTIVE",
+        message: "Please activate your organization membership before accessing engines."
+      };
+    }
+
+    if (
+      sub &&
+      (["suspended", "expired", "canceled"].includes(sub.status) ||
+        (sub.expires_at && new Date(sub.expires_at).getTime() < Date.now()))
+    ) {
+      if (isEngine) {
+        return {
+          authorized: false,
+          http_status: 403,
+          code: "SUBSCRIPTION_INACTIVE",
+          message: "Your organization subscription is suspended or expired."
+        };
+      }
+    }
+
+    if (Array.isArray(orgEngines)) {
+      for (const row of orgEngines) {
+        if (row.is_enabled === false) {
+          disabledOrgEngines.add(String(row.engine_key).toLowerCase());
+        }
+      }
+    }
+
+    if (isEngine && disabledOrgEngines.has(cleanKey)) {
+      return {
+        authorized: false,
+        http_status: 403,
+        code: "ENGINE_ENTITLEMENT_DENIED",
+        feature: cleanKey,
+        message: `The "${cleanKey}" engine is not enabled for this organization subscription.`
+      };
+    }
+
+    if (resolvedOrgType === "Enterprise" && membership) {
+      const hasAnyTracking =
+        Boolean(sub) || (Array.isArray(orgLicenses) && orgLicenses.length > 0);
+      if (hasAnyTracking) {
+        licenseAllocated = (orgLicenses || []).some(
+          (l: any) => l.membership_id === membership.id && l.status === "active"
+        );
+        if (isEngine && !licenseAllocated) {
+          return {
+            authorized: false,
+            http_status: 403,
+            code: "LICENSE_REQUIRED",
+            feature: cleanKey,
+            message: "An active organization seat license is required to access this engine."
+          };
+        }
+      }
     }
   }
 
@@ -394,25 +697,27 @@ const verifyUserAccessBackend = async (
   }
 
   const baseFeatures = new Set<string>(DEFAULT_ROLE_FEATURES[role] || DEFAULT_ROLE_FEATURES.free_user);
+  for (const disabledEng of disabledOrgEngines) {
+    baseFeatures.delete(disabledEng);
+  }
   for (const row of overrides || []) {
     const cleanFeat = String(row.feature_key || "")
       .replace(/^feature\./, "")
       .trim();
     if (!cleanFeat) continue;
-    if (row.is_enabled) {
+    if (row.is_enabled && !disabledOrgEngines.has(cleanFeat)) {
       baseFeatures.add(cleanFeat);
     } else {
       baseFeatures.delete(cleanFeat);
     }
   }
 
-  if (featureKey) {
-    const cleanKey = featureKey.replace(/^feature\./, "").trim();
+  if (cleanKey) {
     if (!baseFeatures.has(cleanKey)) {
       return {
         authorized: false,
         http_status: 403,
-        code: "FEATURE_ENTITLEMENT_DENIED",
+        code: disabledOrgEngines.has(cleanKey) ? "ENGINE_ENTITLEMENT_DENIED" : "FEATURE_ENTITLEMENT_DENIED",
         feature: cleanKey,
         role,
         message: `Access to "${cleanKey}" is not enabled for this account.`
@@ -424,8 +729,146 @@ const verifyUserAccessBackend = async (
     authorized: true,
     http_status: 200,
     role,
+    org_id: targetOrgId,
+    membership_id: resolvedMembership?.id || null,
+    organizational_unit_id: resolvedMembership?.organizational_unit_id || null,
+    organization_type: resolvedOrgType,
+    license_allocated: licenseAllocated,
     account_status: accountStatus,
     entitlements: Array.from(baseFeatures)
+  };
+};
+
+const loadUserOrganizationContextPayload = async (
+  adminSupabase: any,
+  userId: string,
+  activeOrgId: string | null
+) => {
+  const [{ data: memberships }, { data: allOrgs }] = await Promise.all([
+    adminSupabase
+      .from("organization_memberships")
+      .select("id, organization_id, membership_role, status, job_title, organizational_unit_id, joined_at")
+      .eq("user_id", userId)
+      .neq("status", "removed"),
+    adminSupabase.from("organizations").select("*")
+  ]);
+
+  const orgMap = new Map<string, any>((allOrgs || []).map((o: any) => [o.id, o]));
+  const membershipList = Array.isArray(memberships) ? memberships : [];
+  const activeMembership =
+    membershipList.find((m: any) => m.organization_id === activeOrgId) || membershipList[0] || null;
+  const resolvedOrgId = activeOrgId || activeMembership?.organization_id || null;
+  const activeOrg = resolvedOrgId ? orgMap.get(resolvedOrgId) || null : null;
+
+  let orgRoleKeys: string[] = [];
+  let orgPermissions: string[] = [];
+  let subscription: any = null;
+  let engineEntitlements: Record<string, boolean> = {
+    gtmos: true,
+    lead_qualification: true,
+    pipeline_assessment: true,
+    revenue_intelligence: true
+  };
+  let licenseAllocated = true;
+
+  if (resolvedOrgId) {
+    const [{ data: sub }, { data: engRows }, { data: licenses }] = await Promise.all([
+      adminSupabase
+        .from("organization_subscriptions")
+        .select("*")
+        .eq("organization_id", resolvedOrgId)
+        .maybeSingle(),
+      adminSupabase
+        .from("organization_engine_entitlements")
+        .select("engine_key, is_enabled")
+        .eq("organization_id", resolvedOrgId),
+      activeMembership?.id
+        ? adminSupabase
+            .from("membership_license_allocations")
+            .select("id, status, license_type")
+            .eq("organization_id", resolvedOrgId)
+            .eq("membership_id", activeMembership.id)
+        : Promise.resolve({ data: [] })
+    ]);
+
+    subscription = sub || null;
+    if (Array.isArray(engRows) && engRows.length > 0) {
+      for (const row of engRows) {
+        engineEntitlements[String(row.engine_key)] = Boolean(row.is_enabled);
+      }
+    }
+    if (activeOrg?.org_type === "Enterprise" && activeMembership?.id) {
+      const hasActiveLic = (licenses || []).some((l: any) => l.status === "active");
+      if (sub || (Array.isArray(licenses) && licenses.length > 0)) {
+        licenseAllocated = hasActiveLic;
+      }
+    }
+
+    if (activeMembership?.id) {
+      const { data: roleAssignments } = await adminSupabase
+        .from("membership_role_assignments")
+        .select("role_id")
+        .eq("organization_id", resolvedOrgId)
+        .eq("membership_id", activeMembership.id);
+      const roleIds = (roleAssignments || []).map((ra: any) => ra.role_id).filter(Boolean);
+      if (roleIds.length > 0) {
+        const [{ data: roles }, { data: rolePerms }, { data: permCatalog }] = await Promise.all([
+          adminSupabase.from("organization_roles").select("id, role_key").in("id", roleIds),
+          adminSupabase
+            .from("organization_role_permissions")
+            .select("role_id, permission_id")
+            .in("role_id", roleIds),
+          adminSupabase.from("permissions").select("id, permission_key")
+        ]);
+        const permById = new Map<string, string>(
+          (permCatalog || []).map((p: any) => [p.id, String(p.permission_key)])
+        );
+        orgRoleKeys = (roles || []).map((r: any) => String(r.role_key));
+        orgPermissions = Array.from(
+          new Set(
+            (rolePerms || [])
+              .map((rp: any) => permById.get(rp.permission_id))
+              .filter((k: unknown): k is string => Boolean(k))
+          )
+        );
+      } else if (activeMembership.membership_role === "owner") {
+        orgRoleKeys = ["org_owner"];
+      } else if (activeMembership.membership_role === "admin") {
+        orgRoleKeys = ["org_admin"];
+      } else {
+        orgRoleKeys = ["member"];
+      }
+    }
+  }
+
+  const availableOrganizations = membershipList
+    .map((m: any) => {
+      const org = orgMap.get(m.organization_id);
+      if (!org) return null;
+      return {
+        id: org.id,
+        name: org.name,
+        org_type: org.org_type,
+        status: org.status,
+        retention_days: org.retention_days ?? 7,
+        membership_id: m.id,
+        membership_role: m.membership_role,
+        membership_status: m.status,
+        organizational_unit_id: m.organizational_unit_id || null
+      };
+    })
+    .filter(Boolean);
+
+  return {
+    resolvedOrgId,
+    activeOrg,
+    activeMembership,
+    availableOrganizations,
+    orgRoleKeys,
+    orgPermissions,
+    subscription,
+    engineEntitlements,
+    licenseAllocated
   };
 };
 
@@ -620,6 +1063,8 @@ serve(async (req: Request) => {
         return jsonResponse({ error: auth.error }, auth.status);
       }
 
+      const requestedOrgId = body?.organization_id ? String(body.organization_id).trim() : null;
+
       const provisioned = await ensureBackendProvisionedUser(adminSupabase, {
         userId: auth.user.id,
         email: auth.user.email || "",
@@ -629,17 +1074,13 @@ serve(async (req: Request) => {
         allowBootstrapAdmin: true
       });
 
-      const verdict = await verifyUserAccessBackend(adminSupabase, auth.user.id);
-
-      let organization: any = null;
-      if (provisioned.orgId) {
-        const { data: orgData } = await adminSupabase
-          .from("organizations")
-          .select("id, name, org_type, status")
-          .eq("id", provisioned.orgId)
-          .maybeSingle();
-        organization = orgData || null;
+      const targetOrgId = requestedOrgId || provisioned.orgId;
+      const verdict = await verifyUserAccessBackend(adminSupabase, auth.user.id, undefined, targetOrgId);
+      if (requestedOrgId && verdict.code === "ORGANIZATION_ACCESS_DENIED") {
+        return jsonResponse({ error: verdict.message, code: verdict.code }, 403);
       }
+
+      const orgCtx = await loadUserOrganizationContextPayload(adminSupabase, auth.user.id, targetOrgId);
 
       const role = sanitizeRole(
         provisioned.revosProfile?.role || provisioned.profile?.role || "free_user"
@@ -655,7 +1096,22 @@ serve(async (req: Request) => {
           created_at: provisioned.profile?.created_at || auth.user.created_at
         },
         revos_profile: provisioned.revosProfile || null,
-        organization,
+        organization: orgCtx.activeOrg
+          ? {
+              id: orgCtx.activeOrg.id,
+              name: orgCtx.activeOrg.name,
+              org_type: orgCtx.activeOrg.org_type,
+              status: orgCtx.activeOrg.status,
+              retention_days: orgCtx.activeOrg.retention_days ?? 7
+            }
+          : null,
+        active_membership: orgCtx.activeMembership,
+        available_organizations: orgCtx.availableOrganizations,
+        org_role_keys: orgCtx.orgRoleKeys,
+        org_permissions: orgCtx.orgPermissions,
+        subscription: orgCtx.subscription,
+        engine_entitlements: orgCtx.engineEntitlements,
+        license_allocated: orgCtx.licenseAllocated,
         account_status: provisioned.revosProfile?.account_status || "active",
         authorized: verdict.authorized !== false,
         authorization_code: verdict.code || null,
@@ -673,8 +1129,341 @@ serve(async (req: Request) => {
         return jsonResponse({ error: auth.error }, auth.status);
       }
       const featureKey = String(body?.feature_key || body?.feature || "").trim();
-      const verdict = await verifyUserAccessBackend(adminSupabase, auth.user.id, featureKey);
+      const orgId = body?.organization_id ? String(body.organization_id).trim() : null;
+      const verdict = await verifyUserAccessBackend(adminSupabase, auth.user.id, featureKey, orgId);
       return jsonResponse(verdict, verdict.http_status || (verdict.authorized ? 200 : 403));
+    }
+
+    // =========================================================================
+    // 3b. AUTHENTICATED ENTITLEMENT SUMMARY (Active Org + Global Rules)
+    // =========================================================================
+    if (action === "get-entitlement-summary") {
+      const auth = await authenticateRequestUser(req, adminSupabase, anonKey);
+      if (!auth.ok || !auth.user) {
+        return jsonResponse({ error: auth.error }, auth.status);
+      }
+
+      const { data: rp } = await adminSupabase
+        .from("revos_profiles")
+        .select("org_id")
+        .eq("id", auth.user.id)
+        .maybeSingle();
+
+      const requestedOrgId = body?.organization_id ? String(body.organization_id).trim() : rp?.org_id || null;
+      if (requestedOrgId) {
+        const { data: memCheck } = await adminSupabase
+          .from("organization_memberships")
+          .select("id")
+          .eq("organization_id", requestedOrgId)
+          .eq("user_id", auth.user.id)
+          .neq("status", "removed")
+          .maybeSingle();
+        if (!memCheck) {
+          return jsonResponse(
+            { error: "You do not belong to the requested organization.", code: "ORGANIZATION_ACCESS_DENIED" },
+            403
+          );
+        }
+      }
+
+      const [orgCtx, { data: settings }, { data: creditDefs }] = await Promise.all([
+        loadUserOrganizationContextPayload(adminSupabase, auth.user.id, requestedOrgId),
+        adminSupabase
+          .from("platform_entitlement_settings")
+          .select("*")
+          .eq("setting_key", "global_defaults")
+          .maybeSingle(),
+        adminSupabase
+          .from("ai_credit_definitions")
+          .select("*")
+          .order("updated_at", { ascending: false })
+      ]);
+
+      return jsonResponse({
+        status: "ok",
+        organization: orgCtx.activeOrg,
+        subscription: orgCtx.subscription,
+        engine_entitlements: orgCtx.engineEntitlements,
+        license_allocated: orgCtx.licenseAllocated,
+        platform_settings: settings || {
+          setting_key: "global_defaults",
+          default_expiration_retention_days: 7,
+          enterprise_custom_retention_enabled: true
+        },
+        ai_credit_definitions: creditDefs || []
+      });
+    }
+
+    // =========================================================================
+    // 3c. ORG-SCOPED LICENSE ALLOCATION GOVERNANCE
+    //     (Authorized for Enterprise Org Owner / Org Admin, or RevOS/Super Admin)
+    // =========================================================================
+    if (
+      action === "list-organization-licenses" ||
+      action === "allocate-member-license" ||
+      action === "revoke-member-license"
+    ) {
+      const auth = await authenticateRequestUser(req, adminSupabase, anonKey);
+      if (!auth.ok || !auth.user) {
+        return jsonResponse({ error: auth.error }, auth.status);
+      }
+
+      const organizationId = String(body?.organization_id || "").trim();
+      if (!organizationId) {
+        return jsonResponse({ error: "organization_id is required.", code: "VALIDATION_ERROR" }, 400);
+      }
+
+      const [{ data: callerProfile }, { data: callerRevos }, { data: org }, { data: callerMem }] =
+        await Promise.all([
+          adminSupabase.from("profiles").select("role").eq("id", auth.user.id).maybeSingle(),
+          adminSupabase
+            .from("revos_profiles")
+            .select("role, is_active, account_status")
+            .eq("id", auth.user.id)
+            .maybeSingle(),
+          adminSupabase.from("organizations").select("*").eq("id", organizationId).maybeSingle(),
+          adminSupabase
+            .from("organization_memberships")
+            .select("id, membership_role, status")
+            .eq("organization_id", organizationId)
+            .eq("user_id", auth.user.id)
+            .maybeSingle()
+        ]);
+
+      if (!org) {
+        return jsonResponse({ error: "Organization not found.", code: "RESOURCE_NOT_FOUND" }, 404);
+      }
+
+      const callerGlobalRole = String(callerRevos?.role || callerProfile?.role || "").toLowerCase();
+      const isPlatformAdmin =
+        (callerGlobalRole === "super_admin" || callerGlobalRole === "revos_admin") &&
+        callerRevos?.is_active !== false &&
+        callerRevos?.account_status !== "suspended" &&
+        callerRevos?.account_status !== "terminated";
+
+      let orgRoleKeys: string[] = [];
+      if (callerMem?.id) {
+        const { data: ra } = await adminSupabase
+          .from("membership_role_assignments")
+          .select("role_id")
+          .eq("organization_id", organizationId)
+          .eq("membership_id", callerMem.id);
+        const roleIds = (ra || []).map((r: any) => r.role_id).filter(Boolean);
+        if (roleIds.length > 0) {
+          const { data: roleRows } = await adminSupabase
+            .from("organization_roles")
+            .select("role_key")
+            .in("id", roleIds);
+          orgRoleKeys = (roleRows || []).map((r: any) => String(r.role_key));
+        }
+      }
+
+      const hasOrgAdminAccess =
+        Boolean(callerMem && callerMem.status === "active") &&
+        (["owner", "admin"].includes(String(callerMem?.membership_role || "")) ||
+          orgRoleKeys.some((k) => ["org_owner", "org_admin"].includes(k)) ||
+          (action === "list-organization-licenses" && orgRoleKeys.includes("dept_admin")));
+
+      if (!isPlatformAdmin && !hasOrgAdminAccess) {
+        return jsonResponse(
+          {
+            error: "Forbidden: Organization Owner or Organization Administrator authority is required.",
+            code: callerMem ? "PERMISSION_DENIED" : "ORGANIZATION_ACCESS_DENIED"
+          },
+          403
+        );
+      }
+
+      if (action === "list-organization-licenses") {
+        const [{ data: sub }, { data: engRows }, { data: members }, { data: allocations }] =
+          await Promise.all([
+            adminSupabase
+              .from("organization_subscriptions")
+              .select("*")
+              .eq("organization_id", organizationId)
+              .maybeSingle(),
+            adminSupabase
+              .from("organization_engine_entitlements")
+              .select("*")
+              .eq("organization_id", organizationId),
+            adminSupabase
+              .from("organization_memberships")
+              .select("id, user_id, membership_role, status, job_title, organizational_unit_id, joined_at")
+              .eq("organization_id", organizationId)
+              .neq("status", "removed"),
+            adminSupabase
+              .from("membership_license_allocations")
+              .select("*")
+              .eq("organization_id", organizationId)
+          ]);
+
+        const userIds = (members || []).map((m: any) => m.user_id).filter(Boolean);
+        const { data: memberProfiles } =
+          userIds.length > 0
+            ? await adminSupabase.from("profiles").select("id, email, full_name").in("id", userIds)
+            : { data: [] };
+        const profileById = new Map<string, any>((memberProfiles || []).map((p: any) => [p.id, p]));
+        const allocByMem = new Map<string, any>((allocations || []).map((a: any) => [a.membership_id, a]));
+
+        return jsonResponse({
+          status: "ok",
+          organization: org,
+          subscription: sub || null,
+          engine_entitlements: engRows || [],
+          members: (members || []).map((m: any) => {
+            const prof = profileById.get(m.user_id);
+            const alloc = allocByMem.get(m.id);
+            return {
+              ...m,
+              email: prof?.email || null,
+              full_name: prof?.full_name || null,
+              license_allocation: alloc || null
+            };
+          }),
+          active_license_count: (allocations || []).filter((a: any) => a.status === "active").length
+        });
+      }
+
+      // Per user policy: only Enterprise accounts configure per-seat license allocations
+      if (org.org_type !== "Enterprise") {
+        return jsonResponse(
+          {
+            error: "Only Enterprise organizations support per-seat license allocation.",
+            code: "PERSONAL_ORG_NO_SEAT_ALLOCATION"
+          },
+          403
+        );
+      }
+
+      const targetMembershipId = String(body?.membership_id || "").trim();
+      const licenseType = String(body?.license_type || "revos_seat").trim() || "revos_seat";
+      if (!targetMembershipId) {
+        return jsonResponse({ error: "membership_id is required.", code: "VALIDATION_ERROR" }, 400);
+      }
+
+      const { data: targetMem } = await adminSupabase
+        .from("organization_memberships")
+        .select("id, organization_id, user_id, membership_role, status")
+        .eq("id", targetMembershipId)
+        .maybeSingle();
+
+      if (!targetMem) {
+        return jsonResponse({ error: "Target membership not found.", code: "RESOURCE_NOT_FOUND" }, 404);
+      }
+      if (targetMem.organization_id !== organizationId) {
+        return jsonResponse(
+          {
+            error: "Forbidden: cannot modify memberships belonging to another organization.",
+            code: "CROSS_ORGANIZATION_OPERATION"
+          },
+          403
+        );
+      }
+
+      if (action === "allocate-member-license") {
+        if (!["active", "invited"].includes(targetMem.status)) {
+          return jsonResponse(
+            {
+              error: "Cannot allocate an active seat license to a suspended or deactivated membership.",
+              code: "MEMBERSHIP_INACTIVE"
+            },
+            400
+          );
+        }
+
+        const [{ data: sub }, { data: existingAllocs }] = await Promise.all([
+          adminSupabase
+            .from("organization_subscriptions")
+            .select("purchased_licenses")
+            .eq("organization_id", organizationId)
+            .maybeSingle(),
+          adminSupabase
+            .from("membership_license_allocations")
+            .select("*")
+            .eq("organization_id", organizationId)
+        ]);
+
+        const purchased = Number(sub?.purchased_licenses ?? 0);
+        const alreadyActive = (existingAllocs || []).some(
+          (a: any) => a.membership_id === targetMembershipId && a.license_type === licenseType && a.status === "active"
+        );
+        const activeCount = (existingAllocs || []).filter((a: any) => a.status === "active").length;
+
+        if (!alreadyActive && activeCount >= purchased) {
+          return jsonResponse(
+            {
+              error: `All ${purchased} purchased seat licenses are already allocated.`,
+              code: "LICENSE_LIMIT_REACHED",
+              purchased_licenses: purchased,
+              active_licenses: activeCount
+            },
+            409
+          );
+        }
+
+        const { data: savedAlloc, error: allocErr } = await adminSupabase
+          .from("membership_license_allocations")
+          .upsert(
+            {
+              organization_id: organizationId,
+              membership_id: targetMembershipId,
+              license_type: licenseType,
+              status: "active",
+              allocated_by: auth.user.id,
+              allocated_at: new Date().toISOString(),
+              revoked_at: null
+            },
+            { onConflict: "organization_id,membership_id,license_type" }
+          )
+          .select("*")
+          .single();
+
+        if (allocErr) {
+          return jsonResponse({ error: allocErr.message, code: "LICENSE_LIMIT_REACHED" }, 409);
+        }
+
+        await recordOrgAudit(adminSupabase, {
+          organizationId,
+          actorUserId: auth.user.id,
+          actorMembershipId: callerMem?.id || null,
+          eventType: "license.allocated",
+          resourceType: "membership_license_allocation",
+          resourceId: savedAlloc?.id || targetMembershipId,
+          afterData: { membership_id: targetMembershipId, license_type: licenseType, status: "active" }
+        });
+
+        return jsonResponse({ status: "allocated", allocation: savedAlloc });
+      }
+
+      if (action === "revoke-member-license") {
+        const { data: revokedAlloc, error: revErr } = await adminSupabase
+          .from("membership_license_allocations")
+          .update({
+            status: "revoked",
+            revoked_at: new Date().toISOString()
+          })
+          .eq("organization_id", organizationId)
+          .eq("membership_id", targetMembershipId)
+          .eq("license_type", licenseType)
+          .select("*")
+          .maybeSingle();
+
+        if (revErr) {
+          return jsonResponse({ error: revErr.message }, 400);
+        }
+
+        await recordOrgAudit(adminSupabase, {
+          organizationId,
+          actorUserId: auth.user.id,
+          actorMembershipId: callerMem?.id || null,
+          eventType: "license.revoked",
+          resourceType: "membership_license_allocation",
+          resourceId: revokedAlloc?.id || targetMembershipId,
+          afterData: { membership_id: targetMembershipId, license_type: licenseType, status: "revoked" }
+        });
+
+        return jsonResponse({ status: "revoked", allocation: revokedAlloc });
+      }
     }
 
     // =========================================================================
@@ -1193,6 +1982,550 @@ serve(async (req: Request) => {
         expired_accounts_updated: expiredCount ?? 0,
         purged_accounts_deleted: purgedCount ?? 0
       });
+    }
+
+    // -------------------------------------------------------------------------
+    // 4h. PLATFORM ENTITLEMENT SETTINGS & GLOBAL AI CREDIT DEFINITIONS
+    //     (Strictly RevOS Admin / Super Admin — Zero Tenant Business Data)
+    // -------------------------------------------------------------------------
+    if (action === "get-platform-entitlement-config") {
+      const [
+        { data: settings },
+        { data: creditDefs },
+        { data: organizations },
+        { data: subscriptions },
+        { data: engineEntitlements },
+        { data: licenseAllocations }
+      ] = await Promise.all([
+        adminSupabase
+          .from("platform_entitlement_settings")
+          .select("*")
+          .eq("setting_key", "global_defaults")
+          .maybeSingle(),
+        adminSupabase
+          .from("ai_credit_definitions")
+          .select("*")
+          .order("updated_at", { ascending: false }),
+        adminSupabase.from("organizations").select("*").order("created_at", { ascending: false }),
+        adminSupabase.from("organization_subscriptions").select("*"),
+        adminSupabase.from("organization_engine_entitlements").select("*"),
+        adminSupabase.from("membership_license_allocations").select("id, organization_id, status")
+      ]);
+
+      return jsonResponse({
+        status: "ok",
+        settings: settings || {
+          setting_key: "global_defaults",
+          default_expiration_retention_days: 7,
+          enterprise_custom_retention_enabled: true,
+          default_personal_rpm_limit: DEFAULT_LIMITS.rpm_limit,
+          default_personal_rpd_limit: DEFAULT_LIMITS.rpd_limit,
+          default_personal_in_tpm_limit: DEFAULT_LIMITS.in_tpm_limit,
+          default_personal_out_tpm_limit: DEFAULT_LIMITS.out_tpm_limit
+        },
+        ai_credit_definitions: creditDefs || [],
+        organizations: (organizations || []).map((o: any) => {
+          const sub = (subscriptions || []).find((s: any) => s.organization_id === o.id) || null;
+          const engines = (engineEntitlements || []).filter((e: any) => e.organization_id === o.id);
+          const activeSeats = (licenseAllocations || []).filter(
+            (l: any) => l.organization_id === o.id && l.status === "active"
+          ).length;
+          return {
+            ...o,
+            subscription: sub,
+            engine_entitlements: engines,
+            active_license_count: activeSeats
+          };
+        })
+      });
+    }
+
+    if (action === "update-platform-entitlement-settings") {
+      const retentionDays = Math.min(
+        3650,
+        Math.max(1, Math.round(Number(body?.default_expiration_retention_days ?? 7) || 7))
+      );
+      const customRetentionEnabled = body?.enterprise_custom_retention_enabled !== false;
+      const defaultRpm = Math.max(0, Math.round(Number(body?.default_personal_rpm_limit ?? DEFAULT_LIMITS.rpm_limit) || 0));
+      const defaultRpd = Math.max(0, Math.round(Number(body?.default_personal_rpd_limit ?? DEFAULT_LIMITS.rpd_limit) || 0));
+      const defaultInTpm = Math.max(0, Math.round(Number(body?.default_personal_in_tpm_limit ?? DEFAULT_LIMITS.in_tpm_limit) || 0));
+      const defaultOutTpm = Math.max(0, Math.round(Number(body?.default_personal_out_tpm_limit ?? DEFAULT_LIMITS.out_tpm_limit) || 0));
+
+      const { data: savedSettings, error: setErr } = await adminSupabase
+        .from("platform_entitlement_settings")
+        .upsert(
+          {
+            setting_key: "global_defaults",
+            default_expiration_retention_days: retentionDays,
+            enterprise_custom_retention_enabled: customRetentionEnabled,
+            default_personal_rpm_limit: defaultRpm,
+            default_personal_rpd_limit: defaultRpd,
+            default_personal_in_tpm_limit: defaultInTpm,
+            default_personal_out_tpm_limit: defaultOutTpm,
+            updated_by: actorUser.id,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: "setting_key" }
+        )
+        .select("*")
+        .single();
+
+      if (setErr) {
+        return jsonResponse({ error: setErr.message }, 400);
+      }
+
+      await recordAuthAudit(adminSupabase, {
+        actorUserId: actorUser.id,
+        action: "update-platform-entitlement-settings",
+        details: {
+          default_expiration_retention_days: retentionDays,
+          enterprise_custom_retention_enabled: customRetentionEnabled
+        }
+      });
+
+      return jsonResponse({ status: "updated", settings: savedSettings });
+    }
+
+    if (action === "upsert-ai-credit-definition") {
+      const aiModel = String(body?.ai_model || body?.aiModel || "").trim();
+      if (!aiModel) {
+        return jsonResponse({ error: "ai_model is required.", code: "VALIDATION_ERROR" }, 400);
+      }
+      const inPrice = Math.max(0, Number(body?.input_token_price_per_million ?? body?.inputTokenPricePerMillion ?? 0) || 0);
+      const outPrice = Math.max(0, Number(body?.output_token_price_per_million ?? body?.outputTokenPricePerMillion ?? 0) || 0);
+      const inTokens = Math.max(0, Math.round(Number(body?.credit_input_tokens ?? body?.creditInputTokens ?? 0) || 0));
+      const outTokens = Math.max(0, Math.round(Number(body?.credit_output_tokens ?? body?.creditOutputTokens ?? 0) || 0));
+      const inCurrency = String(body?.input_price_currency || body?.inputPriceCurrency || "USD").trim() || "USD";
+      const outCurrency = String(body?.output_price_currency || body?.outputPriceCurrency || "USD").trim() || "USD";
+      const eqCurrency = String(body?.equivalent_currency || body?.equivalentCurrency || inCurrency).trim() || "USD";
+      const computedEq =
+        (Math.round(inPrice * 10000) * inTokens + Math.round(outPrice * 10000) * outTokens) / 10000000000;
+      const eqValue = Number((Number(body?.one_unit_credit_equivalent ?? body?.oneUnitCreditEquivalent ?? computedEq) || computedEq).toFixed(10));
+
+      const { data: savedDef, error: defErr } = await adminSupabase
+        .from("ai_credit_definitions")
+        .upsert(
+          {
+            created_by: actorUser.id,
+            updated_by: actorUser.id,
+            ai_model: aiModel,
+            input_price_currency: inCurrency,
+            input_token_price_per_million: Number(inPrice.toFixed(4)),
+            output_price_currency: outCurrency,
+            output_token_price_per_million: Number(outPrice.toFixed(4)),
+            credit_input_tokens: inTokens,
+            credit_output_tokens: outTokens,
+            equivalent_currency: eqCurrency,
+            one_unit_credit_equivalent: eqValue,
+            is_platform_global: true,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: "created_by,ai_model" }
+        )
+        .select("*")
+        .single();
+
+      if (defErr) {
+        return jsonResponse({ error: defErr.message }, 400);
+      }
+
+      await recordAuthAudit(adminSupabase, {
+        actorUserId: actorUser.id,
+        action: "upsert-ai-credit-definition",
+        details: { ai_model: aiModel, one_unit_credit_equivalent: eqValue }
+      });
+
+      return jsonResponse({ status: "saved", definition: savedDef });
+    }
+
+    if (action === "delete-ai-credit-definition") {
+      const defId = String(body?.id || "").trim();
+      if (!defId) {
+        return jsonResponse({ error: "id is required.", code: "VALIDATION_ERROR" }, 400);
+      }
+      const { error: delErr } = await adminSupabase.from("ai_credit_definitions").delete().eq("id", defId);
+      if (delErr) {
+        return jsonResponse({ error: delErr.message }, 400);
+      }
+      await recordAuthAudit(adminSupabase, {
+        actorUserId: actorUser.id,
+        action: "delete-ai-credit-definition",
+        details: { id: defId }
+      });
+      return jsonResponse({ status: "deleted", id: defId });
+    }
+
+    // -------------------------------------------------------------------------
+    // 4i. ENTERPRISE ORGANIZATION PROVISIONING & ENTITLEMENT MANAGEMENT
+    //     (RevOS Console Enterprise Management — Strict Tenant Data Isolation)
+    // -------------------------------------------------------------------------
+    if (action === "create-enterprise-organization") {
+      const name = String(body?.name || body?.organization_name || "").trim();
+      const adminEmail = String(body?.admin_email || "").trim().toLowerCase();
+      const adminFullName = String(body?.admin_full_name || "").trim();
+      const adminPassword = String(body?.admin_password || "");
+      const adminMode: "create" | "invite" = body?.admin_mode === "invite" ? "invite" : "create";
+      const assignAsOwner = body?.assign_as_owner !== false;
+
+      if (!name) {
+        return jsonResponse({ error: "Enterprise organization name is required.", code: "VALIDATION_ERROR" }, 400);
+      }
+      if (!adminEmail || !adminEmail.includes("@")) {
+        return jsonResponse({ error: "A valid initial Enterprise Administrator email is required.", code: "VALIDATION_ERROR" }, 400);
+      }
+
+      const defaultRetention = await resolvePlatformRetentionDefault(adminSupabase);
+      const retentionDays = Math.min(
+        3650,
+        Math.max(1, Math.round(Number(body?.retention_days ?? defaultRetention) || defaultRetention))
+      );
+      const purchasedLicenses = Math.max(1, Math.round(Number(body?.purchased_licenses ?? 25) || 25));
+      const orgRpm = Math.max(0, Math.round(Number(body?.org_rpm_limit ?? 60) || 60));
+      const orgRpd = Math.max(0, Math.round(Number(body?.org_rpd_limit ?? 10000) || 10000));
+      const orgInTpm = Math.max(0, Math.round(Number(body?.org_in_tpm_limit ?? 1000000) || 1000000));
+      const orgOutTpm = Math.max(0, Math.round(Number(body?.org_out_tpm_limit ?? 250000) || 250000));
+      const orgCreditPool = Math.max(0, Number(body?.org_ai_credit_pool ?? 5000) || 5000);
+      const planCode = String(body?.plan_code || "enterprise_standard").trim() || "enterprise_standard";
+      const planName = String(body?.plan_name || "Enterprise Standard").trim() || "Enterprise Standard";
+      const enabledEngines: Record<string, boolean> =
+        body?.engine_entitlements && typeof body.engine_entitlements === "object"
+          ? body.engine_entitlements
+          : { gtmos: true, lead_qualification: true, pipeline_assessment: true, revenue_intelligence: true };
+
+      // 1. Resolve or provision initial Enterprise Admin global Auth user
+      const authListRes = await adminSupabase.auth.admin.listUsers({ perPage: 500 });
+      const existingAuthUser = (authListRes?.data?.users || []).find(
+        (u: any) => String(u.email || "").trim().toLowerCase() === adminEmail
+      );
+
+      let adminUserId: string | null = existingAuthUser?.id || null;
+      let adminModeResult: "linked_existing" | "created" | "invited" = "linked_existing";
+
+      if (!adminUserId) {
+        if (adminMode === "invite" && !adminPassword) {
+          adminModeResult = "invited";
+          const redirectTo = String(body?.redirect_to || "").trim();
+          const { data: invData, error: invErr } = await adminSupabase.auth.admin.inviteUserByEmail(
+            adminEmail,
+            {
+              data: { full_name: adminFullName || adminEmail.split("@")[0] },
+              ...(redirectTo ? { redirectTo } : {})
+            }
+          );
+          if (invErr || !invData?.user?.id) {
+            return jsonResponse({ error: invErr?.message || "Failed to invite Enterprise administrator." }, 400);
+          }
+          adminUserId = invData.user.id;
+        } else {
+          if (!adminPassword || adminPassword.length < 6) {
+            return jsonResponse(
+              { error: "admin_password (min 6 chars) is required when creating a new administrator user.", code: "VALIDATION_ERROR" },
+              400
+            );
+          }
+          adminModeResult = "created";
+          const { data: createData, error: createErr } = await adminSupabase.auth.admin.createUser({
+            email: adminEmail,
+            password: adminPassword,
+            email_confirm: true,
+            user_metadata: { full_name: adminFullName || adminEmail.split("@")[0] }
+          });
+          if (createErr || !createData?.user?.id) {
+            return jsonResponse({ error: createErr?.message || "Failed to create Enterprise administrator." }, 400);
+          }
+          adminUserId = createData.user.id;
+        }
+      }
+
+      // 2. Create Enterprise Organization
+      const { data: createdOrg, error: orgErr } = await adminSupabase
+        .from("organizations")
+        .insert({
+          name,
+          org_type: "Enterprise",
+          status: "active",
+          owner_user_id: adminUserId,
+          industry: body?.industry ? String(body.industry).trim() : null,
+          country: body?.country ? String(body.country).trim() : null,
+          region: body?.region ? String(body.region).trim() : null,
+          description: body?.description ? String(body.description).trim() : null,
+          website: body?.website ? String(body.website).trim() : null,
+          retention_days: retentionDays
+        })
+        .select("*")
+        .single();
+
+      if (orgErr || !createdOrg?.id) {
+        return jsonResponse({ error: orgErr?.message || "Failed to create Enterprise organization." }, 400);
+      }
+
+      // 3. Provision Global Identity / Active Org Default (without overwriting super_admin/revos_admin role)
+      const provisionedAdmin = await ensureBackendProvisionedUser(adminSupabase, {
+        userId: adminUserId,
+        email: adminEmail,
+        fullName: adminFullName || adminEmail.split("@")[0],
+        roleOverride: existingAuthUser ? undefined : "enterprise_user",
+        organizationType: "Enterprise",
+        orgId: createdOrg.id,
+        isActive: true,
+        accountStatus: "active",
+        rpmLimit: orgRpm,
+        rpdLimit: orgRpd,
+        inTpmLimit: orgInTpm,
+        outTpmLimit: orgOutTpm,
+        allowBootstrapAdmin: false
+      });
+
+      if (!existingAuthUser) {
+        await adminSupabase
+          .from("revos_profiles")
+          .update({
+            org_id: createdOrg.id,
+            role: "enterprise_user",
+            organization_type: "Enterprise",
+            updated_at: new Date().toISOString()
+          })
+          .eq("id", adminUserId);
+      } else if (!provisionedAdmin?.revosProfile?.org_id) {
+        await adminSupabase
+          .from("revos_profiles")
+          .update({
+            org_id: createdOrg.id,
+            organization_type: "Enterprise",
+            updated_at: new Date().toISOString()
+          })
+          .eq("id", adminUserId);
+      }
+
+      // 4. Create Active Enterprise Membership for Initial Administrator
+      const { data: createdMem } = await adminSupabase
+        .from("organization_memberships")
+        .upsert(
+          {
+            organization_id: createdOrg.id,
+            user_id: adminUserId,
+            membership_role: assignAsOwner ? "owner" : "admin",
+            status: "active",
+            job_title: String(body?.admin_job_title || "Enterprise Administrator").trim(),
+            invited_by: actorUser.id
+          },
+          { onConflict: "organization_id,user_id" }
+        )
+        .select("*")
+        .single();
+
+      // 5. Seed Subscription, Engine Entitlements, Roles, Reporting Closure & Seat License
+      await seedDefaultOrgEntitlements(adminSupabase, {
+        organizationId: createdOrg.id,
+        orgType: "Enterprise",
+        ownerUserId: adminUserId,
+        membershipId: createdMem?.id || null,
+        isOwner: assignAsOwner,
+        retentionDays,
+        purchasedLicenses,
+        planCode,
+        planName,
+        rpmLimit: orgRpm,
+        rpdLimit: orgRpd,
+        inTpmLimit: orgInTpm,
+        outTpmLimit: orgOutTpm,
+        aiCreditPool: orgCreditPool,
+        enabledEngines
+      });
+
+      // If not owner, explicitly assign org_admin role too
+      if (!assignAsOwner && createdMem?.id) {
+        const { data: orgAdminRole } = await adminSupabase
+          .from("organization_roles")
+          .select("id")
+          .is("organization_id", null)
+          .eq("role_key", "org_admin")
+          .maybeSingle();
+        if (orgAdminRole?.id) {
+          await adminSupabase.from("membership_role_assignments").upsert(
+            {
+              organization_id: createdOrg.id,
+              membership_id: createdMem.id,
+              role_id: orgAdminRole.id
+            },
+            { onConflict: "organization_id,membership_id,role_id" }
+          );
+        }
+      }
+
+      await Promise.all([
+        recordAuthAudit(adminSupabase, {
+          actorUserId: actorUser.id,
+          targetUserId: adminUserId,
+          action: "create-enterprise-organization",
+          details: {
+            organization_id: createdOrg.id,
+            organization_name: createdOrg.name,
+            admin_email: adminEmail,
+            admin_mode: adminModeResult,
+            purchased_licenses: purchasedLicenses,
+            retention_days: retentionDays
+          }
+        }),
+        recordOrgAudit(adminSupabase, {
+          organizationId: createdOrg.id,
+          actorUserId: actorUser.id,
+          eventType: "organization.created",
+          resourceType: "organization",
+          resourceId: createdOrg.id,
+          afterData: {
+            name: createdOrg.name,
+            purchased_licenses: purchasedLicenses,
+            retention_days: retentionDays,
+            initial_admin_user_id: adminUserId
+          }
+        })
+      ]);
+
+      return jsonResponse({
+        status: "created",
+        organization: createdOrg,
+        initial_admin: {
+          user_id: adminUserId,
+          email: adminEmail,
+          membership_id: createdMem?.id || null,
+          mode: adminModeResult
+        }
+      });
+    }
+
+    if (action === "update-organization-entitlements") {
+      const organizationId = String(body?.organization_id || "").trim();
+      if (!organizationId) {
+        return jsonResponse({ error: "organization_id is required.", code: "VALIDATION_ERROR" }, 400);
+      }
+
+      const { data: existingOrg } = await adminSupabase
+        .from("organizations")
+        .select("*")
+        .eq("id", organizationId)
+        .maybeSingle();
+
+      if (!existingOrg) {
+        return jsonResponse({ error: "Organization not found.", code: "RESOURCE_NOT_FOUND" }, 404);
+      }
+
+      const retentionDays =
+        body?.retention_days !== undefined
+          ? Math.min(3650, Math.max(1, Math.round(Number(body.retention_days) || 7)))
+          : existingOrg.retention_days ?? 7;
+
+      if (body?.purchased_licenses !== undefined) {
+        const nextPurchased = Math.max(1, Math.round(Number(body.purchased_licenses) || 1));
+        const { data: activeLicRows } = await adminSupabase
+          .from("membership_license_allocations")
+          .select("id")
+          .eq("organization_id", organizationId)
+          .eq("status", "active");
+        const activeCount = (activeLicRows || []).length;
+        if (nextPurchased < activeCount) {
+          return jsonResponse(
+            {
+              error: `Cannot reduce purchased_licenses to ${nextPurchased} while ${activeCount} seat licenses are actively allocated.`,
+              code: "VALIDATION_ERROR"
+            },
+            400
+          );
+        }
+      }
+
+      const orgUpdate: Record<string, unknown> = {
+        retention_days: retentionDays,
+        updated_at: new Date().toISOString()
+      };
+      if (body?.status && ["pending_setup", "active", "suspended", "expired", "closed", "terminated"].includes(String(body.status))) {
+        orgUpdate.status = String(body.status);
+      }
+      if (body?.name) {
+        orgUpdate.name = String(body.name).trim();
+      }
+
+      await adminSupabase.from("organizations").update(orgUpdate).eq("id", organizationId);
+
+      const { data: existingSub } = await adminSupabase
+        .from("organization_subscriptions")
+        .select("*")
+        .eq("organization_id", organizationId)
+        .maybeSingle();
+
+      const subPayload: Record<string, unknown> = {
+        organization_id: organizationId,
+        plan_code: String(body?.plan_code || existingSub?.plan_code || (existingOrg.org_type === "Enterprise" ? "enterprise_standard" : "personal_free")),
+        plan_name: String(body?.plan_name || existingSub?.plan_name || (existingOrg.org_type === "Enterprise" ? "Enterprise Standard" : "Personal Workspace")),
+        status: String(body?.subscription_status || existingSub?.status || "active"),
+        purchased_licenses:
+          body?.purchased_licenses !== undefined
+            ? Math.max(1, Math.round(Number(body.purchased_licenses) || 1))
+            : existingSub?.purchased_licenses ?? (existingOrg.org_type === "Enterprise" ? 25 : 1),
+        retention_days: retentionDays,
+        org_rpm_limit:
+          body?.org_rpm_limit !== undefined
+            ? Math.max(0, Math.round(Number(body.org_rpm_limit) || 0))
+            : existingSub?.org_rpm_limit ?? DEFAULT_LIMITS.rpm_limit,
+        org_rpd_limit:
+          body?.org_rpd_limit !== undefined
+            ? Math.max(0, Math.round(Number(body.org_rpd_limit) || 0))
+            : existingSub?.org_rpd_limit ?? DEFAULT_LIMITS.rpd_limit,
+        org_in_tpm_limit:
+          body?.org_in_tpm_limit !== undefined
+            ? Math.max(0, Math.round(Number(body.org_in_tpm_limit) || 0))
+            : existingSub?.org_in_tpm_limit ?? DEFAULT_LIMITS.in_tpm_limit,
+        org_out_tpm_limit:
+          body?.org_out_tpm_limit !== undefined
+            ? Math.max(0, Math.round(Number(body.org_out_tpm_limit) || 0))
+            : existingSub?.org_out_tpm_limit ?? DEFAULT_LIMITS.out_tpm_limit,
+        org_ai_credit_pool:
+          body?.org_ai_credit_pool !== undefined
+            ? Math.max(0, Number(body.org_ai_credit_pool) || 0)
+            : existingSub?.org_ai_credit_pool ?? 1000,
+        expires_at: body?.expires_at !== undefined ? (body.expires_at || null) : existingSub?.expires_at ?? null,
+        updated_at: new Date().toISOString()
+      };
+
+      const { data: savedSub } = await adminSupabase
+        .from("organization_subscriptions")
+        .upsert(subPayload, { onConflict: "organization_id" })
+        .select("*")
+        .single();
+
+      if (body?.engine_entitlements && typeof body.engine_entitlements === "object") {
+        for (const [engKey, enabled] of Object.entries(body.engine_entitlements)) {
+          if (!isEngineFeatureKey(String(engKey))) continue;
+          await adminSupabase.from("organization_engine_entitlements").upsert(
+            {
+              organization_id: organizationId,
+              engine_key: String(engKey),
+              is_enabled: Boolean(enabled),
+              granted_by: actorUser.id,
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: "organization_id,engine_key" }
+          );
+        }
+      }
+
+      await Promise.all([
+        recordAuthAudit(adminSupabase, {
+          actorUserId: actorUser.id,
+          action: "update-organization-entitlements",
+          details: { organization_id: organizationId, retention_days: retentionDays, purchased_licenses: subPayload.purchased_licenses }
+        }),
+        recordOrgAudit(adminSupabase, {
+          organizationId,
+          actorUserId: actorUser.id,
+          eventType: "entitlements.updated",
+          resourceType: "organization_subscription",
+          resourceId: savedSub?.id || organizationId,
+          afterData: subPayload
+        })
+      ]);
+
+      return jsonResponse({ status: "updated", organization_id: organizationId, subscription: savedSub });
     }
 
     return jsonResponse({ error: `Unsupported action: ${action}` }, 400);

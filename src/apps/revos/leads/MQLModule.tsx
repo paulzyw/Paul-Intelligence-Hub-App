@@ -21,6 +21,7 @@ import { STANDARD_COUNTRIES, parseLegacyLocationToCountryAndState } from './cons
 import {
   getScopedStorageItem,
   setScopedStorageItem,
+  subscribeRevOSOrgChange,
   subscribeRevOSUserChange,
 } from '../utils/userIsolation';
 import { Plus, FolderOpen, Cpu, Users, Settings, PlusCircle, ArrowLeft, Bot, Sparkles, Activity, Check, ChevronDown, ChevronUp, Trash, Trash2, Download, RefreshCw, AlertTriangle, Target, CheckCircle2 } from 'lucide-react';
@@ -151,7 +152,7 @@ export const MQLModule: React.FC = () => {
 
   useEffect(() => {
     loadInitialData();
-    return subscribeRevOSUserChange(() => {
+    const handleContextReset = () => {
       try {
         const stored = getScopedStorageItem('mql_deleted_lead_ids');
         setDeletedLeadIds(stored ? JSON.parse(stored) : []);
@@ -164,7 +165,13 @@ export const MQLModule: React.FC = () => {
       setDashboardCampaignFilter('all');
       setTargetCampaignId('');
       loadInitialData();
-    });
+    };
+    const unsubUser = subscribeRevOSUserChange(handleContextReset);
+    const unsubOrg = subscribeRevOSOrgChange(handleContextReset);
+    return () => {
+      unsubUser();
+      unsubOrg();
+    };
   }, []);
 
   const hasLeads = leads.length > 0;

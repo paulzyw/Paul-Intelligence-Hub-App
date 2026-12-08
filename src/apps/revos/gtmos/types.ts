@@ -340,6 +340,14 @@ export interface GTMOSProject {
   simulationHeuristics?: Record<string, SimulationHeuristicModifiers[]>;
   executiveDashboardRollup?: ExecutiveDashboardRollup;
   updated_at?: string;
+  org_id?: string | null;
+  creator_id?: string | null;
+  owner_membership_id?: string | null;
+  organizational_unit_id?: string | null;
+  access_mode?: 'view' | 'edit';
+  can_edit?: boolean;
+  can_delete?: boolean;
+  can_reassign?: boolean;
 }
 
 export interface ExecutiveDashboardRollup {

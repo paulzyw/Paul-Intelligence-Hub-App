@@ -60,12 +60,22 @@ import {
   isPipelineItemClosed
 } from '../services/pipelinePortfolioLoader';
 import {
+  getActiveRevOSOrganizationId,
   getActiveRevOSUserId,
   getScopedStorageItem,
   resolveAuthenticatedRevOSUserId,
   setScopedStorageItem,
+  subscribeRevOSOrgChange,
   subscribeRevOSUserChange
 } from '../../utils/userIsolation';
+import { useRevOS } from '../../context/RevOSContext';
+import {
+  isRecordVisibleInScope,
+  loadRevOSVisibilityContext,
+  RevOSVisibilityContext,
+  RevOSVisibilityScope,
+  VISIBILITY_SCOPE_OPTIONS
+} from '../../utils/visibilityScope';
 import {
   PriorityInterventionsSection,
   DashboardRiskRow,
@@ -931,6 +941,12 @@ subscribeRevOSUserChange(() => {
   dashboardCacheDirty = true;
 });
 
+subscribeRevOSOrgChange(() => {
+  memoryDashboardBundle = null;
+  inFlightDashboardLoad = null;
+  dashboardCacheDirty = true;
+});
+
 function ensureDashboardInvalidationListeners() {
   if (dashboardListenersAttached || typeof window === 'undefined') return;
   dashboardListenersAttached = true;
@@ -1032,9 +1048,30 @@ export const PipelineDashboard: React.FC = () => {
   const [opportunityCreatedDates, setOpportunityCreatedDates] = useState<OpportunityCreatedRecord[]>(
     () => initialBundle?.opportunityCreatedDates || []
   );
+  const { org, orgRoleKeys } = useRevOS();
+  const [visibilityCtx, setVisibilityCtx] = useState<RevOSVisibilityContext | null>(null);
+  const [visibilityScope, setVisibilityScope] = useState<RevOSVisibilityScope>('org');
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [scopeFilter, setScopeFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ALL');
   const [isFilterBarExpanded, setIsFilterBarExpanded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!org?.id) {
+      setVisibilityCtx(null);
+      return;
+    }
+    loadRevOSVisibilityContext({ organizationId: org.id, roleKeys: orgRoleKeys }).then((ctx) => {
+      if (!active || !ctx) return;
+      setVisibilityCtx(ctx);
+      setVisibilityScope((prev) =>
+        ctx.allowedScopes.includes(prev) ? prev : ctx.defaultScope
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [org?.id, orgRoleKeys]);
   const [globalFilters, setGlobalFilters] = useState<GlobalFilterState>(DEFAULT_GLOBAL_FILTERS);
   const [matrixWinabilityFilter, setMatrixWinabilityFilter] = useState<'ALL' | WinabilityConditionKey>('ALL');
   const [matrixQuadrantFilter, setMatrixQuadrantFilter] = useState<'ALL' | MatrixQuadrantKey>('ALL');
@@ -1114,9 +1151,14 @@ export const PipelineDashboard: React.FC = () => {
       }
 
       const fetchBundle = async (): Promise<CachedPipelineDashboardBundle | null> => {
+        const activeOrgId = getActiveRevOSOrganizationId();
+        let oppDatesQuery = supabase.from('opportunities').select('id, created_at');
+        if (activeOrgId) {
+          oppDatesQuery = oppDatesQuery.eq('org_id', activeOrgId);
+        }
         const [mergedItems, oppDatesRes] = await Promise.all([
           loadCanonicalPipelinePortfolio({ forceRefresh }),
-          supabase.from('opportunities').select('id, created_at').eq('created_by', uid)
+          oppDatesQuery
         ]);
 
         const ownedPipelineIds = Array.from(
@@ -1562,16 +1604,33 @@ export const PipelineDashboard: React.FC = () => {
     });
   }, [items, globalFilters]);
 
-  // Step 2: Apply Scope selector on top of globally filtered items
+  // Step 2: Apply Hierarchy Visibility Scope + Deal Lifecycle Scope selector
   const scopedItems = useMemo(() => {
+    const hierarchyFiltered =
+      visibilityCtx && org?.org_type === 'Enterprise'
+        ? globallyFilteredItems.filter((item) => {
+            const ownershipRecord = item.pipeline_opp || {
+              id: item.id,
+              org_id: org.id
+            };
+            const resourceType = item.pipeline_opp ? 'pipeline_opportunity' : 'opportunity';
+            return isRecordVisibleInScope(
+              ownershipRecord,
+              visibilityScope,
+              visibilityCtx,
+              resourceType
+            );
+          })
+        : globallyFilteredItems;
+
     if (scopeFilter === 'ACTIVE') {
-      return globallyFilteredItems.filter((i) => !isPipelineItemClosed(i));
+      return hierarchyFiltered.filter((i) => !isPipelineItemClosed(i));
     }
     if (scopeFilter === 'CLOSED') {
-      return globallyFilteredItems.filter((i) => isPipelineItemClosed(i));
+      return hierarchyFiltered.filter((i) => isPipelineItemClosed(i));
     }
-    return globallyFilteredItems;
-  }, [globallyFilteredItems, scopeFilter]);
+    return hierarchyFiltered;
+  }, [globallyFilteredItems, scopeFilter, visibilityCtx, visibilityScope, org?.id, org?.org_type]);
 
   const {
     activeRisksCount,
@@ -2149,6 +2208,28 @@ export const PipelineDashboard: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
+            {org?.org_type === 'Enterprise' && visibilityCtx && visibilityCtx.allowedScopes.length > 1 && (
+              <div className="flex items-center gap-2 bg-bg-surface border border-border rounded-xl px-3 py-2 shadow-sm">
+                <span className="text-[10px] font-mono font-bold text-text-secondary uppercase whitespace-nowrap">
+                  Team View:
+                </span>
+                <select
+                  value={visibilityScope}
+                  onChange={(e) => setVisibilityScope(e.target.value as RevOSVisibilityScope)}
+                  className="bg-transparent text-text-primary font-sans text-xs font-bold focus:outline-none cursor-pointer pr-1"
+                  aria-label="Hierarchy Visibility Scope"
+                >
+                  {VISIBILITY_SCOPE_OPTIONS.filter((opt) =>
+                    visibilityCtx.allowedScopes.includes(opt.value)
+                  ).map((opt) => (
+                    <option key={opt.value} value={opt.value} className="bg-bg-surface text-text-primary font-medium">
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="flex items-center gap-2 bg-bg-surface border border-border rounded-xl px-3 py-2 shadow-sm">
               <Filter className="w-3.5 h-3.5 text-accent shrink-0" />
               <span className="text-[10px] font-mono font-bold text-text-secondary uppercase whitespace-nowrap">

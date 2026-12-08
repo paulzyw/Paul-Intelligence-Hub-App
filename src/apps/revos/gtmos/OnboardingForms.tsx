@@ -3,8 +3,10 @@ import { OnboardingCategoryFields, CategoryId } from './types';
 import { CATEGORY_SPECS } from './initialState';
 import { Sparkles, Loader2, CheckCircle2, HelpCircle, FileText, Info, Save, ChevronLeft, ChevronRight, Check } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
+import { getActiveRevOSOrganizationId } from '../utils/userIsolation';
 
 interface OnboardingFormsProps {
+  strategyId?: string;
   activeCategoryId: CategoryId;
   onboardingFields: OnboardingCategoryFields;
   onChange: (field: keyof OnboardingCategoryFields, val: string) => void;
@@ -417,6 +419,7 @@ const AutoResizingOnboardingTextarea: React.FC<AutoResizingTextareaProps> = ({
 };
 
 export const OnboardingForms: React.FC<OnboardingFormsProps> = ({
+  strategyId,
   activeCategoryId,
   onboardingFields,
   onChange,
@@ -449,16 +452,19 @@ export const OnboardingForms: React.FC<OnboardingFormsProps> = ({
     try {
       if (!supabase) throw new Error("Supabase client is not initialized.");
 
+      const activeOrgId = getActiveRevOSOrganizationId();
       const { data, error: edgeError } = await supabase.functions.invoke('gtmos-api', {
         body: {
           action: 'enrich',
+          ...(strategyId ? { strategyId } : {}),
           categoryId: activeCategoryId,
           companyName: onboardingFields.companyName,
           industry: onboardingFields.industry,
           currentFields: spec.fields.reduce((acc, f) => {
             acc[f] = onboardingFields[f];
             return acc;
-          }, {} as Record<string, string>)
+          }, {} as Record<string, string>),
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
 

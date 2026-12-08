@@ -2,12 +2,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isValidAuthenticatedRevOSUserId,
   resolveRevenueIntelligenceUserScope,
+  subscribeRevenueIntelligenceOrgChange,
   subscribeRevenueIntelligenceUserChange
 } from '../services/revenueIntelligenceLayerService';
 import {
   revenueIntelligenceService,
   type RITabId
 } from '../services/revenueIntelligenceService';
+import {
+  canDeleteRevOSRecordClient,
+  canEditRevOSRecordClient,
+  clampVisibilityScope,
+  loadRevOSVisibilityContext,
+  mapRIScopeToVisibilityScope,
+  mapVisibilityScopeToRIScope,
+  verifyRecordAccessRpc,
+  type RevOSVisibilityContext,
+  type RevOSVisibilityScope
+} from '../../utils/visibilityScope';
 import type {
   RIActionRecord,
   RIActionStatus,
@@ -43,13 +55,19 @@ export const DEFAULT_ANALYSIS_CONFIG: RIAnalysisConfigInput = {
   follow_up_question: ''
 };
 
-export function useRevenueIntelligence(profileUserId?: string | null) {
+export function useRevenueIntelligence(
+  profileUserId?: string | null,
+  organizationId?: string | null,
+  orgRoleKeys: string[] = []
+) {
   const [authorizedUserId, setAuthorizedUserId] = useState<string | null>(() =>
     isValidAuthenticatedRevOSUserId(profileUserId) ? profileUserId : null
   );
   const [verifyingScope, setVerifyingScope] = useState<boolean>(true);
   const [initialLoading, setInitialLoading] = useState<boolean>(false);
   const [refreshingReadiness, setRefreshingReadiness] = useState<boolean>(false);
+  const [visibilityCtx, setVisibilityCtx] = useState<RevOSVisibilityContext | null>(null);
+  const [visibilityScope, setVisibilityScopeState] = useState<RevOSVisibilityScope>('org');
 
   const [liveKpis, setLiveKpis] = useState<RIDeterministicKPIs | null>(null);
   const [liveMaturity, setLiveMaturity] = useState<RIDataMaturityEvaluation | null>(null);
@@ -74,6 +92,7 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const stageTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const orgRoleKeysSignature = orgRoleKeys.join(',');
 
   const wipeWorkspaceMemory = useCallback(() => {
     setLiveKpis(null);
@@ -86,7 +105,7 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
     setStatusNotice(null);
   }, []);
 
-  // Verify user scope & subscribe to account switch / sign-out cleanup
+  // Verify user scope & subscribe to account switch / org switch / sign-out cleanup
   useEffect(() => {
     let active = true;
 
@@ -96,6 +115,7 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
       if (!active) return;
       if (!scope.authorized || !scope.userId) {
         setAuthorizedUserId(null);
+        setVisibilityCtx(null);
         wipeWorkspaceMemory();
       } else {
         setAuthorizedUserId(scope.userId);
@@ -108,6 +128,7 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
     const unsubscribe = subscribeRevenueIntelligenceUserChange((nextUserId) => {
       if (!active) return;
       wipeWorkspaceMemory();
+      setVisibilityCtx(null);
       if (!isValidAuthenticatedRevOSUserId(nextUserId)) {
         setAuthorizedUserId(null);
       } else if (!profileUserId || nextUserId === profileUserId) {
@@ -117,14 +138,66 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
       }
     });
 
+    const unsubscribeOrg = subscribeRevenueIntelligenceOrgChange(() => {
+      if (!active) return;
+      wipeWorkspaceMemory();
+      setVisibilityCtx(null);
+    });
+
     return () => {
       active = false;
       unsubscribe();
+      unsubscribeOrg();
       if (stageTimerRef.current) {
         clearInterval(stageTimerRef.current);
       }
     };
   }, [profileUserId, wipeWorkspaceMemory]);
+
+  // Load hierarchical UOAM visibility context whenever organization or roles update
+  useEffect(() => {
+    if (!authorizedUserId || !organizationId) {
+      setVisibilityCtx(null);
+      setVisibilityScopeState('my');
+      return;
+    }
+    let active = true;
+    loadRevOSVisibilityContext({
+      userId: authorizedUserId,
+      organizationId,
+      roleKeys: orgRoleKeys
+    }).then((ctx) => {
+      if (!active || !ctx) return;
+      setVisibilityCtx(ctx);
+      setVisibilityScopeState((prev) => clampVisibilityScope(prev, ctx.allowedScopes, ctx.defaultScope));
+    });
+    return () => {
+      active = false;
+    };
+  }, [authorizedUserId, organizationId, orgRoleKeysSignature]);
+
+  const effectiveVisibilityScope = useMemo<RevOSVisibilityScope>(() => {
+    if (!visibilityCtx) return organizationId ? visibilityScope : 'my';
+    return clampVisibilityScope(visibilityScope, visibilityCtx.allowedScopes, visibilityCtx.defaultScope);
+  }, [visibilityCtx, visibilityScope, organizationId]);
+
+  const effectiveRiScopeType = useMemo(
+    () => (organizationId ? mapVisibilityScopeToRIScope(effectiveVisibilityScope) : 'personal'),
+    [organizationId, effectiveVisibilityScope]
+  );
+
+  const setVisibilityScope = useCallback(
+    (nextScope: RevOSVisibilityScope) => {
+      if (visibilityCtx) {
+        setVisibilityScopeState(
+          clampVisibilityScope(nextScope, visibilityCtx.allowedScopes, visibilityCtx.defaultScope)
+        );
+      } else {
+        setVisibilityScopeState(nextScope);
+      }
+    },
+    [visibilityCtx]
+  );
 
   const setActiveTab = useCallback(
     (tab: RITabId) => {
@@ -136,9 +209,10 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
     [authorizedUserId]
   );
 
-  // Initial bootstrap once authorizedUserId is resolved
+  // Bootstrap & reload whenever user, organization, or selected visibility scope changes
   useEffect(() => {
     if (!authorizedUserId) return;
+    if (organizationId && !visibilityCtx) return;
     let active = true;
 
     const savedTab = revenueIntelligenceService.readLastActiveTab(authorizedUserId);
@@ -150,10 +224,18 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
       setInitialLoading(true);
       setErrorMessage(null);
       try {
+        const scopedDefaultConfig: Partial<RIAnalysisConfigInput> = {
+          ...DEFAULT_ANALYSIS_CONFIG,
+          scope_type: effectiveRiScopeType
+        };
         const [readinessRes, historyList, actionList] = await Promise.all([
-          revenueIntelligenceService.evaluateReadiness(DEFAULT_ANALYSIS_CONFIG, authorizedUserId),
-          revenueIntelligenceService.listSavedAnalyses(authorizedUserId),
-          revenueIntelligenceService.listActions(authorizedUserId)
+          revenueIntelligenceService.evaluateReadiness(
+            scopedDefaultConfig,
+            authorizedUserId,
+            effectiveRiScopeType
+          ),
+          revenueIntelligenceService.listSavedAnalyses(authorizedUserId, effectiveRiScopeType),
+          revenueIntelligenceService.listActions(authorizedUserId, effectiveRiScopeType)
         ]);
         if (!active) return;
         setLiveKpis(readinessRes.kpis);
@@ -161,9 +243,11 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
         setSavedAnalyses(historyList);
         setActions(actionList);
 
-        // Prefer unsaved preview if user ran analysis before navigating away; otherwise load latest saved run
+        // Prefer unsaved preview only if it belongs to same org/scope; otherwise load latest saved run
         const preview = revenueIntelligenceService.readUnsavedPreviewRun(authorizedUserId);
-        if (preview) {
+        const previewMatchesOrg =
+          !preview?.org_id || !organizationId || String(preview.org_id) === String(organizationId);
+        if (preview && previewMatchesOrg) {
           setActiveRun(preview);
         } else if (historyList.length > 0) {
           const latest = await revenueIntelligenceService.getAnalysisDetail(
@@ -173,6 +257,8 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
           if (active) {
             setActiveRun(latest);
           }
+        } else {
+          setActiveRun(null);
         }
       } catch (err: unknown) {
         if (!active) return;
@@ -190,7 +276,7 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
     return () => {
       active = false;
     };
-  }, [authorizedUserId]);
+  }, [authorizedUserId, organizationId, visibilityCtx, effectiveRiScopeType]);
 
   const refreshReadiness = useCallback(
     async (config?: Partial<RIAnalysisConfigInput>) => {
@@ -198,9 +284,11 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
       setRefreshingReadiness(true);
       setErrorMessage(null);
       try {
+        const resolvedScopeType = config?.scope_type || effectiveRiScopeType;
         const res = await revenueIntelligenceService.evaluateReadiness(
-          config || lastConfig,
-          authorizedUserId
+          config || { ...lastConfig, scope_type: resolvedScopeType },
+          authorizedUserId,
+          resolvedScopeType
         );
         setLiveKpis(res.kpis);
         setLiveMaturity(res.maturity);
@@ -211,17 +299,35 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
         setRefreshingReadiness(false);
       }
     },
-    [authorizedUserId, lastConfig]
+    [authorizedUserId, lastConfig, effectiveRiScopeType]
   );
 
   const runAnalysis = useCallback(
     async (config: RIAnalysisConfigInput): Promise<RIAnalysisRun | null> => {
       if (!authorizedUserId) return null;
+      const requestedScopeType = config.scope_type || effectiveRiScopeType;
+      const scopedConfig: RIAnalysisConfigInput = {
+        ...config,
+        scope_type: requestedScopeType
+      };
+      if (organizationId && visibilityCtx && requestedScopeType) {
+        const mappedVis = mapRIScopeToVisibilityScope(requestedScopeType);
+        const clampedVis = clampVisibilityScope(
+          mappedVis,
+          visibilityCtx.allowedScopes,
+          visibilityCtx.defaultScope
+        );
+        if (clampedVis !== effectiveVisibilityScope) {
+          setVisibilityScopeState(clampedVis);
+        }
+        scopedConfig.scope_type = mapVisibilityScopeToRIScope(clampedVis);
+      }
+
       setIsRunningAnalysis(true);
       setRunningStageIndex(0);
       setErrorMessage(null);
       setStatusNotice(null);
-      setLastConfig(config);
+      setLastConfig(scopedConfig);
 
       if (stageTimerRef.current) clearInterval(stageTimerRef.current);
       stageTimerRef.current = setInterval(() => {
@@ -229,7 +335,11 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
       }, 1500);
 
       try {
-        const generated = await revenueIntelligenceService.runAnalysis(config, authorizedUserId);
+        const generated = await revenueIntelligenceService.runAnalysis(
+          scopedConfig,
+          authorizedUserId,
+          scopedConfig.scope_type
+        );
         setRunningStageIndex(EXECUTION_STAGE_LABELS.length - 1);
         setActiveRun(generated);
         setLiveKpis(generated.kpi_snapshot);
@@ -253,7 +363,7 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
         setIsRunningAnalysis(false);
       }
     },
-    [authorizedUserId]
+    [authorizedUserId, effectiveRiScopeType, organizationId, visibilityCtx, effectiveVisibilityScope]
   );
 
   const saveActiveRun = useCallback(
@@ -263,14 +373,19 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
       setErrorMessage(null);
       setStatusNotice(null);
       try {
+        const scopeToStamp = activeRun.scope_type || effectiveRiScopeType;
         const saved = await revenueIntelligenceService.saveAnalysis(
           activeRun,
           customTitle,
-          authorizedUserId
+          authorizedUserId,
+          scopeToStamp
         );
         setActiveRun(saved);
         revenueIntelligenceService.clearUnsavedPreviewRun(authorizedUserId);
-        const updatedList = await revenueIntelligenceService.listSavedAnalyses(authorizedUserId);
+        const updatedList = await revenueIntelligenceService.listSavedAnalyses(
+          authorizedUserId,
+          effectiveRiScopeType
+        );
         setSavedAnalyses(updatedList);
         setStatusNotice('Analysis and generated insights saved permanently to your isolated workspace.');
         return saved;
@@ -281,7 +396,7 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
         setIsSavingAnalysis(false);
       }
     },
-    [authorizedUserId, activeRun]
+    [authorizedUserId, activeRun, effectiveRiScopeType]
   );
 
   const loadSavedAnalysis = useCallback(
@@ -314,8 +429,25 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
       setErrorMessage(null);
       setStatusNotice(null);
       try {
+        const matchingItem = savedAnalyses.find((item) => item.analysis_id === analysisId);
+        const runUuid = matchingItem?.id || (activeRun?.analysis_id === analysisId ? activeRun.id : null);
+        if (organizationId && runUuid) {
+          const allowed = await verifyRecordAccessRpc({
+            resourceType: 'ri_analysis_run',
+            resourceId: runUuid,
+            accessMode: 'delete',
+            organizationId
+          });
+          if (!allowed) {
+            throw new Error('Forbidden: only the owner or an organization admin can delete this analysis run.');
+          }
+        }
+
         await revenueIntelligenceService.deleteAnalysis(analysisId, authorizedUserId);
-        const remaining = await revenueIntelligenceService.listSavedAnalyses(authorizedUserId);
+        const remaining = await revenueIntelligenceService.listSavedAnalyses(
+          authorizedUserId,
+          effectiveRiScopeType
+        );
         setSavedAnalyses(remaining);
 
         if (activeRun?.analysis_id === analysisId) {
@@ -339,7 +471,7 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
         setDeletingRunId(null);
       }
     },
-    [authorizedUserId, activeRun?.analysis_id]
+    [authorizedUserId, activeRun?.analysis_id, activeRun?.id, savedAnalyses, organizationId, effectiveRiScopeType]
   );
 
   const decideRecommendation = useCallback(
@@ -537,6 +669,39 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
     [viewSnapshotTelemetry, activeRun, liveMaturity]
   );
 
+  const canEditActiveRun = useMemo(() => {
+    if (!activeRun || !activeRun.is_saved) return true;
+    if (typeof activeRun.can_edit === 'boolean') return activeRun.can_edit;
+    return canEditRevOSRecordClient(
+      {
+        id: activeRun.id || undefined,
+        org_id: activeRun.org_id || undefined,
+        owner_membership_id: activeRun.owner_membership_id || undefined,
+        organizational_unit_id: activeRun.organizational_unit_id || undefined,
+        created_by: activeRun.created_by || undefined,
+        scope_type: activeRun.scope_type
+      },
+      visibilityCtx,
+      'ri_analysis_run'
+    );
+  }, [activeRun, visibilityCtx]);
+
+  const canDeleteActiveRun = useMemo(() => {
+    if (!activeRun || !activeRun.is_saved) return true;
+    if (typeof activeRun.can_delete === 'boolean') return activeRun.can_delete;
+    return canDeleteRevOSRecordClient(
+      {
+        id: activeRun.id || undefined,
+        org_id: activeRun.org_id || undefined,
+        owner_membership_id: activeRun.owner_membership_id || undefined,
+        organizational_unit_id: activeRun.organizational_unit_id || undefined,
+        created_by: activeRun.created_by || undefined,
+        scope_type: activeRun.scope_type
+      },
+      visibilityCtx
+    );
+  }, [activeRun, visibilityCtx]);
+
   const clearError = useCallback(() => setErrorMessage(null), []);
   const clearNotice = useCallback(() => setStatusNotice(null), []);
 
@@ -545,6 +710,12 @@ export function useRevenueIntelligence(profileUserId?: string | null) {
     verifyingScope,
     initialLoading,
     refreshingReadiness,
+    visibilityCtx,
+    visibilityScope: effectiveVisibilityScope,
+    setVisibilityScope,
+    riScopeType: effectiveRiScopeType,
+    canEditActiveRun,
+    canDeleteActiveRun,
     liveKpis,
     liveMaturity,
     displayKpis,

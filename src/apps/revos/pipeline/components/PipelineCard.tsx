@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Edit, ArrowUpRight, X, Save, Building2, DollarSign, Layers, Target } from 'lucide-react';
+import { Edit, ArrowUpRight, X, Save, Building2, DollarSign, Layers, Target, Share2 } from 'lucide-react';
 import { PipelineOpportunity, PipelineAssessment } from '../../types/pipeline';
 import { getScopedStorageItem, setScopedStorageItem } from '../../utils/userIsolation';
 
@@ -101,13 +101,17 @@ function pipelineStageBadgeClass(stage: string): string {
 export interface PipelineCardProps {
   item: PipelineCardItem;
   highlighted?: boolean;
+  canEdit?: boolean;
   onSaveIsolatedEdits?: (item: PipelineCardItem, edits: IsolatedPipelineCardEdits) => Promise<void> | void;
+  onShareClick?: (item: PipelineCardItem) => void;
 }
 
 export const PipelineCard: React.FC<PipelineCardProps> = ({
   item,
   highlighted = false,
-  onSaveIsolatedEdits
+  canEdit = true,
+  onSaveIsolatedEdits,
+  onShareClick
 }) => {
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
@@ -194,28 +198,52 @@ export const PipelineCard: React.FC<PipelineCardProps> = ({
           </div>
         )}
 
-        {/* Top Row: Company + Isolated Edit Affordance */}
+        {/* Top Row: Company + Isolated Edit / Share Affordance */}
         <div className="flex justify-between items-start gap-2">
           <span
-            className="px-2 py-0.5 rounded bg-bg-primary/50 text-text-secondary text-[10px] font-medium truncate max-w-[160px]"
+            className="px-2 py-0.5 rounded bg-bg-primary/50 text-text-secondary text-[10px] font-medium truncate max-w-[150px]"
             title={item.company_name}
           >
             {item.company_name || 'Unknown Co'}
           </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              openEditor();
-            }}
-            className={`p-0.5 rounded text-text-secondary hover:text-accent opacity-0 group-hover:opacity-100 transition-opacity shrink-0 cursor-pointer ${
-              sourceBadge ? 'mr-7' : ''
-            }`}
-            title="Edit Pipeline Card Details"
-            aria-label="Edit Pipeline Card Details"
-          >
-            <Edit className="w-3.5 h-3.5" />
-          </button>
+          <div className={`flex items-center gap-1 shrink-0 ${sourceBadge ? 'mr-7' : ''}`}>
+            {!canEdit && (
+              <span
+                className="px-1.5 py-0.5 rounded bg-bg-primary/60 border border-border text-[9px] font-mono text-text-secondary"
+                title="Read-only hierarchy visibility"
+              >
+                Read-Only
+              </span>
+            )}
+            {onShareClick && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onShareClick(item);
+                }}
+                className="p-0.5 rounded text-text-secondary hover:text-accent opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                title="Share or Reassign Opportunity"
+                aria-label="Share or Reassign Opportunity"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openEditor();
+                }}
+                className="p-0.5 rounded text-text-secondary hover:text-accent opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                title="Edit Pipeline Card Details"
+                aria-label="Edit Pipeline Card Details"
+              >
+                <Edit className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Middle: Opportunity Name + Estimate Value */}

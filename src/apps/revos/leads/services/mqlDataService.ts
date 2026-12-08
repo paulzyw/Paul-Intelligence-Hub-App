@@ -1,6 +1,13 @@
 import { supabase } from '@/src/lib/supabase';
 import { MQLCampaign, MQLLead, MQLEvidenceAssessment, MQLQualificationResult } from '../../types/mql';
-import { resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import { getActiveRevOSOrganizationId, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import {
+  isRecordVisibleInScope,
+  loadRevOSVisibilityContext,
+  RevOSVisibilityContext,
+  RevOSVisibilityScope,
+  verifyRecordAccessRpc
+} from '../../utils/visibilityScope';
 
 const isTransientFetchError = (err: any): boolean => {
   const msg = String(err?.message || err || '').toLowerCase();
@@ -34,17 +41,44 @@ async function withTransientRetry<T>(
 }
 
 export class MQLDataService {
+  private static async resolveActiveMembershipOwnership(
+    userId: string,
+    orgId: string | null
+  ): Promise<{ owner_membership_id?: string; organizational_unit_id?: string | null }> {
+    if (!userId || !orgId) return {};
+    try {
+      const { data: mem } = await supabase
+        .from('organization_memberships')
+        .select('id, organizational_unit_id')
+        .eq('organization_id', orgId)
+        .eq('user_id', userId)
+        .eq('status', 'active')
+        .maybeSingle();
+      if (!mem?.id) return {};
+      return {
+        owner_membership_id: String(mem.id),
+        organizational_unit_id: mem.organizational_unit_id ? String(mem.organizational_unit_id) : null
+      };
+    } catch {
+      return {};
+    }
+  }
+
   static async getGTMCampaigns() {
     try {
       const userId = await resolveAuthenticatedRevOSUserId();
       if (!userId) return [];
-      const { data, error } = await withTransientRetry(() =>
-        supabase
+      const activeOrgId = getActiveRevOSOrganizationId();
+      const { data, error } = await withTransientRetry(() => {
+        let query = supabase
           .from('revos_gtmos_strategies')
           .select('*')
-          .eq('creator_id', userId)
-          .order('created_at', { ascending: false })
-      );
+          .order('created_at', { ascending: false });
+        if (activeOrgId) {
+          query = query.eq('org_id', activeOrgId);
+        }
+        return query;
+      });
       if (error) {
         console.warn('Non-blocking warning fetching GTM campaigns:', error?.message || error);
         return [];
@@ -56,45 +90,93 @@ export class MQLDataService {
     }
   }
 
-  static async getCampaigns() {
+  static async getCampaigns(options?: {
+    scope?: RevOSVisibilityScope;
+    visibilityContext?: RevOSVisibilityContext | null;
+  }) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return [] as MQLCampaign[];
-    const { data, error } = await withTransientRetry(() =>
-      supabase
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const { data, error } = await withTransientRetry(() => {
+      let query = supabase
         .from('mql_campaigns')
         .select('*')
-        .eq('created_by', userId)
-        .order('created_at', { ascending: false })
-    );
+        .order('created_at', { ascending: false });
+      if (activeOrgId) {
+        query = query.eq('org_id', activeOrgId);
+      }
+      return query;
+    });
     if (error) throw error;
-    return (data || []) as MQLCampaign[];
+    const list = (data || []) as MQLCampaign[];
+    if (options?.scope && activeOrgId) {
+      const ctx =
+        options.visibilityContext !== undefined
+          ? options.visibilityContext
+          : await loadRevOSVisibilityContext({ userId, organizationId: activeOrgId });
+      if (ctx) {
+        return list.filter((c) => isRecordVisibleInScope(c, options.scope!, ctx, 'mql_campaign'));
+      }
+    }
+    return list;
   }
 
   static async createCampaign(campaign: Partial<MQLCampaign>) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) throw new Error('Authentication required to create MQL campaign.');
-    const payload = { ...campaign, created_by: userId };
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const ownership = await this.resolveActiveMembershipOwnership(userId, activeOrgId);
+    const payload = {
+      ...campaign,
+      created_by: userId,
+      ...(activeOrgId ? { org_id: activeOrgId } : {}),
+      ...(ownership.owner_membership_id && !campaign.owner_membership_id
+        ? {
+            owner_membership_id: ownership.owner_membership_id,
+            organizational_unit_id: ownership.organizational_unit_id ?? null
+          }
+        : {})
+    };
     const { data, error } = await supabase.from('mql_campaigns').upsert([payload]).select().single();
     if (error) throw error;
     return data as MQLCampaign;
   }
 
-  static async getLeads(campaignId?: string) {
+  static async getLeads(
+    campaignId?: string,
+    options?: {
+      scope?: RevOSVisibilityScope;
+      visibilityContext?: RevOSVisibilityContext | null;
+    }
+  ) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return [];
+    const activeOrgId = getActiveRevOSOrganizationId();
     const { data, error } = await withTransientRetry(() => {
       let query = supabase
         .from('mql_leads')
         .select('*, mql_campaigns(*)')
-        .eq('created_by', userId)
         .order('created_at', { ascending: false });
+      if (activeOrgId) {
+        query = query.eq('org_id', activeOrgId);
+      }
       if (campaignId) {
         query = query.eq('campaign_id', campaignId);
       }
       return query;
     });
     if (error) throw error;
-    return data || [];
+    const list = data || [];
+    if (options?.scope && activeOrgId) {
+      const ctx =
+        options.visibilityContext !== undefined
+          ? options.visibilityContext
+          : await loadRevOSVisibilityContext({ userId, organizationId: activeOrgId });
+      if (ctx) {
+        return list.filter((l: any) => isRecordVisibleInScope(l, options.scope!, ctx, 'mql_lead'));
+      }
+    }
+    return list;
   }
 
   static async getLead(leadId: string) {
@@ -104,7 +186,6 @@ export class MQLDataService {
       .from('mql_leads')
       .select('*, mql_campaigns(*)')
       .eq('id', leadId)
-      .eq('created_by', userId)
       .single();
     if (error) throw error;
     return data;
@@ -113,7 +194,19 @@ export class MQLDataService {
   static async createLead(lead: Partial<MQLLead>) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) throw new Error('Authentication required to create lead.');
-    const scopedLead = { ...lead, created_by: userId };
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const ownership = await this.resolveActiveMembershipOwnership(userId, activeOrgId);
+    const scopedLead = {
+      ...lead,
+      created_by: userId,
+      ...(activeOrgId ? { org_id: activeOrgId } : {}),
+      ...(ownership.owner_membership_id && !lead.owner_membership_id
+        ? {
+            owner_membership_id: ownership.owner_membership_id,
+            organizational_unit_id: ownership.organizational_unit_id ?? null
+          }
+        : {})
+    };
     const { data, error } = await supabase.from('mql_leads').insert([scopedLead]).select().single();
     if (error) {
       const msg = String(error?.message || '').toLowerCase();
@@ -136,21 +229,74 @@ export class MQLDataService {
   static async bulkCreateLeads(leads: Partial<MQLLead>[]) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) throw new Error('Authentication required to import leads.');
-    const scopedLeads = leads.map((lead) => ({ ...lead, created_by: userId }));
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const ownership = await this.resolveActiveMembershipOwnership(userId, activeOrgId);
+    const scopedLeads = leads.map((lead) => ({
+      ...lead,
+      created_by: userId,
+      ...(activeOrgId ? { org_id: activeOrgId } : {}),
+      ...(ownership.owner_membership_id && !lead.owner_membership_id
+        ? {
+            owner_membership_id: ownership.owner_membership_id,
+            organizational_unit_id: ownership.organizational_unit_id ?? null
+          }
+        : {})
+    }));
     const { data, error } = await supabase.from('mql_leads').insert(scopedLeads).select();
     if (error) throw error;
     return data as MQLLead[];
   }
 
+  static async canAccessLeadRecord(
+    leadId: string,
+    mode: 'view' | 'edit' | 'delete' = 'view'
+  ): Promise<boolean> {
+    if (!leadId) return false;
+    return verifyRecordAccessRpc({
+      resourceType: 'mql_lead',
+      resourceId: leadId,
+      accessMode: mode,
+      organizationId: getActiveRevOSOrganizationId()
+    });
+  }
+
+  static async reassignLeadOwner(
+    leadId: string,
+    targetMembershipId: string
+  ): Promise<MQLLead> {
+    const activeOrgId = getActiveRevOSOrganizationId();
+    const { data, error } = await supabase.functions.invoke('lead-qualification', {
+      body: {
+        action: 'reassign-lead-owner',
+        resource_type: 'mql_lead',
+        resource_id: leadId,
+        target_membership_id: targetMembershipId,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
+      }
+    });
+    if (error) throw error;
+    if (data?.error) throw new Error(data.error);
+    return data.record as MQLLead;
+  }
+
   static async updateLead(leadId: string, lead: Partial<MQLLead>) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) throw new Error('Authentication required to update lead.');
-    const { created_by: _ignored, ...safeFields } = lead as any;
+    const {
+      created_by: _ignored,
+      org_id: _ignoredOrg,
+      owner_membership_id: _ignoredOwner,
+      organizational_unit_id: _ignoredUnit,
+      access_mode: _ignoredAccess,
+      can_edit: _ignoredCanEdit,
+      can_delete: _ignoredCanDelete,
+      can_reassign: _ignoredCanReassign,
+      ...safeFields
+    } = lead as any;
     const { data, error } = await supabase
       .from('mql_leads')
       .update(safeFields)
       .eq('id', leadId)
-      .eq('created_by', userId)
       .select()
       .single();
     if (error) {
@@ -166,7 +312,6 @@ export class MQLDataService {
           .from('mql_leads')
           .update(legacyLead)
           .eq('id', leadId)
-          .eq('created_by', userId)
           .select()
           .single();
         if (retry.error) throw retry.error;
@@ -184,7 +329,6 @@ export class MQLDataService {
       .from('mql_leads')
       .select('id')
       .eq('id', leadId)
-      .eq('created_by', userId)
       .maybeSingle();
     if (!lead) return [];
     const { data, error } = await supabase
@@ -202,7 +346,6 @@ export class MQLDataService {
       .from('mql_leads')
       .select('id')
       .eq('id', leadId)
-      .eq('created_by', userId)
       .maybeSingle();
     if (!lead) throw new Error('Lead not found or access denied.');
 
@@ -221,8 +364,7 @@ export class MQLDataService {
     await supabase
       .from('mql_leads')
       .update({ status: 'Assessing' })
-      .eq('id', leadId)
-      .eq('created_by', userId);
+      .eq('id', leadId);
 
     return data as MQLEvidenceAssessment[];
   }
@@ -230,9 +372,15 @@ export class MQLDataService {
   static async evaluateLead(leadId: string, combinedConfig?: any, ruleSet?: any) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) throw new Error('Authentication required to evaluate lead.');
+    const activeOrgId = getActiveRevOSOrganizationId();
 
     const { data, error } = await supabase.functions.invoke('lead-qualification', {
-      body: { leadId, combinedConfig, ruleSet }
+      body: {
+        leadId,
+        combinedConfig,
+        ruleSet,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
+      }
     });
 
     if (error) {
@@ -255,8 +403,7 @@ export class MQLDataService {
         await supabase
           .from('mql_leads')
           .update({ status: data.qualification_status })
-          .eq('id', leadId)
-          .eq('created_by', userId);
+          .eq('id', leadId);
       }
     }
 
@@ -270,7 +417,6 @@ export class MQLDataService {
       .from('mql_leads')
       .select('id')
       .eq('id', leadId)
-      .eq('created_by', userId)
       .maybeSingle();
     if (!lead) return null;
     const { data, error } = await supabase
@@ -289,7 +435,6 @@ export class MQLDataService {
       .from('mql_leads')
       .select('id')
       .eq('id', result.lead_id)
-      .eq('created_by', userId)
       .maybeSingle();
     if (!lead) throw new Error('Lead not found or access denied.');
 
@@ -311,8 +456,7 @@ export class MQLDataService {
       await supabase
         .from('mql_leads')
         .update({ status: result.qualification_status })
-        .eq('id', result.lead_id)
-        .eq('created_by', userId);
+        .eq('id', result.lead_id);
     }
 
     return data as MQLQualificationResult;
@@ -321,11 +465,15 @@ export class MQLDataService {
   static async getCampaignQualificationResults(campaignId: string) {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return [];
-    const { data: leads, error: leadsErr } = await supabase
+    const activeOrgId = getActiveRevOSOrganizationId();
+    let leadQuery = supabase
       .from('mql_leads')
       .select('id')
-      .eq('campaign_id', campaignId)
-      .eq('created_by', userId);
+      .eq('campaign_id', campaignId);
+    if (activeOrgId) {
+      leadQuery = leadQuery.eq('org_id', activeOrgId);
+    }
+    const { data: leads, error: leadsErr } = await leadQuery;
     if (leadsErr || !leads || leads.length === 0) return [];
 
     const leadIds = leads.map((l) => l.id);
@@ -341,10 +489,12 @@ export class MQLDataService {
     try {
       const userId = await resolveAuthenticatedRevOSUserId();
       if (!userId) return [];
-      const { data: leads, error: leadsErr } = await supabase
-        .from('mql_leads')
-        .select('id')
-        .eq('created_by', userId);
+      const activeOrgId = getActiveRevOSOrganizationId();
+      let leadQuery = supabase.from('mql_leads').select('id');
+      if (activeOrgId) {
+        leadQuery = leadQuery.eq('org_id', activeOrgId);
+      }
+      const { data: leads, error: leadsErr } = await leadQuery;
       if (leadsErr || !leads || leads.length === 0) return [];
       const leadIds = leads.map((l) => l.id);
       const { data, error } = await supabase
@@ -365,8 +515,7 @@ export class MQLDataService {
     const { error } = await supabase
       .from('mql_leads')
       .delete()
-      .in('id', leadIds)
-      .eq('created_by', userId);
+      .in('id', leadIds);
     if (error) throw error;
   }
 }

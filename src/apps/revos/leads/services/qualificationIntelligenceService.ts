@@ -1,6 +1,7 @@
 import { supabase } from '@/src/lib/supabase';
 import { MQLLead, MQLQualificationResult, MQLCampaign } from '../../types/mql';
 import {
+  getActiveRevOSOrganizationId,
   getScopedStorageItem,
   resolveAuthenticatedRevOSUserId,
   setScopedStorageItem
@@ -386,11 +387,15 @@ export class QualificationIntelligenceService {
     if (!userId) return null;
 
     try {
-      const { data, error } = await supabase
+      const activeOrgId = getActiveRevOSOrganizationId();
+      let query = supabase
         .from('qualification_executive_insights')
         .select('*')
-        .eq('scope_campaign_id', campaignId)
-        .eq('created_by', userId)
+        .eq('scope_campaign_id', campaignId);
+      if (activeOrgId) {
+        query = query.eq('org_id', activeOrgId);
+      }
+      const { data, error } = await query
         .order('generated_at', { ascending: false })
         .limit(1)
         .maybeSingle();
@@ -448,8 +453,10 @@ export class QualificationIntelligenceService {
     }
 
     try {
+      const activeOrgId = getActiveRevOSOrganizationId();
       const payload = {
         created_by: userId,
+        ...(activeOrgId ? { org_id: activeOrgId } : {}),
         scope_campaign_id: record.scope_campaign_id || 'all',
         scope_campaign_name: record.scope_campaign_name || 'All Campaigns (Account-Wide)',
         scope_industry: record.scope_industry || null,
@@ -510,6 +517,7 @@ export class QualificationIntelligenceService {
 
     try {
       // 1. Invoke Supabase Edge Function
+      const activeOrgId = getActiveRevOSOrganizationId();
       const { data, error } = await supabase.functions.invoke('lead-qualification', {
         body: {
           action: 'generate-qualification-intelligence',
@@ -517,7 +525,8 @@ export class QualificationIntelligenceService {
           analysis_metrics: metrics,
           qualification_results: qualificationResults,
           supporting_evidence: supportingEvidence,
-          data_coverage: dataCoverage
+          data_coverage: dataCoverage,
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
 

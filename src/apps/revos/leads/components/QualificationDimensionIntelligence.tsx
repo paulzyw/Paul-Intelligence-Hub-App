@@ -35,7 +35,15 @@ import {
 import { MQLLead, MQLQualificationResult, MQLCampaign } from '../../types/mql';
 import { SQLOpportunity, SQLAssessment } from '../../types/sql';
 import { supabase } from '@/src/lib/supabase';
-import { getScopedStorageItem, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import { useRevOS } from '../../context/RevOSContext';
+import { getActiveRevOSOrganizationId, getScopedStorageItem, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import {
+  isRecordVisibleInScope,
+  loadRevOSVisibilityContext,
+  RevOSVisibilityContext,
+  RevOSVisibilityScope,
+  VISIBILITY_SCOPE_OPTIONS
+} from '../../utils/visibilityScope';
 
 // ==========================================
 // CANONICAL DIMENSION DEFINITIONS (FROM CONFIG)
@@ -411,6 +419,26 @@ export const QualificationDimensionIntelligence: React.FC<QualificationDimension
   // Active view: 'mql' | 'sql' | 'opportunity'
   const [activeView, setActiveView] = useState<'mql' | 'sql' | 'opportunity'>('mql');
 
+  const { org } = useRevOS();
+  const [visibilityCtx, setVisibilityCtx] = useState<RevOSVisibilityContext | null>(null);
+  const [visibilityScope, setVisibilityScope] = useState<RevOSVisibilityScope>('org');
+
+  useEffect(() => {
+    let active = true;
+    loadRevOSVisibilityContext({ organizationId: org?.id }).then((ctx) => {
+      if (!active) return;
+      setVisibilityCtx(ctx);
+      if (ctx) {
+        setVisibilityScope((prev) =>
+          ctx.allowedScopes.includes(prev) ? prev : ctx.defaultScope
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [org?.id]);
+
   // Search & Filtering States
   const [searchQuery, setSearchQuery] = useState('');
   const [outcomeFilter, setOutcomeFilter] = useState<string>('all');
@@ -443,11 +471,15 @@ export const QualificationDimensionIntelligence: React.FC<QualificationDimension
         return;
       }
 
-      const oppsRes = await supabase
+      const activeOrgId = org?.id || getActiveRevOSOrganizationId();
+      let oppsQuery = supabase
         .from('opportunities')
         .select('*')
-        .eq('created_by', userId)
         .order('created_at', { ascending: false });
+      if (activeOrgId) {
+        oppsQuery = oppsQuery.eq('org_id', activeOrgId);
+      }
+      const oppsRes = await oppsQuery;
 
       const ownedOpps = (oppsRes.data || []) as SQLOpportunity[];
       setDbOpportunities(ownedOpps);
@@ -517,7 +549,7 @@ export const QualificationDimensionIntelligence: React.FC<QualificationDimension
         window.removeEventListener('storage', handleDataUpdate);
       }
     };
-  }, []);
+  }, [org?.id]);
 
   // Detail Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -539,11 +571,18 @@ export const QualificationDimensionIntelligence: React.FC<QualificationDimension
     }
   }, [activeView]);
 
-  // Master Campaign Scoped Leads
+  // Master Campaign + Visibility Scoped Leads
   const scopedLeads = useMemo(() => {
-    if (!selectedCampaignId || selectedCampaignId === 'all') return leads;
-    return leads.filter(l => l.campaign_id === selectedCampaignId);
-  }, [leads, selectedCampaignId]);
+    return leads.filter((l) => {
+      if (selectedCampaignId && selectedCampaignId !== 'all' && l.campaign_id !== selectedCampaignId) {
+        return false;
+      }
+      if (visibilityCtx && !isRecordVisibleInScope(l, visibilityScope, visibilityCtx, 'mql_lead')) {
+        return false;
+      }
+      return true;
+    });
+  }, [leads, selectedCampaignId, visibilityCtx, visibilityScope]);
 
   // Helper to determine if lead is in MQL Column in Lead Canvas
   const isLeadInMqlColumn = (lead: MQLLead): boolean => {
@@ -567,7 +606,7 @@ export const QualificationDimensionIntelligence: React.FC<QualificationDimension
     return false;
   };
 
-  // Merged Opportunities List (DB + props)
+  // Merged Opportunities List (DB + props) filtered by active visibility scope
   const allOpportunities = useMemo<SQLOpportunity[]>(() => {
     const list = [...opportunities];
     dbOpportunities.forEach(dbOpp => {
@@ -575,8 +614,9 @@ export const QualificationDimensionIntelligence: React.FC<QualificationDimension
         list.push(dbOpp);
       }
     });
-    return list;
-  }, [opportunities, dbOpportunities]);
+    if (!visibilityCtx) return list;
+    return list.filter((opp) => isRecordVisibleInScope(opp, visibilityScope, visibilityCtx, 'opportunity'));
+  }, [opportunities, dbOpportunities, visibilityCtx, visibilityScope]);
 
   // Merged SQL Assessments List (DB + props)
   const allSqlAssessments = useMemo<SQLAssessment[]>(() => {
@@ -1341,6 +1381,28 @@ export const QualificationDimensionIntelligence: React.FC<QualificationDimension
             <p className="text-xs text-text-secondary mt-1 max-w-2xl">
               Cross-stage dimensional qualification analytics, evidence coverage gaps, and recurring conversion drivers at lead and portfolio scale.
             </p>
+            {org?.org_type === 'Enterprise' && visibilityCtx && visibilityCtx.allowedScopes.length > 1 && (
+              <div className="inline-flex items-center gap-1 mt-3 p-1 rounded-xl bg-bg-primary border border-border/80">
+                {VISIBILITY_SCOPE_OPTIONS.filter((opt) => visibilityCtx.allowedScopes.includes(opt.value)).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setVisibilityScope(opt.value);
+                      setCurrentPage(1);
+                    }}
+                    title={opt.description}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                      visibilityScope === opt.value
+                        ? 'bg-accent text-white shadow-sm'
+                        : 'text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Category Navigation Bar (3 Distinct Views) */}

@@ -9,6 +9,7 @@ import {
   GTMActionItem, GTMKPI, GTMRisk, GTMDependency, GTMAIMonitoringRule 
 } from './types';
 import { supabase } from '../../../lib/supabase';
+import { getActiveRevOSOrganizationId } from '../utils/userIsolation';
 
 interface GTMExecutionEngineProps {
   project: GTMOSProject;
@@ -944,13 +945,16 @@ export const GTMExecutionEngine: React.FC<GTMExecutionEngineProps> = ({
     if (isLocked || !draftPlan || !currentInitiative) return;
     setIsGeneratingIntelligence(true);
     try {
+      const activeOrgId = getActiveRevOSOrganizationId();
       const { data: result, error: edgeError } = await supabase.functions.invoke('gtmos-api', {
         body: {
           action: 'generate-initiative-intelligence',
+          strategyId: project.id,
           initiativeName: currentInitiative.initiativeName,
           description: currentInitiative.description,
           strategicObjective: currentInitiative.strategicObjective,
-          onboardingData: project.onboarding
+          onboardingData: project.onboarding,
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
 

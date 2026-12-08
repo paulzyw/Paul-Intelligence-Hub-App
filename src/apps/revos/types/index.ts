@@ -17,6 +17,9 @@ export interface RevOSOrg {
   name: string;
   domain?: string;
   subscription_tier: 'free' | 'pro' | 'enterprise';
+  org_type?: 'Personal' | 'Enterprise';
+  status?: string;
+  retention_days?: number;
   created_at: string;
 }
 

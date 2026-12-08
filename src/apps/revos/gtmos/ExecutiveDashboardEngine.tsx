@@ -14,6 +14,7 @@ import {
   Info
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
+import { getActiveRevOSOrganizationId } from '../utils/userIsolation';
 import { GTMOSProject, ExecutiveDashboardRollup } from './types';
 import { calculateExecutionMetrics } from './executionUtils';
 
@@ -34,13 +35,16 @@ export const ExecutiveDashboardEngine: React.FC<ExecutiveDashboardEngineProps> =
     try {
       const gtmStrategyDraft = Object.entries(project.gtmStrategyDraft || {}).map(([key, val]) => `${key}:\n${val.join('\n')}`).join('\n\n');
       
+      const activeOrgId = getActiveRevOSOrganizationId();
       const response = await supabase.functions.invoke('gtmos-api', {
         body: {
           action: 'generate-executive-dashboard',
+          strategyId: project.id,
           onboardingData: project.onboarding,
           projectName: project.title,
           executionPlan: project.gtmExecutionPlan,
           revenueDecomposition: project.revenueDecomposition,
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
       

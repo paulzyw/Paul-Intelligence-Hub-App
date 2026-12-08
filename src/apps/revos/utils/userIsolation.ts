@@ -1,8 +1,10 @@
 import { supabase } from '../../../lib/supabase';
 
 export const REVOS_AUTH_USER_CHANGED_EVENT = 'revos_auth_user_changed';
+export const REVOS_ACTIVE_ORG_CHANGED_EVENT = 'revos_active_org_changed';
 
 let activeRevOSUserId: string | null = null;
+let activeRevOSOrgId: string | null = null;
 
 const WORKSPACE_CACHE_EXACT_KEYS = new Set<string>([
   'revos_cached_pipeline_portfolio_v2',
@@ -22,6 +24,7 @@ const WORKSPACE_CACHE_EXACT_KEYS = new Set<string>([
 
 const WORKSPACE_CACHE_PREFIXES = [
   'revos_u_',
+  'revos_uo_',
   'revos_cached_pipeline_',
   'revos_created_opp_draft_',
   'revos_latest_created_draft_',
@@ -89,6 +92,17 @@ export const emitRevOSAuthUserChanged = (userId: string | null): void => {
   } catch {}
 };
 
+export const emitRevOSOrgChanged = (orgId: string | null): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent(REVOS_ACTIVE_ORG_CHANGED_EVENT, {
+        detail: { organizationId: orgId }
+      })
+    );
+  } catch {}
+};
+
 export const setActiveRevOSUserId = (nextUserId: string | null): void => {
   const normalized = nextUserId ? String(nextUserId).trim() || null : null;
   const changed = activeRevOSUserId !== normalized;
@@ -97,11 +111,28 @@ export const setActiveRevOSUserId = (nextUserId: string | null): void => {
     // Scrub workspace caches on sign-out or account switch to guarantee zero leakage
     clearAllRevOSWorkspaceCaches();
     activeRevOSUserId = normalized;
+    if (activeRevOSOrgId !== null) {
+      activeRevOSOrgId = null;
+      emitRevOSOrgChanged(null);
+    }
     emitRevOSAuthUserChanged(normalized);
   }
 };
 
 export const getActiveRevOSUserId = (): string | null => activeRevOSUserId;
+
+export const setActiveRevOSOrganizationId = (nextOrgId: string | null): void => {
+  const normalized = nextOrgId ? String(nextOrgId).trim() || null : null;
+  const changed = activeRevOSOrgId !== normalized;
+
+  if (changed) {
+    clearAllRevOSWorkspaceCaches();
+    activeRevOSOrgId = normalized;
+    emitRevOSOrgChanged(normalized);
+  }
+};
+
+export const getActiveRevOSOrganizationId = (): string | null => activeRevOSOrgId;
 
 export const resolveAuthenticatedRevOSUser = async (): Promise<{
   id: string;
@@ -202,6 +233,60 @@ export const removeScopedStorageItem = (
   } catch {}
 };
 
+export const scopedOrgStorageKey = (
+  baseKey: string,
+  orgId?: string | null,
+  userId?: string | null
+): string | null => {
+  const uid = userId !== undefined ? userId : activeRevOSUserId;
+  const oid = orgId !== undefined ? orgId : activeRevOSOrgId;
+  if (!uid || !String(uid).trim()) return null;
+  if (!oid || !String(oid).trim()) return null;
+  return `revos_uo_${String(uid).trim()}__org_${String(oid).trim()}__${baseKey}`;
+};
+
+export const getScopedOrgStorageItem = (
+  baseKey: string,
+  orgId?: string | null,
+  userId?: string | null
+): string | null => {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  const key = scopedOrgStorageKey(baseKey, orgId, userId);
+  if (!key) return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+export const setScopedOrgStorageItem = (
+  baseKey: string,
+  value: string,
+  orgId?: string | null,
+  userId?: string | null
+): void => {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  const key = scopedOrgStorageKey(baseKey, orgId, userId);
+  if (!key) return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {}
+};
+
+export const removeScopedOrgStorageItem = (
+  baseKey: string,
+  orgId?: string | null,
+  userId?: string | null
+): void => {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  const key = scopedOrgStorageKey(baseKey, orgId, userId);
+  if (!key) return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {}
+};
+
 export const subscribeRevOSUserChange = (
   listener: (userId: string | null) => void
 ): (() => void) => {
@@ -215,3 +300,18 @@ export const subscribeRevOSUserChange = (
     window.removeEventListener(REVOS_AUTH_USER_CHANGED_EVENT, handler);
   };
 };
+
+export const subscribeRevOSOrgChange = (
+  listener: (orgId: string | null) => void
+): (() => void) => {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (event: Event) => {
+    const customEvent = event as CustomEvent<{ organizationId?: string | null }>;
+    listener(customEvent?.detail?.organizationId ?? activeRevOSOrgId);
+  };
+  window.addEventListener(REVOS_ACTIVE_ORG_CHANGED_EVENT, handler);
+  return () => {
+    window.removeEventListener(REVOS_ACTIVE_ORG_CHANGED_EVENT, handler);
+  };
+};
+

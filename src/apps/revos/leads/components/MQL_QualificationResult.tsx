@@ -30,11 +30,13 @@ import {
 import { MQLDataService } from '../services/mqlDataService';
 import { supabase } from '@/src/lib/supabase';
 import {
+  getActiveRevOSOrganizationId,
   getScopedStorageItem,
   setScopedStorageItem,
   removeScopedStorageItem,
   resolveAuthenticatedRevOSUserId,
 } from '../../utils/userIsolation';
+import { verifyRecordAccessRpc } from '../../utils/visibilityScope';
 
 interface MQL_QualificationResultProps {
   result: MQLQualificationResult;
@@ -193,15 +195,27 @@ export const MQL_QualificationResult: React.FC<MQL_QualificationResultProps> = (
     if (!userId) {
       throw new Error('User not authenticated.');
     }
-    const { data: ownedLead, error: leadErr } = await supabase
+    const activeOrgId = getActiveRevOSOrganizationId();
+    let leadQuery = supabase
       .from('mql_leads')
       .select('id')
-      .eq('id', leadId)
-      .eq('created_by', userId)
-      .maybeSingle();
+      .eq('id', leadId);
+    if (activeOrgId) {
+      leadQuery = leadQuery.eq('org_id', activeOrgId);
+    }
+    const { data: ownedLead, error: leadErr } = await leadQuery.maybeSingle();
     if (leadErr) throw leadErr;
     if (!ownedLead) {
       throw new Error('Lead not found or access denied.');
+    }
+    const canEdit = await verifyRecordAccessRpc({
+      resourceType: 'mql_lead',
+      resourceId: leadId,
+      accessMode: 'edit',
+      organizationId: activeOrgId
+    });
+    if (!canEdit) {
+      throw new Error('Forbidden: you only hold read-only access on this lead.');
     }
   };
 

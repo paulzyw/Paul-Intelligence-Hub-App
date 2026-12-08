@@ -1770,18 +1770,21 @@ const validateSourceCategoryForSummary = (
 const verifyRevosAuthorizationChain = async (
   supabase: any,
   userId: string | null | undefined,
-  featureKey: string
-): Promise<{ authorized: boolean; status: number; code?: string; error?: string }> => {
+  featureKey: string,
+  organizationId?: string | null
+): Promise<{ authorized: boolean; status: number; code?: string; error?: string; orgId?: string | null }> => {
   const uid = String(userId || '').trim();
   if (!uid || uid === 'workspace_default' || !supabase) {
     return { authorized: true, status: 200 };
   }
+  const cleanRequestedOrgId = String(organizationId || '').trim() || null;
 
   try {
     if (typeof supabase.rpc === 'function') {
       const { data: rpcVerdict, error: rpcErr } = await supabase.rpc('verify_revos_authorization', {
         p_user_id: uid,
-        p_feature_key: featureKey
+        p_feature_key: featureKey,
+        p_organization_id: cleanRequestedOrgId
       });
       if (!rpcErr && rpcVerdict && typeof rpcVerdict === 'object' && 'authorized' in rpcVerdict) {
         if (rpcVerdict.authorized === false) {
@@ -1792,7 +1795,11 @@ const verifyRevosAuthorizationChain = async (
             error: String(rpcVerdict.message || 'Forbidden: authorization check failed.')
           };
         }
-        return { authorized: true, status: 200 };
+        return {
+          authorized: true,
+          status: 200,
+          orgId: rpcVerdict.org_id ? String(rpcVerdict.org_id) : cleanRequestedOrgId
+        };
       }
     }
 
@@ -1800,7 +1807,7 @@ const verifyRevosAuthorizationChain = async (
       supabase.from('profiles').select('role').eq('id', uid).maybeSingle(),
       supabase
         .from('revos_profiles')
-        .select('role, is_active, account_status, expiration_date, terminated_at, org_id')
+        .select('role, is_active, account_status, expiration_date, terminated_at, org_id, organization_type')
         .eq('id', uid)
         .maybeSingle(),
       supabase.from('user_entitlements').select('feature_key, is_enabled').eq('user_id', uid)
@@ -1848,24 +1855,95 @@ const verifyRevosAuthorizationChain = async (
           error: `Your RevOS license expired on ${String(revosProf.expiration_date || '').slice(0, 10)}. Renew your Expiration Date in RevOS Console to restore Gemini reasoning.`
         };
       }
+    }
 
-      if (revosProf.org_id) {
-        const [{ data: org }, { data: mem }] = await Promise.all([
-          supabase.from('organizations').select('status').eq('id', revosProf.org_id).maybeSingle(),
-          supabase
-            .from('organization_memberships')
-            .select('status')
-            .eq('organization_id', revosProf.org_id)
-            .eq('user_id', uid)
-            .maybeSingle()
-        ]);
-        if ((org && org.status !== 'active') || (mem && mem.status !== 'active' && mem.status !== 'invited')) {
-          return {
-            authorized: false,
-            status: 403,
-            code: 'ORG_MEMBERSHIP_INACTIVE',
-            error: 'Forbidden: organization workspace or membership is inactive.'
-          };
+    const targetOrgId = cleanRequestedOrgId || (revosProf?.org_id ? String(revosProf.org_id) : null);
+    if (targetOrgId) {
+      const [{ data: org }, { data: mem }, { data: sub }, { data: engEnt }, { data: orgLicenses }] = await Promise.all([
+        supabase.from('organizations').select('id, status, org_type').eq('id', targetOrgId).maybeSingle(),
+        supabase
+          .from('organization_memberships')
+          .select('id, status')
+          .eq('organization_id', targetOrgId)
+          .eq('user_id', uid)
+          .maybeSingle(),
+        supabase.from('organization_subscriptions').select('status, expires_at').eq('organization_id', targetOrgId).maybeSingle(),
+        supabase
+          .from('organization_engine_entitlements')
+          .select('is_enabled')
+          .eq('organization_id', targetOrgId)
+          .eq('engine_key', featureKey)
+          .maybeSingle(),
+        supabase.from('membership_license_allocations').select('membership_id, status').eq('organization_id', targetOrgId)
+      ]);
+
+      if (cleanRequestedOrgId && (!org || !mem)) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'ORGANIZATION_ACCESS_DENIED',
+          error: 'Forbidden: you do not belong to the requested organization.'
+        };
+      }
+      if (org && ['suspended', 'expired', 'closed', 'terminated'].includes(String(org.status || ''))) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'ORG_MEMBERSHIP_INACTIVE',
+          error: 'Forbidden: organization workspace is inactive.'
+        };
+      }
+      if (org && org.status === 'pending_setup') {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'ORGANIZATION_PENDING_SETUP',
+          error: 'Organization setup must be completed before running business engines.'
+        };
+      }
+      if (mem && mem.status !== 'active') {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'ORG_MEMBERSHIP_INACTIVE',
+          error: 'Forbidden: organization workspace or membership is inactive.'
+        };
+      }
+      if (
+        sub &&
+        (['suspended', 'expired', 'canceled'].includes(String(sub.status || '')) ||
+          (sub.expires_at && new Date(sub.expires_at).getTime() < Date.now()))
+      ) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'SUBSCRIPTION_INACTIVE',
+          error: 'Forbidden: organization subscription is suspended or expired.'
+        };
+      }
+      if (engEnt && engEnt.is_enabled === false) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'ENGINE_ENTITLEMENT_DENIED',
+          error: `Forbidden: "${featureKey}" engine is disabled for this organization.`
+        };
+      }
+      const effectiveOrgType = String(org?.org_type || revosProf?.organization_type || 'Personal');
+      if (effectiveOrgType === 'Enterprise' && mem?.id) {
+        const hasAnyTracking = Boolean(sub) || (Array.isArray(orgLicenses) && orgLicenses.length > 0);
+        if (hasAnyTracking) {
+          const hasActiveLicense =
+            Array.isArray(orgLicenses) &&
+            orgLicenses.some((l: any) => l.membership_id === mem.id && l.status === 'active');
+          if (!hasActiveLicense) {
+            return {
+              authorized: false,
+              status: 403,
+              code: 'LICENSE_REQUIRED',
+              error: 'Forbidden: an active organization seat license is required to access this engine.'
+            };
+          }
         }
       }
     }
@@ -1893,6 +1971,7 @@ const verifyRevosAuthorizationChain = async (
         };
       }
     }
+    return { authorized: true, status: 200, orgId: targetOrgId };
   } catch {
     // Non-fatal in isolated mock environments missing governance tables
   }
@@ -1903,7 +1982,8 @@ const verifyRevosAuthorizationChain = async (
 const verifyAuthenticatedCaller = async (
   req: Request,
   supabase: any,
-  featureKey = 'pipeline_assessment'
+  featureKey = 'pipeline_assessment',
+  organizationId?: string | null
 ): Promise<{
   authorized: boolean;
   status: number;
@@ -1911,6 +1991,7 @@ const verifyAuthenticatedCaller = async (
   error?: string;
   userId?: string | null;
   email?: string | null;
+  orgId?: string | null;
   isServiceRole?: boolean;
 }> => {
   const authHeader = req.headers.get('authorization') || req.headers.get('Authorization') || '';
@@ -1919,7 +2000,14 @@ const verifyAuthenticatedCaller = async (
   const serviceRoleKey = getEnv('SUPABASE_SERVICE_ROLE_KEY').trim();
 
   if (serviceRoleKey && token && token === serviceRoleKey) {
-    return { authorized: true, status: 200, userId: null, email: null, isServiceRole: true };
+    return {
+      authorized: true,
+      status: 200,
+      userId: null,
+      email: null,
+      orgId: organizationId || null,
+      isServiceRole: true
+    };
   }
 
   const hasUserJwt = Boolean(token && token !== anonKey && token.split('.').length === 3);
@@ -1943,7 +2031,7 @@ const verifyAuthenticatedCaller = async (
     };
   }
 
-  const authz = await verifyRevosAuthorizationChain(supabase, user.id, featureKey);
+  const authz = await verifyRevosAuthorizationChain(supabase, user.id, featureKey, organizationId);
   if (!authz.authorized) {
     return {
       authorized: false,
@@ -1958,14 +2046,526 @@ const verifyAuthenticatedCaller = async (
     status: 200,
     userId: user.id,
     email: user.email || null,
+    orgId: authz.orgId ?? organizationId ?? null,
     isServiceRole: false
+  };
+};
+
+const evaluatePipelineOppAccess = async (
+  supabase: any,
+  callerUserId: string,
+  callerEmail: string | null | undefined,
+  pipelineOpp: any,
+  requiredMode: 'view' | 'edit' | 'delete' = 'edit',
+  requestedOrgId?: string | null
+): Promise<{ authorized: boolean; status: number; code?: string; error?: string; orgId?: string | null }> => {
+  const oppOrgId = pipelineOpp?.org_id ? String(pipelineOpp.org_id) : null;
+  const oppCreatorId = normalizeTextField(pipelineOpp?.created_by);
+  const oppOwnerEmail = normalizeTextField(pipelineOpp?.owner_email).toLowerCase();
+
+  // Backward-compatible legacy check when org_id is absent (e.g. pre-UOAM or minimal mocks)
+  if (!oppOrgId) {
+    if (oppCreatorId) {
+      if (oppCreatorId !== callerUserId) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'FORBIDDEN',
+          error: 'Forbidden: you do not have permission to access or modify an opportunity owned by another user.'
+        };
+      }
+    } else if (oppOwnerEmail) {
+      const userEmail = normalizeTextField(callerEmail).toLowerCase();
+      if (!userEmail || oppOwnerEmail !== userEmail) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'FORBIDDEN',
+          error: 'Forbidden: you do not have permission to access or modify an opportunity owned by another user.'
+        };
+      }
+    }
+    return { authorized: true, status: 200, orgId: requestedOrgId || null };
+  }
+
+  if (requestedOrgId && String(requestedOrgId) !== oppOrgId) {
+    return {
+      authorized: false,
+      status: 403,
+      code: 'CROSS_ORG_ACCESS_DENIED',
+      error: 'Forbidden: opportunity belongs to a different organization workspace.'
+    };
+  }
+
+  const [{ data: org }, { data: mem }] = await Promise.all([
+    supabase.from('organizations').select('id, status').eq('id', oppOrgId).maybeSingle(),
+    supabase
+      .from('organization_memberships')
+      .select('id, status, membership_role, organizational_unit_id')
+      .eq('organization_id', oppOrgId)
+      .eq('user_id', callerUserId)
+      .maybeSingle()
+  ]);
+
+  if (org && org.status !== 'active') {
+    return {
+      authorized: false,
+      status: 403,
+      code: 'ORG_MEMBERSHIP_INACTIVE',
+      error: 'Forbidden: organization workspace is inactive.'
+    };
+  }
+  if (!mem || mem.status !== 'active') {
+    return {
+      authorized: false,
+      status: 403,
+      code: 'ORGANIZATION_ACCESS_DENIED',
+      error: 'Forbidden: active organization membership required to access this opportunity.'
+    };
+  }
+
+  const callerMemId = String(mem.id);
+  const { data: assignments } = await supabase
+    .from('membership_role_assignments')
+    .select('role_id')
+    .eq('organization_id', oppOrgId)
+    .eq('membership_id', callerMemId);
+  const roleIds = (assignments || []).map((a: any) => a.role_id).filter(Boolean);
+  let roleKeys: string[] = [];
+  if (roleIds.length > 0) {
+    const { data: roleRows } = await supabase
+      .from('organization_roles')
+      .select('role_key')
+      .in('id', roleIds);
+    roleKeys = (roleRows || []).map((r: any) => String(r.role_key));
+  }
+  if (roleKeys.length === 0) {
+    if (mem.membership_role === 'owner') roleKeys = ['org_owner'];
+    else if (mem.membership_role === 'admin') roleKeys = ['org_admin'];
+    else roleKeys = ['member'];
+  }
+
+  const isOrgAdmin = roleKeys.some((k) => k === 'org_owner' || k === 'org_admin');
+  const isDeptAdmin = roleKeys.includes('dept_admin');
+  const isManager = roleKeys.includes('manager');
+  const isOwner = pipelineOpp.owner_membership_id
+    ? String(pipelineOpp.owner_membership_id) === callerMemId
+    : oppCreatorId
+      ? oppCreatorId === callerUserId
+      : oppOwnerEmail
+        ? oppOwnerEmail === normalizeTextField(callerEmail).toLowerCase()
+        : false;
+
+  if (isOwner || isOrgAdmin) {
+    return { authorized: true, status: 200, orgId: oppOrgId };
+  }
+
+  // Check explicit record_access_shares for pipeline_opportunity
+  const { data: shareRows } = await supabase
+    .from('record_access_shares')
+    .select('resource_type, resource_id, access_level, expires_at')
+    .eq('organization_id', oppOrgId)
+    .eq('resource_type', 'pipeline_opportunity')
+    .eq('target_membership_id', callerMemId);
+
+  const nowMs = Date.now();
+  const matchingShares = (shareRows || []).filter((s: any) => {
+    if (s.expires_at && new Date(s.expires_at).getTime() <= nowMs) return false;
+    return String(s.resource_id) === String(pipelineOpp.id);
+  });
+
+  const hasEditShare = matchingShares.some((s: any) => s.access_level === 'edit');
+  const hasViewShare = hasEditShare || matchingShares.some((s: any) => s.access_level === 'view');
+
+  if (requiredMode === 'edit' && hasEditShare) {
+    return { authorized: true, status: 200, orgId: oppOrgId };
+  }
+  if (requiredMode === 'view' && hasViewShare) {
+    return { authorized: true, status: 200, orgId: oppOrgId };
+  }
+
+  // Hierarchical reporting descendants & unit subtree visibility (READ-ONLY by default)
+  let hasHierarchyView = false;
+  if ((isManager || isDeptAdmin) && pipelineOpp.owner_membership_id) {
+    const { data: closureRows } = await supabase
+      .from('membership_reporting_closure')
+      .select('descendant_membership_id')
+      .eq('organization_id', oppOrgId)
+      .eq('ancestor_membership_id', callerMemId);
+
+    if (
+      Array.isArray(closureRows) &&
+      closureRows.some((r: any) => String(r.descendant_membership_id) === String(pipelineOpp.owner_membership_id))
+    ) {
+      hasHierarchyView = true;
+    } else {
+      const { data: rels } = await supabase
+        .from('membership_reporting_relationships')
+        .select('membership_id, manager_membership_id')
+        .eq('organization_id', oppOrgId);
+      if (Array.isArray(rels) && rels.length > 0) {
+        const subsByMgr = new Map<string, string[]>();
+        for (const rel of rels) {
+          const list = subsByMgr.get(String(rel.manager_membership_id)) || [];
+          list.push(String(rel.membership_id));
+          subsByMgr.set(String(rel.manager_membership_id), list);
+        }
+        const seen = new Set<string>([callerMemId]);
+        const q = [callerMemId];
+        while (q.length > 0) {
+          const cur = q.shift()!;
+          for (const subId of subsByMgr.get(cur) || []) {
+            if (subId === String(pipelineOpp.owner_membership_id)) {
+              hasHierarchyView = true;
+              break;
+            }
+            if (!seen.has(subId)) {
+              seen.add(subId);
+              q.push(subId);
+            }
+          }
+          if (hasHierarchyView) break;
+        }
+      }
+    }
+  }
+
+  if (!hasHierarchyView && isDeptAdmin) {
+    const [{ data: units }, { data: unitClosure }] = await Promise.all([
+      supabase
+        .from('organization_units')
+        .select('id, parent_unit_id, manager_membership_id')
+        .eq('organization_id', oppOrgId),
+      supabase
+        .from('organization_unit_closure')
+        .select('ancestor_unit_id, descendant_unit_id')
+        .eq('organization_id', oppOrgId)
+    ]);
+    const roots = new Set<string>();
+    if (mem.organizational_unit_id) roots.add(String(mem.organizational_unit_id));
+    for (const u of units || []) {
+      if (String(u.manager_membership_id || '') === callerMemId) roots.add(String(u.id));
+    }
+    const allowedUnits = new Set<string>();
+    for (const uc of unitClosure || []) {
+      if (roots.has(String(uc.ancestor_unit_id))) allowedUnits.add(String(uc.descendant_unit_id));
+    }
+    if (allowedUnits.size === 0 && Array.isArray(units)) {
+      const childrenByParent = new Map<string, string[]>();
+      for (const u of units) {
+        if (u.parent_unit_id) {
+          const arr = childrenByParent.get(String(u.parent_unit_id)) || [];
+          arr.push(String(u.id));
+          childrenByParent.set(String(u.parent_unit_id), arr);
+        }
+      }
+      const q = Array.from(roots);
+      q.forEach((r) => allowedUnits.add(r));
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        for (const cid of childrenByParent.get(cur) || []) {
+          if (!allowedUnits.has(cid)) {
+            allowedUnits.add(cid);
+            q.push(cid);
+          }
+        }
+      }
+    }
+    let recUnit = pipelineOpp.organizational_unit_id ? String(pipelineOpp.organizational_unit_id) : '';
+    if (!recUnit && pipelineOpp.owner_membership_id) {
+      const { data: ownerMem } = await supabase
+        .from('organization_memberships')
+        .select('organizational_unit_id')
+        .eq('id', pipelineOpp.owner_membership_id)
+        .maybeSingle();
+      recUnit = ownerMem?.organizational_unit_id ? String(ownerMem.organizational_unit_id) : '';
+    }
+    if (recUnit && allowedUnits.has(recUnit)) {
+      hasHierarchyView = true;
+    }
+  }
+
+  if (requiredMode === 'view' && hasHierarchyView) {
+    return { authorized: true, status: 200, orgId: oppOrgId };
+  }
+
+  if (hasHierarchyView) {
+    return {
+      authorized: false,
+      status: 403,
+      code: 'READ_ONLY_MANAGER_ACCESS',
+      error: 'Forbidden: Managers have read-only visibility on subordinate records unless explicitly granted edit permission.'
+    };
+  }
+  if (hasViewShare) {
+    return {
+      authorized: false,
+      status: 403,
+      code: 'READ_ONLY_SHARE_ACCESS',
+      error: 'Forbidden: you only hold view-only access to this shared opportunity.'
+    };
+  }
+  return {
+    authorized: false,
+    status: 403,
+    code: 'FORBIDDEN',
+    error: 'Forbidden: you do not have permission to access or modify an opportunity owned by another user.'
+  };
+};
+
+const resolvePipelineVisibilityContext = async (
+  supabase: any,
+  callerUserId: string,
+  orgId: string
+): Promise<{
+  authorized: boolean;
+  status: number;
+  code?: string;
+  error?: string;
+  membershipId?: string;
+  unitId?: string | null;
+  roleKeys: string[];
+  isOrgWide: boolean;
+  isDeptAdmin: boolean;
+  isManager: boolean;
+  allowedScopes: Array<'my' | 'descendants' | 'team' | 'org'>;
+  defaultScope: 'my' | 'descendants' | 'team' | 'org';
+  reportingDescIds: Set<string>;
+  unitSubtreeIds: Set<string>;
+  unitSubtreeMemberIds: Set<string>;
+  shareByOppUuid: Map<string, 'view' | 'edit'>;
+}> => {
+  const [{ data: org }, { data: mem }] = await Promise.all([
+    supabase.from('organizations').select('id, status').eq('id', orgId).maybeSingle(),
+    supabase
+      .from('organization_memberships')
+      .select('id, status, membership_role, organizational_unit_id')
+      .eq('organization_id', orgId)
+      .eq('user_id', callerUserId)
+      .maybeSingle()
+  ]);
+
+  if (org && org.status !== 'active') {
+    return {
+      authorized: false,
+      status: 403,
+      code: 'ORG_MEMBERSHIP_INACTIVE',
+      error: 'Forbidden: organization workspace is inactive.',
+      roleKeys: [],
+      isOrgWide: false,
+      isDeptAdmin: false,
+      isManager: false,
+      allowedScopes: ['my'],
+      defaultScope: 'my',
+      reportingDescIds: new Set(),
+      unitSubtreeIds: new Set(),
+      unitSubtreeMemberIds: new Set(),
+      shareByOppUuid: new Map()
+    };
+  }
+  if (!mem || mem.status !== 'active') {
+    return {
+      authorized: false,
+      status: 403,
+      code: 'ORGANIZATION_ACCESS_DENIED',
+      error: 'Forbidden: active organization membership required.',
+      roleKeys: [],
+      isOrgWide: false,
+      isDeptAdmin: false,
+      isManager: false,
+      allowedScopes: ['my'],
+      defaultScope: 'my',
+      reportingDescIds: new Set(),
+      unitSubtreeIds: new Set(),
+      unitSubtreeMemberIds: new Set(),
+      shareByOppUuid: new Map()
+    };
+  }
+
+  const membershipId = String(mem.id);
+  const unitId = mem.organizational_unit_id ? String(mem.organizational_unit_id) : null;
+
+  const { data: assignments } = await supabase
+    .from('membership_role_assignments')
+    .select('role_id')
+    .eq('organization_id', orgId)
+    .eq('membership_id', membershipId);
+  const roleIds = (assignments || []).map((a: any) => a.role_id).filter(Boolean);
+  let roleKeys: string[] = [];
+  if (roleIds.length > 0) {
+    const { data: roleRows } = await supabase.from('organization_roles').select('role_key').in('id', roleIds);
+    roleKeys = (roleRows || []).map((r: any) => String(r.role_key));
+  }
+  if (roleKeys.length === 0) {
+    roleKeys = [
+      mem.membership_role === 'owner'
+        ? 'org_owner'
+        : mem.membership_role === 'admin'
+          ? 'org_admin'
+          : 'member'
+    ];
+  }
+
+  const isOrgWide = roleKeys.some((k) => k === 'org_owner' || k === 'org_admin');
+  const isDeptAdmin = roleKeys.includes('dept_admin');
+  const isManager = roleKeys.includes('manager');
+
+  const [
+    { data: reportingClosure },
+    { data: reportingRels },
+    { data: orgUnits },
+    { data: unitClosure },
+    { data: orgMembers },
+    { data: shareRows }
+  ] = await Promise.all([
+    supabase
+      .from('membership_reporting_closure')
+      .select('descendant_membership_id, depth')
+      .eq('organization_id', orgId)
+      .eq('ancestor_membership_id', membershipId),
+    supabase
+      .from('membership_reporting_relationships')
+      .select('membership_id, manager_membership_id')
+      .eq('organization_id', orgId),
+    supabase
+      .from('organization_units')
+      .select('id, parent_unit_id, manager_membership_id, status')
+      .eq('organization_id', orgId),
+    supabase
+      .from('organization_unit_closure')
+      .select('ancestor_unit_id, descendant_unit_id')
+      .eq('organization_id', orgId),
+    supabase
+      .from('organization_memberships')
+      .select('id, organizational_unit_id, status')
+      .eq('organization_id', orgId)
+      .eq('status', 'active'),
+    supabase
+      .from('record_access_shares')
+      .select('resource_type, resource_id, access_level, expires_at')
+      .eq('organization_id', orgId)
+      .eq('resource_type', 'pipeline_opportunity')
+      .eq('target_membership_id', membershipId)
+  ]);
+
+  const reportingDescIds = new Set<string>([membershipId]);
+  if (Array.isArray(reportingClosure) && reportingClosure.length > 0) {
+    for (const r of reportingClosure) {
+      if (r?.descendant_membership_id) reportingDescIds.add(String(r.descendant_membership_id));
+    }
+  } else if (Array.isArray(reportingRels) && reportingRels.length > 0) {
+    const byMgr = new Map<string, string[]>();
+    for (const rel of reportingRels) {
+      const list = byMgr.get(String(rel.manager_membership_id)) || [];
+      list.push(String(rel.membership_id));
+      byMgr.set(String(rel.manager_membership_id), list);
+    }
+    const q = [membershipId];
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      for (const sub of byMgr.get(cur) || []) {
+        if (!reportingDescIds.has(sub)) {
+          reportingDescIds.add(sub);
+          q.push(sub);
+        }
+      }
+    }
+  }
+
+  const rootUnits = new Set<string>();
+  if (unitId) rootUnits.add(unitId);
+  for (const u of orgUnits || []) {
+    if (String(u.manager_membership_id || '') === membershipId && u?.id) {
+      rootUnits.add(String(u.id));
+    }
+  }
+  const unitSubtreeIds = new Set<string>(rootUnits);
+  if (Array.isArray(unitClosure) && unitClosure.length > 0) {
+    for (const uc of unitClosure) {
+      if (rootUnits.has(String(uc.ancestor_unit_id))) {
+        unitSubtreeIds.add(String(uc.descendant_unit_id));
+      }
+    }
+  } else if (Array.isArray(orgUnits) && orgUnits.length > 0) {
+    const childrenMap = new Map<string, string[]>();
+    for (const u of orgUnits) {
+      if (u.parent_unit_id) {
+        const arr = childrenMap.get(String(u.parent_unit_id)) || [];
+        arr.push(String(u.id));
+        childrenMap.set(String(u.parent_unit_id), arr);
+      }
+    }
+    const q = Array.from(rootUnits);
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      for (const cid of childrenMap.get(cur) || []) {
+        if (!unitSubtreeIds.has(cid)) {
+          unitSubtreeIds.add(cid);
+          q.push(cid);
+        }
+      }
+    }
+  }
+
+  const unitSubtreeMemberIds = new Set<string>([membershipId]);
+  for (const m of orgMembers || []) {
+    if (m?.id && m?.organizational_unit_id && unitSubtreeIds.has(String(m.organizational_unit_id))) {
+      unitSubtreeMemberIds.add(String(m.id));
+    }
+  }
+
+  const nowMs = Date.now();
+  const shareByOppUuid = new Map<string, 'view' | 'edit'>();
+  for (const s of shareRows || []) {
+    if (s.expires_at && new Date(s.expires_at).getTime() <= nowMs) continue;
+    if (s.resource_id) {
+      const prev = shareByOppUuid.get(String(s.resource_id));
+      const next = s.access_level === 'edit' ? 'edit' : 'view';
+      if (next === 'edit' || !prev) {
+        shareByOppUuid.set(String(s.resource_id), next);
+      }
+    }
+  }
+
+  const allowedScopes: Array<'my' | 'descendants' | 'team' | 'org'> = isOrgWide
+    ? ['my', 'descendants', 'team', 'org']
+    : isDeptAdmin
+      ? ['my', 'descendants', 'team']
+      : isManager || reportingDescIds.size > 1
+        ? ['my', 'descendants']
+        : ['my'];
+  const defaultScope: 'my' | 'descendants' | 'team' | 'org' = isOrgWide
+    ? 'org'
+    : isDeptAdmin
+      ? 'team'
+      : isManager || reportingDescIds.size > 1
+        ? 'descendants'
+        : 'my';
+
+  return {
+    authorized: true,
+    status: 200,
+    membershipId,
+    unitId,
+    roleKeys,
+    isOrgWide,
+    isDeptAdmin,
+    isManager,
+    allowedScopes,
+    defaultScope,
+    reportingDescIds,
+    unitSubtreeIds,
+    unitSubtreeMemberIds,
+    shareByOppUuid
   };
 };
 
 const verifyCreatedOpportunityAuthorization = async (
   req: Request,
   supabase: any,
-  pipelineOpp: any
+  pipelineOpp: any,
+  organizationId?: string | null,
+  requiredMode: 'view' | 'edit' | 'delete' = 'edit'
 ): Promise<{
   authorized: boolean;
   status: number;
@@ -1973,6 +2573,7 @@ const verifyCreatedOpportunityAuthorization = async (
   error?: string;
   actorUserId?: string | null;
   actorEmail?: string | null;
+  orgId?: string | null;
 }> => {
   const authHeader = req.headers.get('authorization') || req.headers.get('Authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
@@ -1981,7 +2582,13 @@ const verifyCreatedOpportunityAuthorization = async (
 
   // Trusted service-to-service invocation
   if (serviceRoleKey && token && token === serviceRoleKey) {
-    return { authorized: true, status: 200, actorUserId: null, actorEmail: null };
+    return {
+      authorized: true,
+      status: 200,
+      actorUserId: null,
+      actorEmail: null,
+      orgId: organizationId || pipelineOpp?.org_id || null
+    };
   }
 
   const hasExplicitNonAnonToken = Boolean(token && token !== anonKey);
@@ -2011,7 +2618,7 @@ const verifyCreatedOpportunityAuthorization = async (
       };
     }
 
-    const authz = await verifyRevosAuthorizationChain(supabase, user.id, 'pipeline_assessment');
+    const authz = await verifyRevosAuthorizationChain(supabase, user.id, 'pipeline_assessment', organizationId);
     if (!authz.authorized) {
       return {
         authorized: false,
@@ -2021,40 +2628,43 @@ const verifyCreatedOpportunityAuthorization = async (
       };
     }
 
-    // Strict per-user isolation across ALL roles (including super_admin)
-    if (oppCreatorId) {
-      if (oppCreatorId !== user.id) {
+    if (pipelineOpp) {
+      const oppAccess = await evaluatePipelineOppAccess(
+        supabase,
+        user.id,
+        user.email || null,
+        pipelineOpp,
+        requiredMode,
+        organizationId
+      );
+      if (!oppAccess.authorized) {
         return {
           authorized: false,
-          status: 403,
-          code: 'FORBIDDEN',
-          error:
-            'Forbidden: you do not have permission to access or modify an opportunity owned by another user.'
+          status: oppAccess.status,
+          code: oppAccess.code || 'FORBIDDEN',
+          error: oppAccess.error || 'Forbidden'
         };
       }
-    } else if (oppOwnerEmail) {
-      const userEmail = normalizeTextField(user.email).toLowerCase();
-      if (!userEmail || oppOwnerEmail !== userEmail) {
-        return {
-          authorized: false,
-          status: 403,
-          code: 'FORBIDDEN',
-          error:
-            'Forbidden: you do not have permission to access or modify an opportunity owned by another user.'
-        };
-      }
+      return {
+        authorized: true,
+        status: 200,
+        actorUserId: user.id,
+        actorEmail: user.email || null,
+        orgId: oppAccess.orgId ?? authz.orgId ?? organizationId ?? pipelineOpp?.org_id ?? null
+      };
     }
 
     return {
       authorized: true,
       status: 200,
       actorUserId: user.id,
-      actorEmail: user.email || null
+      actorEmail: user.email || null,
+      orgId: authz.orgId ?? organizationId ?? null
     };
   }
 
   // Unauthenticated / anon-key-only callers cannot access user-owned opportunities
-  if (oppCreatorId || oppOwnerEmail) {
+  if (oppCreatorId || oppOwnerEmail || pipelineOpp?.org_id) {
     return {
       authorized: false,
       status: 401,
@@ -2064,13 +2674,14 @@ const verifyCreatedOpportunityAuthorization = async (
     };
   }
 
-  return { authorized: true, status: 200, actorUserId: null, actorEmail: null };
+  return { authorized: true, status: 200, actorUserId: null, actorEmail: null, orgId: organizationId || null };
 };
 
 const recordGeminiUsageEvent = async (
   supabase: any,
   entry: {
     userId: string | null | undefined;
+    orgId?: string | null;
     engine: string;
     action: string;
     model: string;
@@ -2097,6 +2708,7 @@ const recordGeminiUsageEvent = async (
   const cachedTokens = Math.max(0, Number(usage.cachedContentTokenCount ?? 0) || 0);
   const totalTokens = totalRaw > 0 ? totalRaw : inputTokens + outputTokens;
   const countsTowardQuota = entry.countsTowardQuota !== false;
+  const cleanOrgId = String(entry.orgId || '').trim() || null;
 
   try {
     if (typeof supabase.rpc === 'function') {
@@ -2116,7 +2728,8 @@ const recordGeminiUsageEvent = async (
         p_cached_tokens: cachedTokens,
         p_total_tokens: totalTokens,
         p_is_estimated: false,
-        p_latency_ms: Math.max(0, Math.round(entry.latencyMs))
+        p_latency_ms: Math.max(0, Math.round(entry.latencyMs)),
+        p_org_id: cleanOrgId
       });
       if (!error) return;
     }
@@ -2124,6 +2737,7 @@ const recordGeminiUsageEvent = async (
     await supabase.from('gemini_usage_logs').insert({
       trace_id: entry.traceId || null,
       user_id: uid,
+      ...(cleanOrgId ? { org_id: cleanOrgId } : {}),
       engine: entry.engine,
       action: entry.action,
       model: entry.model,
@@ -2184,17 +2798,24 @@ const enforceGeminiQuotaAccess = async (
   userId: string | null | undefined,
   engine: string,
   action: string,
-  traceId?: string
+  traceId?: string,
+  organizationId?: string | null
 ): Promise<void> => {
   const uid = String(userId || '').trim();
   if (!uid || uid === 'workspace_default' || !supabase) return;
+  const cleanRequestedOrgId = String(organizationId || '').trim() || null;
 
   let verdict: any = null;
+  let resolvedOrgIdForLog: string | null = cleanRequestedOrgId;
   try {
     if (typeof supabase.rpc === 'function') {
-      const { data, error } = await supabase.rpc('check_gemini_quota_access', { p_user_id: uid });
+      const { data, error } = await supabase.rpc('check_gemini_quota_access', {
+        p_user_id: uid,
+        p_organization_id: cleanRequestedOrgId
+      });
       if (!error && data && typeof data === 'object' && 'allowed' in data) {
         verdict = data;
+        if (data.org_id) resolvedOrgIdForLog = String(data.org_id);
       }
     }
   } catch {
@@ -2205,7 +2826,7 @@ const enforceGeminiQuotaAccess = async (
     try {
       const { data: revosProfile, error: rpErr } = await supabase
         .from('revos_profiles')
-        .select('is_active, expiration_date, rpm_limit, rpd_limit, in_tpm_limit, out_tpm_limit')
+        .select('is_active, account_status, expiration_date, rpm_limit, rpd_limit, in_tpm_limit, out_tpm_limit, org_id, organization_type')
         .eq('id', uid)
         .maybeSingle();
 
@@ -2213,7 +2834,21 @@ const enforceGeminiQuotaAccess = async (
         return;
       }
 
-      if (revosProfile.is_active === false) {
+      if (revosProfile.account_status === 'terminated') {
+        verdict = {
+          allowed: false,
+          http_status: 403,
+          code: 'ACCOUNT_TERMINATED',
+          message: 'This account has been terminated.'
+        };
+      } else if (revosProfile.account_status === 'suspended') {
+        verdict = {
+          allowed: false,
+          http_status: 403,
+          code: 'ACCOUNT_SUSPENDED',
+          message: 'This account is suspended.'
+        };
+      } else if (revosProfile.is_active === false) {
         verdict = {
           allowed: false,
           http_status: 403,
@@ -2221,18 +2856,107 @@ const enforceGeminiQuotaAccess = async (
           limit_type: 'license',
           message: 'RevOS Gemini reasoning is disabled because RevOS License Active is unchecked for this account.'
         };
-      } else if (revosProfile.expiration_date) {
-        const expStr = String(revosProfile.expiration_date).slice(0, 10);
+      } else if (revosProfile.expiration_date || revosProfile.account_status === 'expired') {
+        const expStr = revosProfile.expiration_date ? String(revosProfile.expiration_date).slice(0, 10) : '';
         const ptToday = getPtCalendarDateStr(new Date());
-        if (ptToday > expStr) {
+        if (revosProfile.account_status === 'expired' || (expStr && ptToday > expStr)) {
           verdict = {
             allowed: false,
             http_status: 403,
             code: 'LICENSE_EXPIRED',
             limit_type: 'expiration_date',
-            expiration_date: expStr,
-            message: `Your RevOS license expired on ${expStr}. Renew your Expiration Date in RevOS Console to restore Gemini reasoning.`
+            expiration_date: expStr || null,
+            message: `Your RevOS license expired on ${expStr || 'N/A'}. Renew your Expiration Date in RevOS Console to restore Gemini reasoning.`
           };
+        }
+      }
+
+      const targetOrgId = cleanRequestedOrgId || (revosProfile.org_id ? String(revosProfile.org_id) : null);
+      resolvedOrgIdForLog = targetOrgId;
+      let orgType: string = String(revosProfile.organization_type || 'Personal');
+      let orgSubscription: any = null;
+
+      if (!verdict && targetOrgId) {
+        const [{ data: org }, { data: mem }, { data: sub }, { data: orgLicenses }] = await Promise.all([
+          supabase.from('organizations').select('id, status, org_type').eq('id', targetOrgId).maybeSingle(),
+          supabase
+            .from('organization_memberships')
+            .select('id, status')
+            .eq('organization_id', targetOrgId)
+            .eq('user_id', uid)
+            .maybeSingle(),
+          supabase.from('organization_subscriptions').select('*').eq('organization_id', targetOrgId).maybeSingle(),
+          supabase.from('membership_license_allocations').select('membership_id, status').eq('organization_id', targetOrgId)
+        ]);
+
+        if (org?.org_type) orgType = String(org.org_type);
+        orgSubscription = sub || null;
+
+        if (cleanRequestedOrgId && !mem) {
+          verdict = {
+            allowed: false,
+            http_status: 403,
+            code: 'ORGANIZATION_ACCESS_DENIED',
+            message: 'You do not hold an active membership in this organization.'
+          };
+        } else if (org && org.status !== 'active') {
+          verdict = {
+            allowed: false,
+            http_status: 403,
+            code: 'ORG_MEMBERSHIP_INACTIVE',
+            message: 'Your organization workspace is currently suspended, expired, or inactive.'
+          };
+        } else if (mem && mem.status !== 'active') {
+          verdict = {
+            allowed: false,
+            http_status: 403,
+            code: 'ORG_MEMBERSHIP_INACTIVE',
+            message: 'Your organization membership is not active.'
+          };
+        } else if (
+          orgSubscription &&
+          (['suspended', 'expired', 'canceled'].includes(String(orgSubscription.status || '')) ||
+            (orgSubscription.expires_at && new Date(orgSubscription.expires_at).getTime() < Date.now()))
+        ) {
+          verdict = {
+            allowed: false,
+            http_status: 403,
+            code: 'SUBSCRIPTION_INACTIVE',
+            limit_type: 'subscription',
+            message: 'Your organization subscription is suspended or expired.'
+          };
+        } else if (orgType === 'Enterprise' && mem?.id) {
+          const hasAnyTracking = Boolean(orgSubscription) || (Array.isArray(orgLicenses) && orgLicenses.length > 0);
+          if (hasAnyTracking) {
+            const hasActiveLicense =
+              Array.isArray(orgLicenses) &&
+              orgLicenses.some((l: any) => l.membership_id === mem.id && l.status === 'active');
+            if (!hasActiveLicense) {
+              verdict = {
+                allowed: false,
+                http_status: 403,
+                code: 'LICENSE_REQUIRED',
+                limit_type: 'license',
+                message: 'An active organization seat license is required for Gemini reasoning.'
+              };
+            }
+          }
+        }
+
+        if (!verdict && orgType === 'Enterprise' && orgSubscription) {
+          const creditPool = Number(orgSubscription.org_ai_credit_pool ?? 0);
+          const creditsUsed = Number(orgSubscription.org_ai_credits_used ?? 0);
+          if (creditPool > 0 && creditsUsed >= creditPool) {
+            verdict = {
+              allowed: false,
+              http_status: 429,
+              code: 'QUOTA_EXCEEDED',
+              limit_type: 'ai_credit_pool',
+              used: creditsUsed,
+              limit: creditPool,
+              message: `Organization AI credit pool exhausted (${creditsUsed} / ${creditPool} credits used). Contact your RevOS administrator to expand your pool.`
+            };
+          }
         }
       }
 
@@ -2245,17 +2969,30 @@ const enforceGeminiQuotaAccess = async (
         const ptDayStartIso = getPtDayStartIsoForQuota(now);
         const ptDayStartMs = new Date(ptDayStartIso).getTime();
 
+        const useOrgPool = orgType === 'Enterprise' && Boolean(targetOrgId);
         const [{ data: buckets }, { data: logs }] = await Promise.all([
-          supabase
-            .from('gemini_usage_buckets')
-            .select('window_type, window_start, request_count, input_tokens, output_tokens')
-            .eq('user_id', uid)
-            .gte('window_start', ptDayStartIso),
-          supabase
-            .from('gemini_usage_logs')
-            .select('input_tokens, output_tokens, counts_toward_quota, created_at')
-            .eq('user_id', uid)
-            .gte('created_at', ptDayStartIso)
+          useOrgPool
+            ? supabase
+                .from('organization_gemini_usage_buckets')
+                .select('window_type, window_start, request_count, input_tokens, output_tokens')
+                .eq('organization_id', targetOrgId)
+                .gte('window_start', ptDayStartIso)
+            : supabase
+                .from('gemini_usage_buckets')
+                .select('window_type, window_start, request_count, input_tokens, output_tokens')
+                .eq('user_id', uid)
+                .gte('window_start', ptDayStartIso),
+          useOrgPool
+            ? supabase
+                .from('gemini_usage_logs')
+                .select('input_tokens, output_tokens, counts_toward_quota, created_at')
+                .eq('org_id', targetOrgId)
+                .gte('created_at', ptDayStartIso)
+            : supabase
+                .from('gemini_usage_logs')
+                .select('input_tokens, output_tokens, counts_toward_quota, created_at')
+                .eq('user_id', uid)
+                .gte('created_at', ptDayStartIso)
         ]);
 
         let rpm = 0;
@@ -2288,10 +3025,22 @@ const enforceGeminiQuotaAccess = async (
           }
         }
 
-        const rpmLimit = Math.max(0, Number(revosProfile.rpm_limit ?? 15));
-        const rpdLimit = Math.max(0, Number(revosProfile.rpd_limit ?? 1500));
-        const inTpmLimit = Math.max(0, Number(revosProfile.in_tpm_limit ?? 250000));
-        const outTpmLimit = Math.max(0, Number(revosProfile.out_tpm_limit ?? 50000));
+        const rpmLimit = Math.max(
+          0,
+          Number(useOrgPool && orgSubscription?.org_rpm_limit !== undefined ? orgSubscription.org_rpm_limit : revosProfile.rpm_limit ?? 15)
+        );
+        const rpdLimit = Math.max(
+          0,
+          Number(useOrgPool && orgSubscription?.org_rpd_limit !== undefined ? orgSubscription.org_rpd_limit : revosProfile.rpd_limit ?? 1500)
+        );
+        const inTpmLimit = Math.max(
+          0,
+          Number(useOrgPool && orgSubscription?.org_in_tpm_limit !== undefined ? orgSubscription.org_in_tpm_limit : revosProfile.in_tpm_limit ?? 250000)
+        );
+        const outTpmLimit = Math.max(
+          0,
+          Number(useOrgPool && orgSubscription?.org_out_tpm_limit !== undefined ? orgSubscription.org_out_tpm_limit : revosProfile.out_tpm_limit ?? 50000)
+        );
         const nextMinuteSec = Math.max(1, Math.ceil((minuteStartMs + 60000 - now.getTime()) / 1000));
 
         if (rpm >= rpmLimit) {
@@ -2355,6 +3104,7 @@ const enforceGeminiQuotaAccess = async (
     const httpStatus = Number(verdict.http_status || 429);
     await recordGeminiUsageEvent(supabase, {
       userId: uid,
+      orgId: resolvedOrgIdForLog,
       engine,
       action,
       model: 'quota-gate',
@@ -3232,6 +3982,7 @@ serve(async (req: Request) => {
   try {
     const body = await req.json();
     const { action } = body;
+    const requestedOrgId = String(body?.organization_id || '').trim() || null;
 
     const supabaseUrl = getEnv('SUPABASE_URL');
     const supabaseKey = getEnv('SUPABASE_SERVICE_ROLE_KEY') || getEnv('SUPABASE_ANON_KEY');
@@ -3280,7 +4031,7 @@ serve(async (req: Request) => {
       const { pipeline_id, pipeline_opportunity_id, opportunity_id } = body;
       const pipelineOpp = await resolvePipelineOpportunity(pipeline_id || pipeline_opportunity_id, opportunity_id);
 
-      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'view');
       if (!authCheck.authorized) {
         return new Response(
           JSON.stringify({
@@ -3315,7 +4066,7 @@ serve(async (req: Request) => {
       const resolvedId = pipeline_id || pipeline_opportunity_id;
       const pipelineOpp = resolvedId ? await resolvePipelineOpportunity(resolvedId) : null;
 
-      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'view');
       if (!authCheck.authorized) {
         return new Response(
           JSON.stringify({
@@ -3380,7 +4131,7 @@ serve(async (req: Request) => {
       }
 
       const pipelineOpp = await resolvePipelineOpportunity(targetId);
-      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'edit');
       if (!authCheck.authorized) {
         return new Response(
           JSON.stringify({
@@ -3470,7 +4221,7 @@ serve(async (req: Request) => {
       if (!targetId) throw new Error('pipeline_id is required for evidence validation.');
 
       const pipelineOpp = await resolvePipelineOpportunity(targetId);
-      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'edit');
       if (!authCheck.authorized) {
         return new Response(
           JSON.stringify({
@@ -3521,12 +4272,14 @@ serve(async (req: Request) => {
       if (apiKey && records.length > 0) {
         const valStart = Date.now();
         const meteringUserId = authCheck?.actorUserId || pipelineOpp?.created_by || null;
+        const meteringOrgId = requestedOrgId || authCheck?.orgId || pipelineOpp?.org_id || null;
         await enforceGeminiQuotaAccess(
           supabase,
           meteringUserId,
           'pipeline-assessment',
           'validate-evidence',
-          effectivePipeId
+          effectivePipeId,
+          meteringOrgId
         );
         try {
           const ai = new GoogleGenAI({ apiKey });
@@ -3542,6 +4295,7 @@ ${records.slice(0, 20).map((r: any) => `- [${r.evidence_object_id}] Confirmed=${
           });
           await recordGeminiUsageEvent(supabase, {
             userId: meteringUserId,
+            orgId: meteringOrgId,
             engine: 'pipeline-assessment',
             action: 'validate-evidence',
             model: 'gemini-3.1-flash-lite',
@@ -3565,6 +4319,7 @@ ${records.slice(0, 20).map((r: any) => `- [${r.evidence_object_id}] Confirmed=${
                 : 'upstream_error';
           await recordGeminiUsageEvent(supabase, {
             userId: meteringUserId,
+            orgId: meteringOrgId,
             engine: 'pipeline-assessment',
             action: 'validate-evidence',
             model: 'gemini-3.1-flash-lite',
@@ -3626,7 +4381,7 @@ ${records.slice(0, 20).map((r: any) => `- [${r.evidence_object_id}] Confirmed=${
       const effectivePipeId = pipelineOpp.pipeline_id;
 
       // 1b. Enforce ownership & access authorization
-      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'edit');
       if (!authCheck.authorized) {
         return new Response(
           JSON.stringify({
@@ -3950,6 +4705,7 @@ ${active16SWOTFactors.map(f => `- [${f.id}] (${f.classification} - ${f.layer}): 
           const callStart = Date.now();
           let geminiCallCompleted = false;
           const meteringUserId = authCheck?.actorUserId || pipelineOpp?.created_by || null;
+          const meteringOrgId = requestedOrgId || authCheck?.orgId || pipelineOpp?.org_id || null;
 
           try {
             await enforceGeminiQuotaAccess(
@@ -3957,7 +4713,8 @@ ${active16SWOTFactors.map(f => `- [${f.id}] (${f.classification} - ${f.layer}): 
               meteringUserId,
               'pipeline-assessment',
               `run-pipeline-assessment:${params.label}`,
-              effectivePipeId
+              effectivePipeId,
+              meteringOrgId
             );
             const genConfig: Record<string, any> = {
               maxOutputTokens: params.maxOutputTokens ?? 16384,
@@ -3993,6 +4750,7 @@ ${active16SWOTFactors.map(f => `- [${f.id}] (${f.classification} - ${f.layer}): 
             geminiCallCompleted = true;
             await recordGeminiUsageEvent(supabase, {
               userId: meteringUserId,
+              orgId: meteringOrgId,
               engine: 'pipeline-assessment',
               action: `run-pipeline-assessment:${params.label}`,
               model: plan.model,
@@ -4028,6 +4786,7 @@ ${active16SWOTFactors.map(f => `- [${f.id}] (${f.classification} - ${f.layer}): 
                     : 'upstream_error';
               await recordGeminiUsageEvent(supabase, {
                 userId: meteringUserId,
+                orgId: meteringOrgId,
                 engine: 'pipeline-assessment',
                 action: `run-pipeline-assessment:${params.label}`,
                 model: plan.model,
@@ -5297,7 +6056,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
 
       let pipelineOpp = targetId ? await resolvePipelineOpportunity(targetId) : null;
       if (pipelineOpp) {
-        const earlyAuthCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+        const earlyAuthCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'view');
         if (!earlyAuthCheck.authorized) {
           return new Response(
             JSON.stringify({
@@ -5331,7 +6090,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
       if (!pipelineOpp && assessmentData.pipeline_id) {
         pipelineOpp = await resolvePipelineOpportunity(assessmentData.pipeline_id);
       }
-      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'view');
       if (!authCheck.authorized) {
         return new Response(
           JSON.stringify({
@@ -5401,7 +6160,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
           pipelineOpp = await resolvePipelineOpportunity(assessOwnerRow.pipeline_id);
         }
       }
-      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'edit');
       if (!authCheck.authorized) {
         return new Response(
           JSON.stringify({
@@ -5542,7 +6301,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
       }
 
       const pipelineOpp = await resolvePipelineOpportunity(targetId);
-      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'edit');
       if (!authCheck.authorized) {
         return new Response(
           JSON.stringify({
@@ -5643,7 +6402,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
     // ACTION 7: GET SAVED REVENUE INTELLIGENCE REPORT
     // -----------------------------------------------------------------------
     if (action === 'get-saved-revenue-intelligence') {
-      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence');
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence', requestedOrgId);
       if (!caller.authorized) {
         return new Response(
           JSON.stringify({
@@ -5672,11 +6431,15 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
       }
       const scopeHash = String(body.scope_hash || '').trim();
 
-      const { data: rows, error: qErr } = await supabase
+      let reportQuery = supabase
         .from('pipeline_revenue_intelligence_reports')
         .select('*')
         .eq('user_id', effectiveUserId)
-        .eq('is_saved', true)
+        .eq('is_saved', true);
+      if (caller.orgId) {
+        reportQuery = reportQuery.eq('org_id', caller.orgId);
+      }
+      const { data: rows, error: qErr } = await reportQuery
         .order('generated_at', { ascending: false })
         .limit(15);
 
@@ -5712,7 +6475,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
     // ACTION 8: SAVE REVENUE INTELLIGENCE REPORT TO SUPABASE
     // -----------------------------------------------------------------------
     if (action === 'save-revenue-intelligence') {
-      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence');
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence', requestedOrgId);
       if (!caller.authorized) {
         return new Response(
           JSON.stringify({
@@ -5759,8 +6522,25 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
           ? reportPayload.analysis_status
           : 'partial';
 
+      const activeOrgId = caller.orgId || requestedOrgId || null;
+      let callerMembershipId: string | null = null;
+      let callerUnitId: string | null = null;
+      if (activeOrgId) {
+        const { data: callerMem } = await supabase
+          .from('organization_memberships')
+          .select('id, organizational_unit_id')
+          .eq('organization_id', activeOrgId)
+          .eq('user_id', effectiveUserId)
+          .eq('status', 'active')
+          .maybeSingle();
+        if (callerMem?.id) {
+          callerMembershipId = String(callerMem.id);
+          callerUnitId = callerMem.organizational_unit_id ? String(callerMem.organizational_unit_id) : null;
+        }
+      }
+
       const reportId = `REVINTEL_${scopeHash}_${Date.now()}`;
-      const recordToSave = {
+      const recordToSave: Record<string, any> = {
         report_id: reportId,
         scope_hash: scopeHash,
         user_id: effectiveUserId,
@@ -5778,13 +6558,20 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
         saved_at: nowIso,
         updated_at: nowIso
       };
+      if (activeOrgId) recordToSave.org_id = activeOrgId;
+      if (callerMembershipId) recordToSave.owner_membership_id = callerMembershipId;
+      if (callerUnitId) recordToSave.organizational_unit_id = callerUnitId;
 
-      // Upsert cleanest single saved entry per (user_id, scope_hash) by replacing prior saved report for exact same scope_hash
-      await supabase
+      // Upsert cleanest single saved entry per (user_id, org_id, scope_hash) by replacing prior saved report for exact same scope_hash
+      let deleteQuery = supabase
         .from('pipeline_revenue_intelligence_reports')
         .delete()
         .eq('user_id', effectiveUserId)
         .eq('scope_hash', scopeHash);
+      if (activeOrgId) {
+        deleteQuery = deleteQuery.eq('org_id', activeOrgId);
+      }
+      await deleteQuery;
 
       const { data: savedRow, error: saveErr } = await supabase
         .from('pipeline_revenue_intelligence_reports')
@@ -5806,7 +6593,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
     // ACTION 9: GENERATE PORTFOLIO REVENUE INTELLIGENCE INSIGHTS (GEMINI)
     // -----------------------------------------------------------------------
     if (action === 'generate-revenue-intelligence') {
-      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence');
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence', requestedOrgId);
       if (!caller.authorized) {
         return new Response(
           JSON.stringify({
@@ -5848,11 +6635,15 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
       // Check non-stale saved/cached report if forceRefresh is false
       if (!forceRefresh && scopeHash) {
         try {
-          const { data: cached } = await supabase
+          let cacheQuery = supabase
             .from('pipeline_revenue_intelligence_reports')
             .select('*')
             .eq('user_id', effectiveUserId)
-            .eq('scope_hash', scopeHash)
+            .eq('scope_hash', scopeHash);
+          if (caller.orgId) {
+            cacheQuery = cacheQuery.eq('org_id', caller.orgId);
+          }
+          const { data: cached } = await cacheQuery
             .order('generated_at', { ascending: false })
             .limit(1)
             .maybeSingle();
@@ -6324,7 +7115,8 @@ ${serializedContext}`;
             effectiveUserId,
             'pipeline-assessment',
             'generate-portfolio-revenue-intelligence',
-            scopeHash || effectiveUserId
+            scopeHash || effectiveUserId,
+            requestedOrgId || caller?.orgId || null
           );
 
           const genResp = await Promise.race([
@@ -6343,6 +7135,7 @@ ${serializedContext}`;
           geminiCallCompleted = true;
           await recordGeminiUsageEvent(supabase, {
             userId: effectiveUserId,
+            orgId: requestedOrgId || caller?.orgId || null,
             engine: 'pipeline-assessment',
             action: 'generate-portfolio-revenue-intelligence',
             model: plan.model,
@@ -6377,6 +7170,7 @@ ${serializedContext}`;
                   : 'upstream_error';
             await recordGeminiUsageEvent(supabase, {
               userId: effectiveUserId,
+              orgId: requestedOrgId || caller?.orgId || null,
               engine: 'pipeline-assessment',
               action: 'generate-portfolio-revenue-intelligence',
               model: plan.model,
@@ -6467,7 +7261,7 @@ ${serializedContext}`;
         );
       }
 
-      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'view');
       if (!authCheck.authorized) {
         return new Response(
           JSON.stringify({
@@ -6586,7 +7380,7 @@ ${serializedContext}`;
       }
 
       // 2. Enforce authentication & resource-ownership authorization
-      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp);
+      const authCheck = await verifyCreatedOpportunityAuthorization(req, supabase, pipelineOpp, requestedOrgId, 'edit');
       if (!authCheck.authorized) {
         return new Response(
           JSON.stringify({
@@ -6859,6 +7653,7 @@ ${JSON.stringify(assembled.structuredInput, null, 2)}`;
         const callStart = Date.now();
         let geminiCallCompleted = false;
         const meteringUserId = ownerId || authCheck?.actorUserId || null;
+        const meteringOrgId = requestedOrgId || authCheck?.orgId || pipelineOpp?.org_id || null;
 
         try {
           const genConfig: Record<string, any> = {
@@ -6885,7 +7680,8 @@ ${JSON.stringify(assembled.structuredInput, null, 2)}`;
             meteringUserId,
             'pipeline-assessment',
             'generate-initial-opportunity-summary',
-            effectivePipeId
+            effectivePipeId,
+            meteringOrgId
           );
 
           const genResp = await Promise.race([
@@ -6904,6 +7700,7 @@ ${JSON.stringify(assembled.structuredInput, null, 2)}`;
           geminiCallCompleted = true;
           await recordGeminiUsageEvent(supabase, {
             userId: meteringUserId,
+            orgId: meteringOrgId,
             engine: 'pipeline-assessment',
             action: 'generate-initial-opportunity-summary',
             model: plan.model,
@@ -6975,6 +7772,7 @@ ${JSON.stringify(assembled.structuredInput, null, 2)}`;
                   : 'upstream_error';
             await recordGeminiUsageEvent(supabase, {
               userId: meteringUserId,
+              orgId: meteringOrgId,
               engine: 'pipeline-assessment',
               action: 'generate-initial-opportunity-summary',
               model: plan.model,
@@ -7111,6 +7909,381 @@ ${JSON.stringify(assembled.structuredInput, null, 2)}`;
           model_identifier: usedModel,
           summary: validatedSummary,
           summary_history: []
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // ACTION 11: LIST SCOPED PIPELINE OPPORTUNITIES (PHASE 6 REFERENCE ENGINE)
+    // -----------------------------------------------------------------------
+    if (action === 'list-scoped-pipeline-opportunities') {
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'pipeline_assessment', requestedOrgId);
+      if (!caller.authorized) {
+        return new Response(
+          JSON.stringify({
+            error: caller.error,
+            code: caller.code || (caller.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
+          }),
+          { status: caller.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const activeOrgId = caller.orgId || requestedOrgId || null;
+      if (!activeOrgId) {
+        const { data: ownRows, error: ownErr } = await supabase
+          .from('pipeline_opportunities')
+          .select('*')
+          .eq('created_by', caller.userId)
+          .order('created_at', { ascending: false });
+        if (ownErr) throw ownErr;
+        return new Response(
+          JSON.stringify({
+            status: 'success',
+            scope_applied: 'my',
+            allowed_scopes: ['my'],
+            role_keys: ['member'],
+            caller_membership_id: null,
+            opportunities: (ownRows || []).map((opp: any) => ({
+              ...opp,
+              access_mode: 'edit',
+              can_edit: true,
+              can_delete: true,
+              can_reassign: false
+            }))
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const visCtx = await resolvePipelineVisibilityContext(supabase, String(caller.userId), activeOrgId);
+      if (!visCtx.authorized || !visCtx.membershipId) {
+        return new Response(
+          JSON.stringify({ error: visCtx.error || 'Forbidden', code: visCtx.code || 'FORBIDDEN' }),
+          { status: visCtx.status || 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const requestedScopeRaw = String(body.scope || visCtx.defaultScope).toLowerCase();
+      const effectiveScope: 'my' | 'descendants' | 'team' | 'org' = visCtx.allowedScopes.includes(
+        requestedScopeRaw as any
+      )
+        ? (requestedScopeRaw as any)
+        : visCtx.defaultScope;
+
+      const { data: orgOpps, error: oppErr } = await supabase
+        .from('pipeline_opportunities')
+        .select('*')
+        .eq('org_id', activeOrgId)
+        .order('created_at', { ascending: false });
+      if (oppErr) throw oppErr;
+
+      const scoped = (orgOpps || []).filter((opp: any) => {
+        if (effectiveScope === 'org') return visCtx.isOrgWide;
+        const isOwner = opp.owner_membership_id
+          ? String(opp.owner_membership_id) === visCtx.membershipId
+          : String(opp.created_by || '') === String(caller.userId);
+        if (isOwner) return true;
+        if (opp.id && visCtx.shareByOppUuid.has(String(opp.id))) return true;
+        if (effectiveScope === 'my') return false;
+        const ownerMemId = opp.owner_membership_id ? String(opp.owner_membership_id) : null;
+        const isRepDesc = Boolean(ownerMemId && visCtx.reportingDescIds.has(ownerMemId));
+        if (effectiveScope === 'descendants') return isRepDesc;
+        if (effectiveScope === 'team') {
+          if (isRepDesc) return true;
+          const recUnitId = opp.organizational_unit_id ? String(opp.organizational_unit_id) : null;
+          if (recUnitId && visCtx.unitSubtreeIds.has(recUnitId)) return true;
+          if (ownerMemId && visCtx.unitSubtreeMemberIds.has(ownerMemId)) return true;
+          return false;
+        }
+        return false;
+      });
+
+      const annotated = scoped.map((opp: any) => {
+        const isOwner = opp.owner_membership_id
+          ? String(opp.owner_membership_id) === visCtx.membershipId
+          : String(opp.created_by || '') === String(caller.userId);
+        const shareLevel = opp.id ? visCtx.shareByOppUuid.get(String(opp.id)) || null : null;
+        const canEdit = Boolean(visCtx.isOrgWide || isOwner || shareLevel === 'edit');
+        const canDelete = Boolean(visCtx.isOrgWide || isOwner);
+        const ownerMemId = opp.owner_membership_id ? String(opp.owner_membership_id) : null;
+        const canReassign = Boolean(
+          visCtx.isOrgWide ||
+            isOwner ||
+            (visCtx.isDeptAdmin &&
+              ((opp.organizational_unit_id &&
+                visCtx.unitSubtreeIds.has(String(opp.organizational_unit_id))) ||
+                (ownerMemId && visCtx.unitSubtreeMemberIds.has(ownerMemId)))) ||
+            (visCtx.isManager && ownerMemId && visCtx.reportingDescIds.has(ownerMemId))
+        );
+        return {
+          ...opp,
+          access_mode: canEdit ? 'edit' : 'view',
+          can_edit: canEdit,
+          can_delete: canDelete,
+          can_reassign: canReassign
+        };
+      });
+
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          scope_applied: effectiveScope,
+          allowed_scopes: visCtx.allowedScopes,
+          role_keys: visCtx.roleKeys,
+          caller_membership_id: visCtx.membershipId,
+          opportunities: annotated
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // ACTION 12: CHECK RECORD ACCESS (can_access_revos_record + fallback)
+    // -----------------------------------------------------------------------
+    if (action === 'check-record-access') {
+      const targetPipelineId = normalizeTextField(body.pipeline_id || body.pipelineId);
+      const targetResourceId = normalizeTextField(body.resource_id || body.resourceId);
+      const accessMode = (['view', 'edit', 'delete'].includes(String(body.access_mode || '').toLowerCase())
+        ? String(body.access_mode).toLowerCase()
+        : 'view') as 'view' | 'edit' | 'delete';
+
+      let targetOpp: any = null;
+      if (targetPipelineId) {
+        const { data } = await supabase
+          .from('pipeline_opportunities')
+          .select('*')
+          .eq('pipeline_id', targetPipelineId)
+          .maybeSingle();
+        targetOpp = data || null;
+      } else if (targetResourceId) {
+        const { data } = await supabase
+          .from('pipeline_opportunities')
+          .select('*')
+          .eq('id', targetResourceId)
+          .maybeSingle();
+        targetOpp = data || null;
+      }
+
+      if (!targetOpp) {
+        return new Response(
+          JSON.stringify({ authorized: false, status: 404, code: 'NOT_FOUND', error: 'Opportunity not found.' }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const authCheck = await verifyCreatedOpportunityAuthorization(
+        req,
+        supabase,
+        targetOpp,
+        requestedOrgId,
+        accessMode
+      );
+
+      if (!authCheck.authorized) {
+        return new Response(
+          JSON.stringify({
+            authorized: false,
+            access_mode: accessMode,
+            code: authCheck.code || 'FORBIDDEN',
+            error: authCheck.error
+          }),
+          { status: authCheck.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          authorized: true,
+          access_mode: accessMode,
+          pipeline_id: targetOpp.pipeline_id,
+          resource_id: targetOpp.id,
+          org_id: authCheck.orgId || targetOpp.org_id || null
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // ACTION 13: CONTROLLED OWNER REASSIGNMENT (PRESERVES created_by)
+    // -----------------------------------------------------------------------
+    if (action === 'reassign-pipeline-owner') {
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'pipeline_assessment', requestedOrgId);
+      if (!caller.authorized) {
+        return new Response(
+          JSON.stringify({
+            error: caller.error,
+            code: caller.code || (caller.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
+          }),
+          { status: caller.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const targetPipelineId = normalizeTextField(body.pipeline_id || body.pipelineId);
+      const targetRecordUuid = normalizeTextField(body.resource_id || body.resourceId || body.id);
+      const newOwnerMembershipId = normalizeTextField(
+        body.new_owner_membership_id || body.newOwnerMembershipId
+      );
+
+      if ((!targetPipelineId && !targetRecordUuid) || !newOwnerMembershipId) {
+        return new Response(
+          JSON.stringify({
+            error: 'pipeline_id (or resource_id) and new_owner_membership_id are required.',
+            code: 'INVALID_REQUEST'
+          }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const { data: oppRow } = targetPipelineId
+        ? await supabase.from('pipeline_opportunities').select('*').eq('pipeline_id', targetPipelineId).maybeSingle()
+        : await supabase.from('pipeline_opportunities').select('*').eq('id', targetRecordUuid).maybeSingle();
+
+      if (!oppRow) {
+        return new Response(
+          JSON.stringify({ error: 'Pipeline opportunity not found.', code: 'NOT_FOUND' }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const orgId = oppRow.org_id ? String(oppRow.org_id) : caller.orgId || requestedOrgId || null;
+      if (!orgId || (requestedOrgId && String(requestedOrgId) !== orgId)) {
+        return new Response(
+          JSON.stringify({
+            error: 'Forbidden: organization mismatch or missing organization context.',
+            code: 'CROSS_ORG_ACCESS_DENIED'
+          }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const visCtx = await resolvePipelineVisibilityContext(supabase, String(caller.userId), orgId);
+      if (!visCtx.authorized || !visCtx.membershipId) {
+        return new Response(
+          JSON.stringify({ error: visCtx.error || 'Forbidden', code: visCtx.code || 'FORBIDDEN' }),
+          { status: visCtx.status || 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // Verify caller holds revenue_record.reassign permission (member does not hold reassign)
+      const hasReassignRole = visCtx.isOrgWide || visCtx.isDeptAdmin || visCtx.isManager;
+      if (!hasReassignRole) {
+        return new Response(
+          JSON.stringify({
+            error: 'Forbidden: revenue_record.reassign permission is required.',
+            code: 'FORBIDDEN_REASSIGN'
+          }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // Caller must cover current record (org-wide, unit subtree, or reporting descendant / owner)
+      const currentOwnerMemId = oppRow.owner_membership_id ? String(oppRow.owner_membership_id) : null;
+      const isCurrentOwner = currentOwnerMemId
+        ? currentOwnerMemId === visCtx.membershipId
+        : String(oppRow.created_by || '') === String(caller.userId);
+      const coversCurrentRecord =
+        visCtx.isOrgWide ||
+        isCurrentOwner ||
+        (visCtx.isManager && Boolean(currentOwnerMemId && visCtx.reportingDescIds.has(currentOwnerMemId))) ||
+        (visCtx.isDeptAdmin &&
+          ((oppRow.organizational_unit_id &&
+            visCtx.unitSubtreeIds.has(String(oppRow.organizational_unit_id))) ||
+            (currentOwnerMemId && visCtx.unitSubtreeMemberIds.has(currentOwnerMemId))));
+
+      if (!coversCurrentRecord) {
+        return new Response(
+          JSON.stringify({
+            error: 'Forbidden: record is outside your hierarchy scope for reassignment.',
+            code: 'FORBIDDEN'
+          }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // Target new owner must be an active member in the SAME organization (and in subtree for manager/dept_admin)
+      const { data: targetMem } = await supabase
+        .from('organization_memberships')
+        .select('id, organization_id, organizational_unit_id, status, user_id')
+        .eq('id', newOwnerMembershipId)
+        .eq('organization_id', orgId)
+        .eq('status', 'active')
+        .maybeSingle();
+
+      if (!targetMem?.id) {
+        return new Response(
+          JSON.stringify({
+            error: 'Target owner must be an active member of the same organization.',
+            code: 'INVALID_REASSIGN_TARGET'
+          }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (!visCtx.isOrgWide) {
+        const targetInSubtree =
+          newOwnerMembershipId === visCtx.membershipId ||
+          (visCtx.isManager && visCtx.reportingDescIds.has(newOwnerMembershipId)) ||
+          (visCtx.isDeptAdmin &&
+            ((targetMem.organizational_unit_id &&
+              visCtx.unitSubtreeIds.has(String(targetMem.organizational_unit_id))) ||
+              visCtx.unitSubtreeMemberIds.has(newOwnerMembershipId)));
+        if (!targetInSubtree) {
+          return new Response(
+            JSON.stringify({
+              error: 'Forbidden: target owner is outside your managed hierarchy.',
+              code: 'FORBIDDEN_TARGET_OUTSIDE_HIERARCHY'
+            }),
+            { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+      }
+
+      const newUnitId = targetMem.organizational_unit_id ? String(targetMem.organizational_unit_id) : null;
+      const nowIso = new Date().toISOString();
+
+      // Strictly preserve historical oppRow.created_by untouched
+      const { data: updatedOpp, error: updErr } = await supabase
+        .from('pipeline_opportunities')
+        .update({
+          owner_membership_id: newOwnerMembershipId,
+          organizational_unit_id: newUnitId,
+          updated_at: nowIso
+        })
+        .eq('id', oppRow.id)
+        .eq('org_id', orgId)
+        .select()
+        .single();
+      if (updErr) throw updErr;
+
+      // Sync child ownership metadata while preserving created_by
+      await Promise.all([
+        supabase
+          .from('pipeline_form_records')
+          .update({
+            owner_membership_id: newOwnerMembershipId,
+            organizational_unit_id: newUnitId,
+            updated_at: nowIso
+          })
+          .eq('pipeline_id', oppRow.pipeline_id),
+        supabase
+          .from('pipeline_opportunity_handover_details')
+          .update({
+            owner_membership_id: newOwnerMembershipId,
+            organizational_unit_id: newUnitId,
+            updated_at: nowIso
+          })
+          .eq('pipeline_id', oppRow.pipeline_id)
+      ]);
+
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          opportunity: updatedOpp,
+          previous_owner_membership_id: currentOwnerMemId,
+          new_owner_membership_id: newOwnerMembershipId,
+          organizational_unit_id: newUnitId,
+          preserved_created_by: oppRow.created_by
         }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );

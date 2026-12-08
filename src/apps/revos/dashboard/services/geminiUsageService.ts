@@ -1,5 +1,8 @@
 import { supabase } from '../../../../lib/supabase';
-import { resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import {
+  getActiveRevOSOrganizationId,
+  resolveAuthenticatedRevOSUserId
+} from '../../utils/userIsolation';
 import {
   ENGINE_DISPLAY_LABELS,
   GeminiResetTimeInfo,
@@ -74,6 +77,10 @@ export interface GeminiUsageSnapshot {
   countdownLabel: string;
   byEngineToday: GeminiEngineUsageBreakdown[];
   telemetryReady: boolean;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  orgAiCreditPool?: number | null;
+  orgAiCreditsUsed?: number | null;
 }
 
 
@@ -144,41 +151,70 @@ function isMissingMeteringRelationError(err: any): boolean {
  */
 export async function fetchMyGeminiUsageSnapshot(
   explicitUserId?: string | null,
-  now: Date = new Date()
+  now: Date = new Date(),
+  explicitOrgId?: string | null
 ): Promise<GeminiUsageSnapshot> {
   const userId = explicitUserId || (await resolveAuthenticatedRevOSUserId());
   if (!userId) {
     return createEmptyGeminiUsageSnapshot(null, now);
   }
 
+  const orgId =
+    explicitOrgId !== undefined ? explicitOrgId : getActiveRevOSOrganizationId();
   const base = createEmptyGeminiUsageSnapshot(userId, now);
   const minuteStartMs = new Date(base.currentMinuteStartIso).getTime();
   const ptDayStartMs = new Date(base.ptDayStartIso).getTime();
 
   try {
-    const [bucketsRes, logsRes, revosProfileRes] = await Promise.all([
-      supabase
-        .from('gemini_usage_buckets')
-        .select('window_type, window_start, request_count, input_tokens, output_tokens')
-        .eq('user_id', userId)
-        .gte('window_start', base.ptDayStartIso)
-        .order('window_start', { ascending: false })
-        .limit(1500),
-      supabase
-        .from('gemini_usage_logs')
-        .select('engine, input_tokens, output_tokens, counts_toward_quota, created_at')
-        .eq('user_id', userId)
-        .gte('created_at', base.ptDayStartIso)
-        .order('created_at', { ascending: false })
-        .limit(2000),
-      supabase
-        .from('revos_profiles')
-        .select(
-          'is_active, expiration_date, organization_type, rpm_limit, rpd_limit, in_tpm_limit, out_tpm_limit'
-        )
-        .eq('id', userId)
-        .maybeSingle()
-    ]);
+    const [bucketsRes, logsRes, revosProfileRes, orgRes, orgSubRes, orgBucketsRes] =
+      await Promise.all([
+        supabase
+          .from('gemini_usage_buckets')
+          .select('window_type, window_start, request_count, input_tokens, output_tokens')
+          .eq('user_id', userId)
+          .gte('window_start', base.ptDayStartIso)
+          .order('window_start', { ascending: false })
+          .limit(1500),
+        supabase
+          .from('gemini_usage_logs')
+          .select('engine, input_tokens, output_tokens, counts_toward_quota, created_at')
+          .eq('user_id', userId)
+          .gte('created_at', base.ptDayStartIso)
+          .order('created_at', { ascending: false })
+          .limit(2000),
+        supabase
+          .from('revos_profiles')
+          .select(
+            'is_active, expiration_date, organization_type, rpm_limit, rpd_limit, in_tpm_limit, out_tpm_limit'
+          )
+          .eq('id', userId)
+          .maybeSingle(),
+        orgId
+          ? supabase
+              .from('organizations')
+              .select('id, name, org_type, status')
+              .eq('id', orgId)
+              .maybeSingle()
+          : Promise.resolve({ data: null, error: null } as any),
+        orgId
+          ? supabase
+              .from('organization_subscriptions')
+              .select(
+                'org_rpm_limit, org_rpd_limit, org_in_tpm_limit, org_out_tpm_limit, org_ai_credit_pool, org_ai_credits_used, expires_at, status'
+              )
+              .eq('organization_id', orgId)
+              .maybeSingle()
+          : Promise.resolve({ data: null, error: null } as any),
+        orgId
+          ? supabase
+              .from('organization_gemini_usage_buckets')
+              .select('window_type, window_start, request_count, input_tokens, output_tokens')
+              .eq('organization_id', orgId)
+              .gte('window_start', base.ptDayStartIso)
+              .order('window_start', { ascending: false })
+              .limit(1500)
+          : Promise.resolve({ data: null, error: null } as any)
+      ]);
 
     if (
       (bucketsRes.error && isMissingMeteringRelationError(bucketsRes.error)) &&
@@ -187,39 +223,65 @@ export async function fetchMyGeminiUsageSnapshot(
       return createEmptyGeminiUsageSnapshot(userId, now, undefined, false);
     }
 
-    const buckets = Array.isArray(bucketsRes.data) ? bucketsRes.data : [];
+    const orgRecord = orgRes?.data || null;
+    const orgSub = orgSubRes?.data || null;
+    const isEnterpriseOrg = orgRecord?.org_type === 'Enterprise';
+    const orgBuckets =
+      isEnterpriseOrg && Array.isArray(orgBucketsRes?.data) && orgBucketsRes.data.length > 0
+        ? orgBucketsRes.data
+        : [];
+    const buckets =
+      orgBuckets.length > 0
+        ? orgBuckets
+        : Array.isArray(bucketsRes.data)
+          ? bucketsRes.data
+          : [];
     const logs = Array.isArray(logsRes.data) ? logsRes.data : [];
     const rp = revosProfileRes?.data || null;
     const rpmLimit = Math.max(
       0,
-      rp?.rpm_limit !== undefined && rp?.rpm_limit !== null
-        ? Number(rp.rpm_limit)
-        : DEFAULT_GEMINI_LIMITS.rpmLimit
+      isEnterpriseOrg && orgSub?.org_rpm_limit !== undefined && orgSub?.org_rpm_limit !== null
+        ? Number(orgSub.org_rpm_limit)
+        : rp?.rpm_limit !== undefined && rp?.rpm_limit !== null
+          ? Number(rp.rpm_limit)
+          : DEFAULT_GEMINI_LIMITS.rpmLimit
     );
     const rpdLimit = Math.max(
       0,
-      rp?.rpd_limit !== undefined && rp?.rpd_limit !== null
-        ? Number(rp.rpd_limit)
-        : DEFAULT_GEMINI_LIMITS.rpdLimit
+      isEnterpriseOrg && orgSub?.org_rpd_limit !== undefined && orgSub?.org_rpd_limit !== null
+        ? Number(orgSub.org_rpd_limit)
+        : rp?.rpd_limit !== undefined && rp?.rpd_limit !== null
+          ? Number(rp.rpd_limit)
+          : DEFAULT_GEMINI_LIMITS.rpdLimit
     );
     const inTpmLimit = Math.max(
       0,
-      rp?.in_tpm_limit !== undefined && rp?.in_tpm_limit !== null
-        ? Number(rp.in_tpm_limit)
-        : DEFAULT_GEMINI_LIMITS.inTpmLimit
+      isEnterpriseOrg && orgSub?.org_in_tpm_limit !== undefined && orgSub?.org_in_tpm_limit !== null
+        ? Number(orgSub.org_in_tpm_limit)
+        : rp?.in_tpm_limit !== undefined && rp?.in_tpm_limit !== null
+          ? Number(rp.in_tpm_limit)
+          : DEFAULT_GEMINI_LIMITS.inTpmLimit
     );
     const outTpmLimit = Math.max(
       0,
-      rp?.out_tpm_limit !== undefined && rp?.out_tpm_limit !== null
-        ? Number(rp.out_tpm_limit)
-        : DEFAULT_GEMINI_LIMITS.outTpmLimit
+      isEnterpriseOrg && orgSub?.org_out_tpm_limit !== undefined && orgSub?.org_out_tpm_limit !== null
+        ? Number(orgSub.org_out_tpm_limit)
+        : rp?.out_tpm_limit !== undefined && rp?.out_tpm_limit !== null
+          ? Number(rp.out_tpm_limit)
+          : DEFAULT_GEMINI_LIMITS.outTpmLimit
     );
-    const organizationType: 'Personal' | 'Enterprise' =
-      rp?.organization_type === 'Enterprise' ? 'Enterprise' : 'Personal';
-    const expirationDate: string | null = rp?.expiration_date
-      ? String(rp.expiration_date).slice(0, 10)
-      : null;
-    const isLicenseActive = rp ? rp.is_active !== false : true;
+    const organizationType: 'Personal' | 'Enterprise' = isEnterpriseOrg
+      ? 'Enterprise'
+      : rp?.organization_type === 'Enterprise'
+        ? 'Enterprise'
+        : 'Personal';
+    const rawExp = isEnterpriseOrg ? orgSub?.expires_at || rp?.expiration_date : rp?.expiration_date;
+    const expirationDate: string | null = rawExp ? String(rawExp).slice(0, 10) : null;
+    const isLicenseActive = isEnterpriseOrg
+      ? orgRecord?.status === 'active'
+      : rp
+        ? rp.is_active !== false
+        : true;
     const accountActive = isRevOSAccountActive(isLicenseActive, expirationDate, now);
 
     // Aggregate per-engine breakdown from today's logs (strictly 4 RevOS engines)
@@ -343,7 +405,11 @@ export async function fetchMyGeminiUsageSnapshot(
       peakInputTpmToday,
       peakOutputTpmToday,
       byEngineToday: Array.from(engineMap.values()),
-      telemetryReady: true
+      telemetryReady: true,
+      organizationId: orgId || null,
+      organizationName: orgRecord?.name || null,
+      orgAiCreditPool: isEnterpriseOrg && orgSub ? Number(orgSub.org_ai_credit_pool || 0) : null,
+      orgAiCreditsUsed: isEnterpriseOrg && orgSub ? Number(orgSub.org_ai_credits_used || 0) : null
     };
   } catch {
     return createEmptyGeminiUsageSnapshot(userId, now, undefined, false);

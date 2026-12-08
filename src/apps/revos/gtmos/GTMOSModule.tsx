@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -39,10 +39,25 @@ import {
   Save,
   ArrowUpRight,
   BrainCircuit,
-  Zap
+  Zap,
+  Share2,
+  Lock
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { useRevOS } from '../context/RevOSContext';
+import { RecordAccessModal } from '../components/RecordAccessModal';
+import { getActiveRevOSOrganizationId, subscribeRevOSOrgChange } from '../utils/userIsolation';
+import {
+  RevOSVisibilityScope,
+  RevOSVisibilityContext,
+  VISIBILITY_SCOPE_OPTIONS,
+  loadRevOSVisibilityContext,
+  isRecordVisibleInScope,
+  canEditRevOSRecordClient,
+  canDeleteRevOSRecordClient,
+  clampVisibilityScope,
+  verifyRecordAccessRpc
+} from '../utils/visibilityScope';
 import { OnboardingCategoryFields, StrategyPillar, GTMOSActionTask, GTMOSSimulationState, GTMOSRisk, GTMOSRecommendation, GTMOSProject, CategoryId } from './types';
 import { CATEGORY_SPECS, EMPTY_ONBOARDING_FIELDS, DEFAULT_PILLARS } from './initialState';
 import { OnboardingForms } from './OnboardingForms';
@@ -243,8 +258,13 @@ function AutoResizingTextarea({
 const invokeGtmApi = async (action: string, payload: Record<string, any> = {}) => {
   if (!supabase) throw new Error("Supabase client is not initialized.");
 
+  const activeOrgId = getActiveRevOSOrganizationId();
   const { data, error } = await supabase.functions.invoke('gtmos-api', {
-    body: { action, ...payload }
+    body: {
+      action,
+      ...payload,
+      ...(activeOrgId && !('organization_id' in payload) ? { organization_id: activeOrgId } : {})
+    }
   });
 
   if (error) {
@@ -255,8 +275,34 @@ const invokeGtmApi = async (action: string, payload: Record<string, any> = {}) =
 };
 
 export function GTMOSModule() {
-  const { profile, org } = useRevOS();
+  const { profile, org, hasOrgPermission } = useRevOS();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [orgVersion, setOrgVersion] = useState(0);
+  const projectOwnershipRef = useRef<
+    Record<
+      string,
+      {
+        creator_id?: string;
+        org_id?: string | null;
+        owner_membership_id?: string | null;
+        organizational_unit_id?: string | null;
+      }
+    >
+  >({});
+  const [visibilityCtx, setVisibilityCtx] = useState<RevOSVisibilityContext | null>(null);
+  const [visibilityScope, setVisibilityScope] = useState<RevOSVisibilityScope>('org');
+  const canAccessShareModal =
+    org?.org_type === 'Enterprise' &&
+    (hasOrgPermission('revenue_record.share') || hasOrgPermission('revenue_record.reassign'));
+  const [shareProject, setShareProject] = useState<GTMOSProject | null>(null);
+
+  useEffect(() => {
+    return subscribeRevOSOrgChange(() => {
+      projectOwnershipRef.current = {};
+      setVisibilityCtx(null);
+      setOrgVersion((v) => v + 1);
+    });
+  }, []);
 
   // Selected state (starts empty — no hardcoded seed auto-created)
   const [projectsList, setProjectsList] = useState<GTMOSProject[]>([]);
@@ -266,9 +312,11 @@ export function GTMOSModule() {
   const [isDeletingProject, setIsDeletingProject] = useState<boolean>(false);
   const [deleteProjectError, setDeleteProjectError] = useState<string | null>(null);
 
-  // Isolates local cache key per logged-in user to prevent multi-account profile mixing in the browser
+  // Isolates local cache key per logged-in user and organization to prevent multi-account/org mixing
   const getCacheKey = () => {
-    return profile?.id ? `revos_gtmos_projects_${profile.id}` : 'revos_gtmos_projects_guest';
+    const activeOrgId = getActiveRevOSOrganizationId();
+    if (!profile?.id) return 'revos_gtmos_projects_guest';
+    return activeOrgId ? `revos_gtmos_projects_${profile.id}__org_${activeOrgId}` : `revos_gtmos_projects_${profile.id}`;
   };
   
   // Terminal log lines for Step 10
@@ -385,9 +433,32 @@ export function GTMOSModule() {
   // Report Modal State
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
 
-  // Loaded project reference helper
-  const hasProjects = projectsList.length > 0;
-  const currentProject = projectsList.find(p => p.id === currentProjectId) || projectsList[0];
+  // Scoped visible project selection
+  const visibleProjects = useMemo(() => {
+    if (!visibilityCtx || org?.org_type !== 'Enterprise') {
+      return projectsList;
+    }
+    return projectsList.filter((p) =>
+      isRecordVisibleInScope(p, visibilityScope, visibilityCtx, 'gtmos_strategy')
+    );
+  }, [projectsList, visibilityCtx, visibilityScope, org?.org_type]);
+
+  const hasProjects = visibleProjects.length > 0;
+  const currentProject = visibleProjects.find((p) => p.id === currentProjectId) || visibleProjects[0];
+  const canEditCurrentProject = currentProject
+    ? canEditRevOSRecordClient(currentProject, visibilityCtx, 'gtmos_strategy')
+    : true;
+  const canDeleteCurrentProject = currentProject
+    ? canDeleteRevOSRecordClient(currentProject, visibilityCtx)
+    : true;
+
+  useEffect(() => {
+    if (visibleProjects.length > 0 && !visibleProjects.some((p) => p.id === currentProjectId)) {
+      setCurrentProjectId(visibleProjects[0].id);
+    } else if (visibleProjects.length === 0 && currentProjectId) {
+      setCurrentProjectId('');
+    }
+  }, [visibleProjects, currentProjectId]);
 
   const openCreateProjectDialog = () => {
     setShowNewProjDialog(true);
@@ -511,11 +582,23 @@ export function GTMOSModule() {
       }
 
       try {
-        // Multi-tenant Security Check: Enforce user's creator_id filter so users only see their own strategies
-        const { data, error } = await supabase
+        const activeOrgId = getActiveRevOSOrganizationId() || org?.id || null;
+        const vCtx = await loadRevOSVisibilityContext({
+          userId: profile.id,
+          organizationId: activeOrgId
+        });
+        setVisibilityCtx(vCtx);
+        if (vCtx) {
+          setVisibilityScope((prev) => clampVisibilityScope(prev, vCtx.allowedScopes, vCtx.defaultScope));
+        }
+
+        let query = supabase
           .from('revos_gtmos_strategies')
-          .select('*')
-          .eq('creator_id', profile.id)
+          .select('*');
+        if (activeOrgId) {
+          query = query.eq('org_id', activeOrgId);
+        }
+        const { data, error } = await query
           .order('updated_at', { ascending: false });
 
         if (error) throw error;
@@ -523,10 +606,20 @@ export function GTMOSModule() {
         if (data && data.length > 0) {
           // Parse loaded rows to state
           const formattedProjects: GTMOSProject[] = data.map((row: any) => {
+            projectOwnershipRef.current[row.id] = {
+              creator_id: row.creator_id,
+              org_id: row.org_id ?? null,
+              owner_membership_id: row.owner_membership_id ?? null,
+              organizational_unit_id: row.organizational_unit_id ?? null
+            };
             const raw = row.raw_input || {};
             const intel = row.structured_intelligence || {};
             return {
               id: row.id,
+              org_id: row.org_id ?? null,
+              creator_id: row.creator_id ?? null,
+              owner_membership_id: row.owner_membership_id ?? null,
+              organizational_unit_id: row.organizational_unit_id ?? null,
               title: row.title || 'Untitled Sandbox GTM',
               market_segment: row.market_segment || 'General B2B',
               strategic_objective: row.strategic_objective || 'Scale pipeline ARR',
@@ -582,7 +675,7 @@ export function GTMOSModule() {
       }
     }
     loadDatabaseState();
-  }, [profile, org]);
+  }, [profile, org, orgVersion]);
 
   // Sync back to database helper on mutations
   const syncWithCloud = async (updatedProjects: GTMOSProject[], targetProjId: string) => {
@@ -606,13 +699,56 @@ export function GTMOSModule() {
 
     if (!supabase || !profile?.id) return;
     try {
+      const knownOwner = projectOwnershipRef.current[target.id];
+      const activeOrgId = getActiveRevOSOrganizationId();
+      const effectiveOrgId = knownOwner?.org_id ?? target.org_id ?? (activeOrgId || org?.id || null);
+
+      if (
+        knownOwner &&
+        visibilityCtx &&
+        !canEditRevOSRecordClient(
+          {
+            id: target.id,
+            org_id: effectiveOrgId,
+            creator_id: knownOwner.creator_id,
+            owner_membership_id: knownOwner.owner_membership_id,
+            organizational_unit_id: knownOwner.organizational_unit_id
+          },
+          visibilityCtx,
+          'gtmos_strategy'
+        )
+      ) {
+        setDbStatusMsg('Read-Only Access (View Only)');
+        return;
+      }
+
       setDbStatusMsg('Synchronizing to Cloud...');
+      const effectiveCreatorId = knownOwner?.creator_id || target.creator_id || profile.id;
+      let effectiveOwnerMemId = knownOwner?.owner_membership_id ?? target.owner_membership_id ?? visibilityCtx?.membershipId ?? null;
+      let effectiveUnitId = knownOwner?.organizational_unit_id ?? target.organizational_unit_id ?? visibilityCtx?.organizationalUnitId ?? null;
+
+      if (!knownOwner && effectiveOrgId && !effectiveOwnerMemId) {
+        const { data: mem } = await supabase
+          .from('organization_memberships')
+          .select('id, organizational_unit_id')
+          .eq('organization_id', effectiveOrgId)
+          .eq('user_id', profile.id)
+          .eq('status', 'active')
+          .maybeSingle();
+        if (mem?.id) {
+          effectiveOwnerMemId = String(mem.id);
+          effectiveUnitId = mem.organizational_unit_id ? String(mem.organizational_unit_id) : null;
+        }
+      }
+
       const { error } = await supabase
         .from('revos_gtmos_strategies')
         .upsert({
           id: target.id,
-          org_id: org?.id || null,
-          creator_id: profile.id,
+          org_id: effectiveOrgId,
+          creator_id: effectiveCreatorId,
+          ...(effectiveOwnerMemId ? { owner_membership_id: effectiveOwnerMemId } : {}),
+          ...(effectiveUnitId !== undefined ? { organizational_unit_id: effectiveUnitId } : {}),
           title: target.title,
           market_segment: target.market_segment,
           strategic_objective: target.strategic_objective,
@@ -639,6 +775,12 @@ export function GTMOSModule() {
           }
         });
       if (error) throw error;
+      projectOwnershipRef.current[target.id] = {
+        creator_id: effectiveCreatorId,
+        org_id: effectiveOrgId,
+        owner_membership_id: effectiveOwnerMemId,
+        organizational_unit_id: effectiveUnitId
+      };
       setDbStatusMsg('State Locked into Supabase Cloud');
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('gtmos_projects_updated'));
@@ -658,16 +800,25 @@ export function GTMOSModule() {
         .from('revos_gtmos_strategies')
         .select('*')
         .eq('id', currentProjectId)
-        .eq('creator_id', profile.id)
         .single();
 
       if (error) throw error;
       if (data) {
+        projectOwnershipRef.current[data.id] = {
+          creator_id: data.creator_id,
+          org_id: data.org_id ?? null,
+          owner_membership_id: data.owner_membership_id ?? null,
+          organizational_unit_id: data.organizational_unit_id ?? null
+        };
         const raw = data.raw_input || {};
         const intel = data.structured_intelligence || {};
         
         const updatedProject: GTMOSProject = {
           id: data.id,
+          org_id: data.org_id ?? null,
+          creator_id: data.creator_id ?? null,
+          owner_membership_id: data.owner_membership_id ?? null,
+          organizational_unit_id: data.organizational_unit_id ?? null,
           title: data.title || 'Untitled Sandbox GTM',
           market_segment: data.market_segment || 'General B2B',
           strategic_objective: data.strategic_objective || 'Scale pipeline ARR',
@@ -732,8 +883,13 @@ export function GTMOSModule() {
     const newProjId = generateUUID();
     const trimmedSegment = newProjSegment.trim() || 'Enterprise SaaS';
     const trimmedObj = newProjObj.trim() || 'Grow pipeline volume';
+    const activeOrgId = getActiveRevOSOrganizationId() || org?.id || null;
     const fresh: GTMOSProject = {
       id: newProjId,
+      org_id: activeOrgId,
+      creator_id: profile?.id || null,
+      owner_membership_id: visibilityCtx?.membershipId || null,
+      organizational_unit_id: visibilityCtx?.organizationalUnitId || null,
       title: trimmedTitle,
       market_segment: trimmedSegment,
       strategic_objective: trimmedObj,
@@ -781,6 +937,7 @@ export function GTMOSModule() {
 
   const handleRequestDeleteProject = (proj: GTMOSProject, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!canDeleteRevOSRecordClient(proj, visibilityCtx)) return;
     setDeleteProjectError(null);
     setProjectPendingDelete(proj);
   };
@@ -796,11 +953,18 @@ export function GTMOSModule() {
         if (!profile?.id) {
           throw new Error('Authentication required to delete project.');
         }
+        const canDeleteDb = await verifyRecordAccessRpc({
+          resourceType: 'gtmos_strategy',
+          resourceId: id,
+          accessMode: 'delete'
+        });
+        if (!canDeleteDb) {
+          throw new Error('Permission denied: only owners or organization administrators can delete this strategy.');
+        }
         const { error: deleteErr } = await supabase
           .from('revos_gtmos_strategies')
           .delete()
-          .eq('id', id)
-          .eq('creator_id', profile.id);
+          .eq('id', id);
         if (deleteErr) throw deleteErr;
       }
 
@@ -916,11 +1080,13 @@ export function GTMOSModule() {
 
   // Step 11 Draft Strategy Mutators & Generators
   const runGtmDraftGeneration = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingGtmDraft(true);
     let strategyDraftResult: any = null;
 
     try {
       strategyDraftResult = await invokeGtmApi('generate-gtm-draft', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title
       });
@@ -1016,6 +1182,7 @@ export function GTMOSModule() {
 
     if (finalProjData) {
       const heuristicsData = await invokeGtmApi('generate-simulation-heuristics', {
+        strategyId: currentProject.id,
         options: finalProjData.simulationStrategicOptions
       }).catch((e) => {
         console.error("Heuristics API failure:", e);
@@ -1096,11 +1263,13 @@ export function GTMOSModule() {
   };
 
   const handleGenerateTargetAccounts = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingTargetAccounts(true);
     setTargetAccountsSuccessMsg('');
     try {
       const pillar1Data = currentProject.gtmStrategyDraft?.['pillar_1_market_segmentation'] || [];
       const data = await invokeGtmApi('generate-target-accounts', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title,
         marketSegmentationData: pillar1Data
@@ -1141,11 +1310,13 @@ export function GTMOSModule() {
   };
 
   const handleGenerateMessaging = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingMessaging(true);
     setMessagingSuccessMsg('');
     try {
       const draft = currentProject.gtmStrategyDraft || {};
       const data = await invokeGtmApi('generate-messaging', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title,
         messagingType: messagingPlaygroundType,
@@ -1190,10 +1361,12 @@ export function GTMOSModule() {
   };
 
   const handleRegenerateIcpProfile = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingIcp(true);
     setIcpSuccessMsg('');
     try {
       const data = await invokeGtmApi('generate-icp', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title,
         strategyDraft: currentProject.gtmStrategyDraft,
@@ -1236,10 +1409,12 @@ export function GTMOSModule() {
   };
 
   const handleRegenerateBuyerPersona = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingBuyerPersona(true);
     setBuyerPersonaSuccessMsg('');
     try {
       const data = await invokeGtmApi('generate-buyer-persona', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title,
         strategyDraft: currentProject.gtmStrategyDraft,
@@ -1281,10 +1456,12 @@ export function GTMOSModule() {
   };
 
   const handleRegenerateValueProp = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingValueProp(true);
     setValuePropSuccessMsg('');
     try {
       const data = await invokeGtmApi('generate-value-prop', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title,
         strategyDraft: currentProject.gtmStrategyDraft,
@@ -1326,10 +1503,12 @@ export function GTMOSModule() {
   };
 
   const handleRegenerateSalesChannel = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingSalesChannel(true);
     setSalesChannelSuccessMsg('');
     try {
       const data = await invokeGtmApi('generate-sales-channel', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title,
         strategyDraft: currentProject.gtmStrategyDraft,
@@ -1371,10 +1550,12 @@ export function GTMOSModule() {
   };
 
   const handleRegenerateMarketingDemand = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingMarketingDemand(true);
     setMarketingDemandSuccessMsg('');
     try {
       const data = await invokeGtmApi('generate-marketing-demand', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title,
         strategyDraft: currentProject.gtmStrategyDraft,
@@ -1416,10 +1597,12 @@ export function GTMOSModule() {
   };
 
   const handleRegenerateEnablementExecution = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingEnablementExecution(true);
     setEnablementExecutionSuccessMsg('');
     try {
       const data = await invokeGtmApi('generate-enablement-execution', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title,
         strategyDraft: currentProject.gtmStrategyDraft,
@@ -1461,10 +1644,12 @@ export function GTMOSModule() {
   };
 
   const handleRegeneratePlaygroundPitch = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingPlaygroundPitch(true);
     setPitchSuccessMsg('');
     try {
       const data = await invokeGtmApi('generate-pitch', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title,
         buyerType: playgroundBuyerType,
@@ -1510,10 +1695,12 @@ export function GTMOSModule() {
   };
 
   const handleGenerateStrategyCanvas = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingCanvas(true);
     setCanvasSuccessMsg('');
     try {
       const data = await invokeGtmApi('generate-canvas', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title,
         gtmStrategyDraft: currentProject.gtmStrategyDraft
@@ -1597,12 +1784,14 @@ export function GTMOSModule() {
   };
 
   const handleSaveDraftStrategyGlobal = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setSaveState('saving');
     try {
       const snapshot = extractSnapshotOptions(currentProject);
       let heuristics = currentProject.simulationHeuristics;
       
       const heuristicsData = await invokeGtmApi('generate-simulation-heuristics', {
+        strategyId: currentProject.id,
         options: snapshot
       }).catch(err => {
         console.error("Failed to generate simulation heuristics", err);
@@ -1630,6 +1819,7 @@ export function GTMOSModule() {
 
   // Step 10: AI Multi-Agent Strategic Reasoning trigger
   const runStrategicReasoning = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsReasoning(true);
     setConsoleLogs([]);
 
@@ -1651,6 +1841,7 @@ export function GTMOSModule() {
 
     try {
       const data = await invokeGtmApi('reason', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding
       });
 
@@ -1676,9 +1867,11 @@ export function GTMOSModule() {
 
   // Step 11: AI GTM Strategy Generation
   const runStrategyGeneration = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingPillars(true);
     try {
       const data = await invokeGtmApi('generate-strategy', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         projectName: currentProject.title
       });
@@ -1723,9 +1916,11 @@ export function GTMOSModule() {
 
   // Step 15: GTM Execution Engine Generation & Archive handlers
   const runExecutionEngineGeneration = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingExecutionPlan(true);
     try {
       const planData = await invokeGtmApi('generate-execution-engine', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         gtmStrategyDraft: currentProject.pillars,
         revenueDecomposition: currentProject.revenueDecomposition?.result,
@@ -1801,9 +1996,11 @@ export function GTMOSModule() {
 
   // Steps 18 - 19: Risk & Recommendations Audit trigger
   const runRiskAudit = async () => {
+    if (!currentProject || !canEditCurrentProject) return;
     setIsGeneratingAudit(true);
     try {
       const results = await invokeGtmApi('risks-recommendations', {
+        strategyId: currentProject.id,
         onboardingData: currentProject.onboarding,
         strategyData: currentProject.pillars,
         revenueDecomposition: currentProject.revenueDecomposition,
@@ -1870,14 +2067,39 @@ export function GTMOSModule() {
           <h1 className="text-xl sm:text-2xl font-black font-sans text-text-primary tracking-tight">GTMOS Operational Engine</h1>
         </div>
 
-        {/* Database Status Tag */}
-        <div className="flex items-center gap-3">
+        {/* Database Status & Scope Filter */}
+        <div className="flex flex-wrap items-center gap-3">
+          {org?.org_type === 'Enterprise' && visibilityCtx && visibilityCtx.allowedScopes.length > 1 && (
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-bg-surface border border-border">
+              {VISIBILITY_SCOPE_OPTIONS.filter((opt) => visibilityCtx.allowedScopes.includes(opt.value)).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setVisibilityScope(opt.value)}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                    visibilityScope === opt.value
+                      ? 'bg-accent text-black'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-accent/10 border border-accent/25">
             <div className={`h-1.5 w-1.5 rounded-full ${isSyncingDb ? 'bg-amber-400 animate-spin' : 'bg-[#00F090]'}`} />
             <span className="text-[10px] font-mono font-black text-accent uppercase tracking-widest">{dbStatusMsg}</span>
           </div>
         </div>
       </div>
+
+      {hasProjects && currentProject && !canEditCurrentProject && (
+        <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
+          <Lock className="h-4 w-4 shrink-0" />
+          <span>Read-only visibility: you can inspect this team strategy across hierarchy views, while editing and AI regeneration remain restricted to the record owner or explicitly shared editors.</span>
+        </div>
+      )}
 
       {/* Horizontal rolling workflow timeline stepper (Steps 1 to 20) */}
       <div className="p-4 rounded-2xl bg-bg-surface/60 border border-border/80 shadow relative">
@@ -1981,7 +2203,10 @@ export function GTMOSModule() {
                       </div>
                     ) : (
                       <div className="space-y-2 overflow-y-auto scrollbar-none pr-1 max-h-[40vh] lg:max-h-[50vh]">
-                        {projectsList.map(p => (
+                        {visibleProjects.map(p => {
+                          const canEditCard = canEditRevOSRecordClient(p, visibilityCtx, 'gtmos_strategy');
+                          const canDeleteCard = canDeleteRevOSRecordClient(p, visibilityCtx);
+                          return (
                           <div
                             key={p.id}
                             onClick={() => {
@@ -1994,20 +2219,45 @@ export function GTMOSModule() {
                                 : 'bg-bg-primary/60 border-border/80 text-text-secondary hover:border-text-secondary/25'
                             }`}
                           >
-                            <h4 className="text-[11px] sm:text-xs font-black leading-snug pr-7 truncate">{p.title}</h4>
+                            <div className="flex items-center gap-2 pr-14">
+                              <h4 className="text-[11px] sm:text-xs font-black leading-snug truncate">{p.title}</h4>
+                              {!canEditCard && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px] font-mono uppercase shrink-0">
+                                  Read-Only
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[8px] sm:text-[9px] font-mono uppercase block mt-1 opacity-80 truncate">{p.market_segment}</span>
                             
-                            <button
-                              type="button"
-                              onClick={(e) => handleRequestDeleteProject(p, e)}
-                              className="absolute right-2 sm:right-3 top-2 sm:top-3.5 p-1.5 rounded-lg border border-transparent hover:border-red-500/25 hover:bg-red-500/10 text-text-secondary hover:text-red-400 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-all duration-200 cursor-pointer"
-                              title="Delete strategy project"
-                              aria-label={`Delete ${p.title}`}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {canAccessShareModal && UUID_REGEX.test(p.id) && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setShareProject(p);
+                                }}
+                                className="absolute right-8 sm:right-10 top-2 sm:top-3.5 p-1.5 rounded-lg border border-transparent hover:border-accent/25 hover:bg-accent/10 text-text-secondary hover:text-accent opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-all duration-200 cursor-pointer"
+                                title="Share or Reassign Strategy"
+                                aria-label={`Share ${p.title}`}
+                              >
+                                <Share2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+
+                            {canDeleteCard && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleRequestDeleteProject(p, e)}
+                                className="absolute right-2 sm:right-3 top-2 sm:top-3.5 p-1.5 rounded-lg border border-transparent hover:border-red-500/25 hover:bg-red-500/10 text-text-secondary hover:text-red-400 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-all duration-200 cursor-pointer"
+                                title="Delete strategy project"
+                                aria-label={`Delete ${p.title}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -2261,6 +2511,7 @@ export function GTMOSModule() {
             {/* Steps 2 - 9: Categories Onboarding Guided Checklist */}
             {activeStep >= 2 && activeStep <= 9 && currentOnboardingCategory && (
               <OnboardingForms
+                strategyId={currentProject.id}
                 activeCategoryId={currentOnboardingCategory.id}
                 onboardingFields={currentProject.onboarding}
                 onChange={handleOnboardingChange}
@@ -4236,6 +4487,18 @@ export function GTMOSModule() {
           </button>
         </div>
       </div>
+
+      {shareProject && org?.id && (
+        <RecordAccessModal
+          isOpen={Boolean(shareProject)}
+          onClose={() => setShareProject(null)}
+          organizationId={org.id}
+          resourceType="gtmos_strategy"
+          resourceId={shareProject.id}
+          recordTitle={shareProject.title}
+          onReassigned={() => refreshProjectFromCloud().catch(() => {})}
+        />
+      )}
     </div>
   );
 }

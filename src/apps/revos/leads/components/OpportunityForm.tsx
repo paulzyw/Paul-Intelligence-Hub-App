@@ -3,7 +3,7 @@ import { supabase } from '@/src/lib/supabase';
 import { OpportunityDataService } from '../services/opportunityDataService';
 import { SQLDataService } from '../services/sqlDataService';
 import { STANDARD_COUNTRIES, parseLegacyLocationToCountryAndState } from '../constants/countries';
-import { getScopedStorageItem, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import { getActiveRevOSOrganizationId, getScopedStorageItem, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
 import { 
   Building2, Briefcase, User, TrendingUp, Calendar, 
   DollarSign, CheckCircle2, AlertCircle, RefreshCw, 
@@ -170,25 +170,30 @@ export const OpportunityForm: React.FC<OpportunityFormProps> = ({
 
           try {
             const activeUserId = await resolveAuthenticatedRevOSUserId();
+            const activeOrgId = getActiveRevOSOrganizationId();
             let mqlLead: any = null;
             if (activeUserId) {
-              const { data } = await supabase
+              let leadQuery = supabase
                 .from('mql_leads')
                 .select('*')
-                .eq('id', opportunity.mql_reference_id)
-                .eq('created_by', activeUserId)
-                .maybeSingle();
+                .eq('id', opportunity.mql_reference_id);
+              if (activeOrgId) {
+                leadQuery = leadQuery.eq('org_id', activeOrgId);
+              }
+              const { data } = await leadQuery.maybeSingle();
               mqlLead = data;
             }
 
             let campaignName = '';
             if (activeUserId && mqlLead?.campaign_id) {
-              const { data: campaignRow } = await supabase
+              let campQuery = supabase
                 .from('mql_campaigns')
                 .select('name')
-                .eq('id', mqlLead.campaign_id)
-                .eq('created_by', activeUserId)
-                .maybeSingle();
+                .eq('id', mqlLead.campaign_id);
+              if (activeOrgId) {
+                campQuery = campQuery.eq('org_id', activeOrgId);
+              }
+              const { data: campaignRow } = await campQuery.maybeSingle();
               campaignName = campaignRow?.name || '';
             }
 

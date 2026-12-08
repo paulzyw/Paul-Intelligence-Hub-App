@@ -2,13 +2,26 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { MQLLead, MQLCampaign } from '../../types/mql';
-import { Search, Edit, LayoutGrid, ChevronRight, ChevronLeft, CheckCircle2, AlertTriangle, AlertCircle, Table, ArrowUpRight, X } from 'lucide-react';
+import { Search, Edit, LayoutGrid, ChevronRight, ChevronLeft, CheckCircle2, AlertTriangle, AlertCircle, Table, ArrowUpRight, X, Share2 } from 'lucide-react';
 import { MqlToSqlTable } from './MqlToSqlTable';
 import { SqlToOpportunityTable } from './SqlToOpportunityTable';
 import { PromotionDataService } from '../services/promotionDataService';
 import { OpportunityDataService } from '../services/opportunityDataService';
 import { supabase } from '@/src/lib/supabase';
-import { getScopedStorageItem, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import { getActiveRevOSOrganizationId, getScopedStorageItem, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import {
+  canEditRevOSRecordClient,
+  isRecordVisibleInScope,
+  loadRevOSVisibilityContext,
+  RevOSVisibilityContext,
+  RevOSVisibilityScope,
+  VISIBILITY_SCOPE_OPTIONS
+} from '../../utils/visibilityScope';
+import { useRevOS } from '../../context/RevOSContext';
+import { RecordAccessModal } from '../../components/RecordAccessModal';
+import type { RecordShareResourceType } from '../../types/uoam';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface LeadCanvasProps {
   leads: MQLLead[];
@@ -18,8 +31,36 @@ interface LeadCanvasProps {
 }
 
 export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLeadSelect, onViewTable }) => {
+  const { org, hasOrgPermission } = useRevOS();
   const [canvasView, setCanvasView] = useState<'kanban' | 'mql_table' | 'sql_table'>('kanban');
   const [searchQuery, setSearchQuery] = useState('');
+  const canAccessShareModal =
+    org?.org_type === 'Enterprise' &&
+    (hasOrgPermission('revenue_record.share') || hasOrgPermission('revenue_record.reassign'));
+  const [shareTarget, setShareTarget] = useState<{
+    resourceType: RecordShareResourceType;
+    resourceId: string;
+    recordTitle: string;
+  } | null>(null);
+
+  const [visibilityCtx, setVisibilityCtx] = useState<RevOSVisibilityContext | null>(null);
+  const [visibilityScope, setVisibilityScope] = useState<RevOSVisibilityScope>('org');
+
+  useEffect(() => {
+    let active = true;
+    loadRevOSVisibilityContext({ organizationId: org?.id }).then((ctx) => {
+      if (!active) return;
+      setVisibilityCtx(ctx);
+      if (ctx) {
+        setVisibilityScope((prev) =>
+          ctx.allowedScopes.includes(prev) ? prev : ctx.defaultScope
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [org?.id]);
 
   // Pagination states
   const [leadPage, setLeadPage] = useState(1);
@@ -38,6 +79,9 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLead
   };
 
   const filteredLeads = leads.filter(lead => {
+    if (visibilityCtx && !isRecordVisibleInScope(lead, visibilityScope, visibilityCtx, 'mql_lead')) {
+      return false;
+    }
     const query = searchQuery.toLowerCase();
     const name = `${lead.first_name || ''} ${lead.last_name || ''}`.toLowerCase();
     const company = (lead.company_name || '').toLowerCase();
@@ -94,10 +138,14 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLead
           return;
         }
 
-        const [oppsRes, promosRes] = await Promise.all([
-          supabase.from('opportunities').select('*').eq('created_by', userId),
-          supabase.from('sql_opportunity_promotions').select('lead_id, opportunity_id').eq('created_by', userId)
-        ]);
+        const activeOrgId = org?.id || getActiveRevOSOrganizationId();
+        let oppsQuery = supabase.from('opportunities').select('*');
+        let promosQuery = supabase.from('sql_opportunity_promotions').select('lead_id, opportunity_id');
+        if (activeOrgId) {
+          oppsQuery = oppsQuery.eq('org_id', activeOrgId);
+          promosQuery = promosQuery.eq('org_id', activeOrgId);
+        }
+        const [oppsRes, promosRes] = await Promise.all([oppsQuery, promosQuery]);
 
         const nextIdMap: Record<string, string> = {};
         const nextOpps: Record<string, any> = {};
@@ -190,7 +238,7 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLead
         window.removeEventListener('storage', handleFormUpdate);
       }
     };
-  }, []);
+  }, [org?.id]);
 
   useEffect(() => {
     if (!selectedOppLeadId) return;
@@ -717,11 +765,56 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLead
         }}
         className="bg-bg-surface border border-border rounded-xl p-3 cursor-pointer hover:border-accent/50 hover:shadow-md transition-all group flex flex-col gap-1.5"
       >
-        <div className="flex justify-between items-start">
+        <div className="flex justify-between items-start gap-1.5">
           <span className="px-2 py-0.5 rounded bg-bg-primary/50 text-text-secondary text-[10px] font-medium truncate max-w-[120px] lg:max-w-[140px]">
             {currentLead.company_name || 'Unknown Co'}
           </span>
-          <Edit className="w-3.5 h-3.5 text-text-secondary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+          <div className="flex items-center gap-1 shrink-0">
+            {canAccessShareModal && (() => {
+              const oppUuid = type === 'opp' ? oppIdByLeadMap[currentLead.id] : null;
+              const targetResourceType: RecordShareResourceType | null =
+                oppUuid && UUID_REGEX.test(oppUuid)
+                  ? 'opportunity'
+                  : UUID_REGEX.test(currentLead.id)
+                    ? 'mql_lead'
+                    : null;
+              const targetResourceId =
+                targetResourceType === 'opportunity' ? oppUuid! : currentLead.id;
+              if (!targetResourceType) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShareTarget({
+                      resourceType: targetResourceType,
+                      resourceId: targetResourceId,
+                      recordTitle:
+                        type === 'sql' || type === 'opp'
+                          ? getOpportunityName(currentLead)
+                          : `${currentLead.first_name} ${currentLead.last_name}`.trim() ||
+                            currentLead.company_name
+                    });
+                  }}
+                  className="p-0.5 rounded text-text-secondary hover:text-accent opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                  title="Share or Reassign"
+                  aria-label="Share or Reassign"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                </button>
+              );
+            })()}
+            {(() => {
+              const canEdit = canEditRevOSRecordClient(currentLead, visibilityCtx, 'mql_lead');
+              return canEdit ? (
+                <Edit className="w-3.5 h-3.5 text-text-secondary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+              ) : (
+                <span className="px-1.5 py-0.5 rounded bg-bg-primary text-text-secondary border border-border text-[9px] font-medium shrink-0">
+                  Read-Only
+                </span>
+              );
+            })()}
+          </div>
         </div>
         
         <div className="mt-1">
@@ -798,17 +891,44 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLead
 
   return (
     <div className="h-full flex flex-col space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-bold text-text-primary font-sans">Lead Canvas</h2>
-        <div className="relative w-64">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" />
-          <input
-            type="text"
-            placeholder="Search..."
-            value={searchQuery}
-            onChange={(e) => handleSearchChange(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 bg-bg-surface border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent/50"
-          />
+        <div className="flex items-center gap-3 flex-wrap">
+          {org?.org_type === 'Enterprise' && visibilityCtx && visibilityCtx.allowedScopes.length > 1 && (
+            <div className="flex items-center gap-1 bg-bg-surface border border-border rounded-xl p-1">
+              {VISIBILITY_SCOPE_OPTIONS.filter((opt) => visibilityCtx.allowedScopes.includes(opt.value)).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    setVisibilityScope(opt.value);
+                    setLeadPage(1);
+                    setMqlPage(1);
+                    setSqlPage(1);
+                    setOppPage(1);
+                  }}
+                  title={opt.description}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                    visibilityScope === opt.value
+                      ? 'bg-accent text-white shadow-sm'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="relative w-64">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" />
+            <input
+              type="text"
+              placeholder="Search..."
+              value={searchQuery}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              className="w-full pl-9 pr-4 py-2 bg-bg-surface border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent/50"
+            />
+          </div>
         </div>
       </div>
 
@@ -1137,6 +1257,17 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLead
           </div>,
           document.body
         )}
+
+      {shareTarget && org?.id && (
+        <RecordAccessModal
+          isOpen={Boolean(shareTarget)}
+          onClose={() => setShareTarget(null)}
+          organizationId={org.id}
+          resourceType={shareTarget.resourceType}
+          resourceId={shareTarget.resourceId}
+          recordTitle={shareTarget.recordTitle}
+        />
+      )}
     </div>
   );
 };

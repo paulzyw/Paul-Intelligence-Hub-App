@@ -2,7 +2,7 @@ import { supabase } from '../../../../lib/supabase';
 import { PipelineAssessmentSnapshot } from '../../types/pipeline';
 import { PipelineCardItem } from '../components/PipelineCard';
 import { PipelineConfigService } from './PipelineConfigService';
-import { resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
+import { getActiveRevOSOrganizationId, resolveAuthenticatedRevOSUserId } from '../../utils/userIsolation';
 
 export const REVENUE_INTELLIGENCE_PROMPT_VERSION = '1.0';
 export const REVENUE_INTELLIGENCE_SPEC_VERSION = '1.0';
@@ -169,8 +169,10 @@ export async function persistPipelineDashboardKpis(
   }
 
   const nowIso = new Date().toISOString();
+  const activeOrgId = getActiveRevOSOrganizationId();
   const row = {
     created_by: uid,
+    ...(activeOrgId ? { org_id: activeOrgId } : {}),
     scope_key: String(params.scopeKey || 'full_portfolio').trim() || 'full_portfolio',
     active_pipeline_value: Number.isFinite(params.activePipelineValue) ? params.activePipelineValue : 0,
     active_deal_count: Math.max(0, Math.round(Number(params.activeDealCount) || 0)),
@@ -1257,13 +1259,15 @@ export class RevenueIntelligenceService {
     if (!uid) {
       return { exactMatch: null, latestSaved: null, storageReady: false };
     }
+    const activeOrgId = getActiveRevOSOrganizationId();
 
     try {
       const { data, error } = await supabase.functions.invoke('pipeline-assessment', {
         body: {
           action: 'get-saved-revenue-intelligence',
           user_id: uid,
-          scope_hash: params.scopeHash
+          scope_hash: params.scopeHash,
+          ...(activeOrgId ? { organization_id: activeOrgId } : {})
         }
       });
 
@@ -1279,11 +1283,14 @@ export class RevenueIntelligenceService {
     }
 
     try {
-      const { data: rows, error } = await supabase
+      let reportQuery = supabase
         .from('pipeline_revenue_intelligence_reports')
         .select('*')
-        .eq('user_id', uid)
-        .eq('is_saved', true)
+        .eq('is_saved', true);
+      if (activeOrgId) {
+        reportQuery = reportQuery.eq('org_id', activeOrgId);
+      }
+      const { data: rows, error } = await reportQuery
         .order('generated_at', { ascending: false })
         .limit(10);
 
@@ -1319,6 +1326,7 @@ export class RevenueIntelligenceService {
     if (!uid) {
       throw new Error('Authentication required to generate Revenue Intelligence insights.');
     }
+    const activeOrgId = getActiveRevOSOrganizationId();
 
     const { data, error } = await supabase.functions.invoke('pipeline-assessment', {
       body: {
@@ -1326,7 +1334,8 @@ export class RevenueIntelligenceService {
         user_id: uid,
         scope_hash: params.scopeHash,
         force_refresh: Boolean(params.forceRefresh),
-        portfolio_context: params.portfolioContext
+        portfolio_context: params.portfolioContext,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
       }
     });
 
@@ -1367,6 +1376,7 @@ export class RevenueIntelligenceService {
     if (!uid) {
       throw new Error('Authentication required to save Revenue Intelligence report.');
     }
+    const activeOrgId = getActiveRevOSOrganizationId();
 
     const { data, error } = await supabase.functions.invoke('pipeline-assessment', {
       body: {
@@ -1378,7 +1388,8 @@ export class RevenueIntelligenceService {
         portfolio_metrics: params.portfolioMetrics,
         report_payload: params.reportPayload,
         generated_at: params.generatedAt,
-        model_identifier: params.modelIdentifier || REVENUE_INTELLIGENCE_MODEL_ID
+        model_identifier: params.modelIdentifier || REVENUE_INTELLIGENCE_MODEL_ID,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {})
       }
     });
 

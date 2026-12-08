@@ -3,6 +3,7 @@ import {
   removeScopedStorageItem,
   resolveAuthenticatedRevOSUserId,
   setScopedStorageItem,
+  subscribeRevOSOrgChange,
   subscribeRevOSUserChange
 } from '../../utils/userIsolation';
 
@@ -80,4 +81,10 @@ export function subscribeRevenueIntelligenceUserChange(
   listener: (userId: string | null) => void
 ): () => void {
   return subscribeRevOSUserChange(listener);
+}
+
+export function subscribeRevenueIntelligenceOrgChange(
+  listener: (orgId: string | null) => void
+): () => void {
+  return subscribeRevOSOrgChange(listener);
 }
