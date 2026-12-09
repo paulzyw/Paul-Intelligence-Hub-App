@@ -26,6 +26,17 @@ export interface GeminiResetTimeInfo {
   countdownLabel: string;
 }
 
+export interface MonthlyAiCreditResetInfo {
+  currentPtMonth: string;
+  nextMonthResetAt: Date;
+  nextMonthResetIso: string;
+  ptMonthResetLabel: string;
+  localMonthResetLabel: string;
+  localTimeZone: string;
+  daysUntilReset: number;
+  daysLabel: string;
+}
+
 const GOOGLE_AI_STUDIO_TIMEZONE = 'America/Los_Angeles';
 
 function extractZonedParts(date: Date, timeZone: string): {
@@ -209,6 +220,89 @@ export function getGoogleResetTimeInfo(
     localTimeZone: detectedTz,
     countdownLabel: formatCountdownDuration(nextPtResetAt, now)
   };
+}
+
+export function getCurrentPtMonthString(now: Date = new Date()): string {
+  return getPtCalendarDateString(now).slice(0, 7);
+}
+
+export function getMonthlyAiCreditResetInfo(
+  now: Date = new Date(),
+  overrideLocalTimeZone?: string
+): MonthlyAiCreditResetInfo {
+  const ptNow = extractZonedParts(now, GOOGLE_AI_STUDIO_TIMEZONE);
+  const currentPtMonth = `${String(ptNow.year).padStart(4, '0')}-${String(ptNow.month).padStart(2, '0')}`;
+  const lastDayOfMonth = new Date(Date.UTC(ptNow.year, ptNow.month, 0)).getUTCDate();
+  const nextMonthYear = ptNow.month === 12 ? ptNow.year + 1 : ptNow.year;
+  const nextMonth = ptNow.month === 12 ? 1 : ptNow.month + 1;
+  const nextMonthResetAt = losAngelesWallClockToUtc(nextMonthYear, nextMonth, 1, 0, 0, 0);
+
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthLabel = monthNames[(ptNow.month - 1 + 12) % 12] || '';
+
+  let ptTzShort = 'PST';
+  try {
+    const ptParts = new Intl.DateTimeFormat('en-US', {
+      timeZone: GOOGLE_AI_STUDIO_TIMEZONE,
+      timeZoneName: 'short'
+    }).formatToParts(nextMonthResetAt);
+    ptTzShort = ptParts.find((p) => p.type === 'timeZoneName')?.value || 'PST';
+  } catch {
+    ptTzShort = 'PST';
+  }
+
+  const detectedTz =
+    overrideLocalTimeZone ||
+    (typeof Intl !== 'undefined'
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone
+      : undefined) ||
+    'UTC';
+
+  let localMonthResetLabel = '';
+  try {
+    const localDatePart = new Intl.DateTimeFormat('en-US', {
+      timeZone: detectedTz,
+      month: 'short',
+      day: 'numeric'
+    }).format(nextMonthResetAt);
+    const localTimePart = new Intl.DateTimeFormat(undefined, {
+      timeZone: detectedTz,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    }).format(nextMonthResetAt);
+    const tzParts = new Intl.DateTimeFormat('en-US', {
+      timeZone: detectedTz,
+      timeZoneName: 'short'
+    }).formatToParts(nextMonthResetAt);
+    const localShortTz = tzParts.find((p) => p.type === 'timeZoneName')?.value || '';
+    localMonthResetLabel = `${localDatePart} ${localTimePart}${localShortTz ? ` ${localShortTz}` : ''}`;
+  } catch {
+    localMonthResetLabel = `${nextMonthResetAt.toISOString().slice(0, 10)} 00:00 UTC`;
+  }
+
+  const diffMs = Math.max(0, nextMonthResetAt.getTime() - now.getTime());
+  const daysUntilReset = diffMs <= 0 ? 0 : Math.ceil(diffMs / 86400000);
+  const daysLabel = daysUntilReset === 1 ? '1 day' : `${daysUntilReset} days`;
+
+  return {
+    currentPtMonth,
+    nextMonthResetAt,
+    nextMonthResetIso: nextMonthResetAt.toISOString(),
+    ptMonthResetLabel: `24:00 ${monthLabel} ${lastDayOfMonth} ${ptTzShort}`,
+    localMonthResetLabel,
+    localTimeZone: detectedTz,
+    daysUntilReset,
+    daysLabel
+  };
+}
+
+export function formatAiCreditCount(credits: number): string {
+  const n = Math.max(0, Number(credits || 0));
+  if (!Number.isFinite(n) || n === 0) return '0';
+  return Number(n.toFixed(4)).toLocaleString('en-US', {
+    maximumFractionDigits: 4
+  });
 }
 
 export function formatCompactTokenCount(tokens: number): string {

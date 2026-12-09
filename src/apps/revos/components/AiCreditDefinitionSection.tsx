@@ -13,23 +13,29 @@ import {
 import {
   AI_CREDIT_CURRENCIES,
   AiCreditDefinitionRecord,
-  calculateOneUnitAiCreditEquivalent,
-  deleteAiCreditDefinition,
   formatCreditEquivalentNumber,
   formatFourDecimalPrice,
   getCurrencySymbol,
   isValidFourDecimalPriceInput,
-  listAiCreditDefinitions,
-  parseDecimalInput,
-  saveAiCreditDefinition
+  parseDecimalInput
 } from '../services/aiCreditDefinitionService';
+import {
+  calculateOneUnitAiCreditEquivalentBackend,
+  deleteAiCreditDefinitionBackend,
+  listAiCreditDefinitionsBackend,
+  saveAiCreditDefinitionBackend
+} from '../services/entitlementAdminService';
 import { subscribeRevOSUserChange } from '../utils/userIsolation';
 
 interface AiCreditDefinitionSectionProps {
   userId?: string | null;
+  onDefinitionsUpdated?: () => void;
 }
 
-export function AiCreditDefinitionSection({ userId }: AiCreditDefinitionSectionProps) {
+export function AiCreditDefinitionSection({
+  userId,
+  onDefinitionsUpdated
+}: AiCreditDefinitionSectionProps) {
   const [aiModel, setAiModel] = useState<string>('');
   const [inputPriceCurrency, setInputPriceCurrency] = useState<string>('USD');
   const [inputTokenPriceRaw, setInputTokenPriceRaw] = useState<string>('0.0000');
@@ -44,6 +50,7 @@ export function AiCreditDefinitionSection({ userId }: AiCreditDefinitionSectionP
 
   const [savedDefinitions, setSavedDefinitions] = useState<AiCreditDefinitionRecord[]>([]);
   const [isLoadingRecords, setIsLoadingRecords] = useState<boolean>(true);
+  const [isCalculating, setIsCalculating] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
@@ -64,8 +71,13 @@ export function AiCreditDefinitionSection({ userId }: AiCreditDefinitionSectionP
 
   const loadSavedDefinitions = useCallback(
     async (hydrateFirst = false) => {
+      if (!userId) {
+        setSavedDefinitions([]);
+        setIsLoadingRecords(false);
+        return;
+      }
       setIsLoadingRecords(true);
-      const { records, error } = await listAiCreditDefinitions(userId);
+      const { records, error } = await listAiCreditDefinitionsBackend();
       if (error) {
         setFeedbackError(error);
         setSavedDefinitions([]);
@@ -147,7 +159,7 @@ export function AiCreditDefinitionSection({ userId }: AiCreditDefinitionSectionP
     setter(formatFourDecimalPrice(raw));
   };
 
-  const handleCalculate = () => {
+  const handleCalculate = async () => {
     setFeedbackError(null);
     setFeedbackSuccess(null);
 
@@ -175,25 +187,29 @@ export function AiCreditDefinitionSection({ userId }: AiCreditDefinitionSectionP
       return;
     }
 
-    const normalizedInPrice = Number(parsedInputPrice.toFixed(4));
-    const normalizedOutPrice = Number(parsedOutputPrice.toFixed(4));
-    const normalizedInTokens = Math.round(parsedInputTokens);
-    const normalizedOutTokens = Math.round(parsedOutputTokens);
+    setIsCalculating(true);
+    try {
+      const res = await calculateOneUnitAiCreditEquivalentBackend({
+        inputPriceCurrency,
+        inputTokenPricePerMillion: parsedInputPrice,
+        outputPriceCurrency,
+        outputTokenPricePerMillion: parsedOutputPrice,
+        creditInputTokens: parsedInputTokens,
+        creditOutputTokens: parsedOutputTokens,
+        equivalentCurrency
+      });
 
-    setInputTokenPriceRaw(formatFourDecimalPrice(normalizedInPrice));
-    setOutputTokenPriceRaw(formatFourDecimalPrice(normalizedOutPrice));
-    setCreditInputTokensRaw(String(normalizedInTokens));
-    setCreditOutputTokensRaw(String(normalizedOutTokens));
-
-    const result = calculateOneUnitAiCreditEquivalent({
-      inputTokenPricePerMillion: normalizedInPrice,
-      creditInputTokens: normalizedInTokens,
-      outputTokenPricePerMillion: normalizedOutPrice,
-      creditOutputTokens: normalizedOutTokens
-    });
-
-    setCalculatedEquivalent(result);
-    setIsCalculationStale(false);
+      setInputTokenPriceRaw(formatFourDecimalPrice(res.input_token_price_per_million));
+      setOutputTokenPriceRaw(formatFourDecimalPrice(res.output_token_price_per_million));
+      setCreditInputTokensRaw(String(res.credit_input_tokens));
+      setCreditOutputTokensRaw(String(res.credit_output_tokens));
+      setCalculatedEquivalent(res.one_unit_credit_equivalent);
+      setIsCalculationStale(false);
+    } catch (err: any) {
+      setFeedbackError(err?.message || 'Unable to calculate One Unit AI Credit Equivalent on backend.');
+    } finally {
+      setIsCalculating(false);
+    }
   };
 
   const handleSave = async () => {
@@ -217,20 +233,17 @@ export function AiCreditDefinitionSection({ userId }: AiCreditDefinitionSectionP
     const parsedOutputTokens = Math.max(0, Math.round(Number(creditOutputTokensRaw) || 0));
 
     setIsSaving(true);
-    const { record, error } = await saveAiCreditDefinition(
-      {
-        aiModel: trimmedModel,
-        inputPriceCurrency,
-        inputTokenPricePerMillion: parsedInputPrice,
-        outputPriceCurrency,
-        outputTokenPricePerMillion: parsedOutputPrice,
-        creditInputTokens: parsedInputTokens,
-        creditOutputTokens: parsedOutputTokens,
-        equivalentCurrency,
-        oneUnitCreditEquivalent: calculatedEquivalent
-      },
-      userId
-    );
+    const { record, error } = await saveAiCreditDefinitionBackend({
+      aiModel: trimmedModel,
+      inputPriceCurrency,
+      inputTokenPricePerMillion: parsedInputPrice,
+      outputPriceCurrency,
+      outputTokenPricePerMillion: parsedOutputPrice,
+      creditInputTokens: parsedInputTokens,
+      creditOutputTokens: parsedOutputTokens,
+      equivalentCurrency,
+      oneUnitCreditEquivalent: calculatedEquivalent
+    });
     setIsSaving(false);
 
     if (error || !record) {
@@ -238,8 +251,11 @@ export function AiCreditDefinitionSection({ userId }: AiCreditDefinitionSectionP
       return;
     }
 
+    setCalculatedEquivalent(record.oneUnitCreditEquivalent);
+    setIsCalculationStale(false);
     setFeedbackSuccess(`Saved AI Credit Definition for "${record.aiModel}" to Supabase.`);
     await loadSavedDefinitions(false);
+    onDefinitionsUpdated?.();
   };
 
   const handleDelete = async (record: AiCreditDefinitionRecord) => {
@@ -247,7 +263,7 @@ export function AiCreditDefinitionSection({ userId }: AiCreditDefinitionSectionP
     setFeedbackSuccess(null);
     setDeletingId(record.id);
 
-    const { deleted, error } = await deleteAiCreditDefinition(record.id, userId);
+    const { deleted, error } = await deleteAiCreditDefinitionBackend(record.id);
     setDeletingId(null);
 
     if (!deleted || error) {
@@ -257,10 +273,12 @@ export function AiCreditDefinitionSection({ userId }: AiCreditDefinitionSectionP
 
     setFeedbackSuccess(`Removed AI Credit Definition for "${record.aiModel}".`);
     await loadSavedDefinitions(false);
+    onDefinitionsUpdated?.();
   };
 
   const canSave =
     !isSaving &&
+    !isCalculating &&
     aiModel.trim().length > 0 &&
     calculatedEquivalent !== null &&
     !isCalculationStale;
@@ -546,11 +564,12 @@ export function AiCreditDefinitionSection({ userId }: AiCreditDefinitionSectionP
         <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
           <button
             type="button"
-            onClick={handleCalculate}
-            className="px-5 py-2.5 rounded-xl border border-accent/40 bg-accent/10 text-accent hover:bg-accent/20 font-extrabold text-xs sm:text-sm transition-all flex items-center gap-2 cursor-pointer"
+            onClick={() => void handleCalculate()}
+            disabled={isCalculating || isSaving}
+            className="px-5 py-2.5 rounded-xl border border-accent/40 bg-accent/10 text-accent hover:bg-accent/20 font-extrabold text-xs sm:text-sm transition-all flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
           >
-            <Calculator size={16} />
-            <span>Calculate</span>
+            {isCalculating ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />}
+            <span>{isCalculating ? 'Calculating...' : 'Calculate'}</span>
           </button>
 
           <button

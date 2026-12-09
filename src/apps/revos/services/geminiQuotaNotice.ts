@@ -2,16 +2,16 @@ import {
   ENGINE_DISPLAY_LABELS,
   TRACKED_REVOS_ENGINES,
   TrackedRevOSEngine,
-  formatCompactTokenCount,
-  getGoogleResetTimeInfo
+  formatAiCreditCount,
+  getGoogleResetTimeInfo,
+  getMonthlyAiCreditResetInfo
 } from '../dashboard/services/geminiResetTimeUtils';
 
 export type GeminiBlockCode = 'QUOTA_EXCEEDED' | 'LICENSE_INACTIVE' | 'LICENSE_EXPIRED';
 export type GeminiLimitType =
   | 'rpm'
   | 'rpd'
-  | 'in_tpm'
-  | 'out_tpm'
+  | 'ai_credit_pool'
   | 'license'
   | 'expiration_date';
 
@@ -90,8 +90,7 @@ function normalizeLimitType(raw: unknown): GeminiLimitType | null {
   if (
     val === 'rpm' ||
     val === 'rpd' ||
-    val === 'in_tpm' ||
-    val === 'out_tpm' ||
+    val === 'ai_credit_pool' ||
     val === 'license' ||
     val === 'expiration_date'
   ) {
@@ -176,6 +175,8 @@ export async function parseEdgeQuotaBlockPayload(
   if (!resetAtIso && code === 'QUOTA_EXCEEDED') {
     if (limitType === 'rpd') {
       resetAtIso = getGoogleResetTimeInfo(now).nextPtResetIso;
+    } else if (limitType === 'ai_credit_pool') {
+      resetAtIso = getMonthlyAiCreditResetInfo(now).nextMonthResetIso;
     } else if (retryAfterSeconds !== null) {
       resetAtIso = new Date(now.getTime() + retryAfterSeconds * 1000).toISOString();
     } else {
@@ -304,17 +305,23 @@ export function formatQuotaNoticeDetails(
     };
   }
 
+  if (event.limitType === 'ai_credit_pool') {
+    const monthlyResetInfo = getMonthlyAiCreditResetInfo(now, overrideLocalTimeZone);
+    return {
+      title: 'Monthly AI Credit Limit Reached',
+      limitSummary: `Monthly AI credits: ${formatAiCreditCount(used)} / ${formatAiCreditCount(limit)} AI Credit/mo`,
+      resetSummary: `Resets at ${monthlyResetInfo.ptMonthResetLabel} (${monthlyResetInfo.localMonthResetLabel})`,
+      countdownText: monthlyResetInfo.daysLabel,
+      isMinuteResetReady: false,
+      isLicenseBlock: false
+    };
+  }
+
   let limitLabel = 'Per-Minute Limit Reached';
   let limitSummary = `${used.toLocaleString()} / ${limit.toLocaleString()}`;
   if (event.limitType === 'rpm') {
     limitLabel = 'RPM Limit Reached';
     limitSummary = `Requests this minute: ${used.toLocaleString()} / ${limit.toLocaleString()} RPM`;
-  } else if (event.limitType === 'in_tpm') {
-    limitLabel = 'IN-TPM Limit Reached';
-    limitSummary = `Input tokens this minute: ${formatCompactTokenCount(used)} / ${formatCompactTokenCount(limit)} (${used.toLocaleString()} / ${limit.toLocaleString()})`;
-  } else if (event.limitType === 'out_tpm') {
-    limitLabel = 'OUT-TPM Limit Reached';
-    limitSummary = `Output tokens this minute: ${formatCompactTokenCount(used)} / ${formatCompactTokenCount(limit)} (${used.toLocaleString()} / ${limit.toLocaleString()})`;
   }
 
   const resetDate = event.resetAtIso

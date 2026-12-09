@@ -2,6 +2,7 @@ import React from 'react';
 import { Activity, Clock } from 'lucide-react';
 import {
   GeminiUsageSnapshot,
+  formatAiCreditCount,
   formatCompactTokenCount
 } from '../services/geminiUsageService';
 
@@ -34,13 +35,12 @@ export const GeminiUsageTelemetryBar: React.FC<GeminiUsageTelemetryBarProps> = (
 }) => {
   const rpmPct = computeLimitBarPercent(usage.rpm, usage.rpmLimit);
   const rpdPct = computeLimitBarPercent(usage.rpd, usage.rpdLimit);
-  const inTpmPct = computeLimitBarPercent(usage.inputTpm, usage.inTpmLimit);
-  const outTpmPct = computeLimitBarPercent(usage.outputTpm, usage.outTpmLimit);
+  const creditPct = computeLimitBarPercent(usage.aiCreditsConsumed, usage.aiCreditMonthlyLimit);
 
   const rpmBlocked = !loading && (usage.rpmLimit <= 0 || usage.rpm >= usage.rpmLimit);
   const rpdBlocked = !loading && (usage.rpdLimit <= 0 || usage.rpd >= usage.rpdLimit);
-  const inTpmBlocked = !loading && (usage.inTpmLimit <= 0 || usage.inputTpm >= usage.inTpmLimit);
-  const outTpmBlocked = !loading && (usage.outTpmLimit <= 0 || usage.outputTpm >= usage.outTpmLimit);
+  const creditBlocked =
+    !loading && (usage.aiCreditMonthlyLimit <= 0 || usage.aiCreditsConsumed >= usage.aiCreditMonthlyLimit);
 
   const engineTooltip = usage.byEngineToday
     .map(
@@ -54,6 +54,8 @@ export const GeminiUsageTelemetryBar: React.FC<GeminiUsageTelemetryBarProps> = (
     : `Status: Restricted (${!usage.isLicenseActive ? 'RevOS License Inactive' : `Expired ${usage.expirationDate}`})`;
 
   const resetTooltip = `Google AI Studio RPD resets daily at ${usage.ptResetLabel} (America/Los_Angeles).\nYour local reset time (${usage.localTimeZone}): ${usage.localResetFullLabel} (in ${usage.countdownLabel}).\nDaily RPD Limit: ${usage.rpd.toLocaleString()} / ${usage.rpdLimit.toLocaleString()}`;
+
+  const monthlyCreditTooltip = `Monthly AI Credit Consumption (${usage.organizationType}): ${formatAiCreditCount(usage.aiCreditsConsumed)} / ${formatAiCreditCount(usage.aiCreditMonthlyLimit)} AI Credit/mo\nMonthly tokens: ${usage.inputTokenPerMonth.toLocaleString()} input / ${usage.outputTokenPerMonth.toLocaleString()} output\nResets at ${usage.ptMonthResetLabel} (24:00 month-end PST, in ${usage.monthlyDaysLabel})\nYour local reset time (${usage.localTimeZone}): ${usage.localMonthResetLabel}`;
 
   return (
     <div
@@ -147,67 +149,43 @@ export const GeminiUsageTelemetryBar: React.FC<GeminiUsageTelemetryBarProps> = (
 
         <div className="hidden sm:block h-6 w-px bg-border/70" aria-hidden="true" />
 
-        {/* 3. Input tokens per minute (Input TPM) */}
-        <div
-          className="min-w-[108px] space-y-1"
-          title={`Input tokens this minute: ${usage.inputTpm.toLocaleString()} / Limit: ${usage.inTpmLimit.toLocaleString()} IN-TPM | Today total: ${usage.dailyInputTokens.toLocaleString()}`}
-        >
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-text-secondary">
-              In/m
-            </span>
-            <span
-              className={`text-xs font-mono font-bold tabular-nums ${
-                loading ? 'text-text-primary' : getQuotaValueColor(inTpmPct, inTpmBlocked)
-              }`}
-            >
-              {loading
-                ? '—'
-                : `${formatCompactTokenCount(usage.inputTpm)}/${formatCompactTokenCount(usage.inTpmLimit)}`}
-            </span>
+        {/* 3. Monthly AI Credit Consumption & Entitlement + Month-End PST Reset Timing */}
+        <div className="flex items-center gap-2.5" title={monthlyCreditTooltip}>
+          <div className="min-w-[132px] space-y-1">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-text-secondary whitespace-nowrap">
+                AI Credit/mo
+              </span>
+              <span
+                className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap ${
+                  loading ? 'text-text-primary' : getQuotaValueColor(creditPct, creditBlocked)
+                }`}
+              >
+                {loading
+                  ? '—'
+                  : `${formatAiCreditCount(usage.aiCreditsConsumed)}/${formatAiCreditCount(usage.aiCreditMonthlyLimit)}`}
+              </span>
+            </div>
+            <div className="h-1 w-full rounded-full bg-bg-primary overflow-hidden border border-border/40">
+              <div
+                className={`h-full transition-all duration-300 ${getQuotaBarColor(
+                  creditPct,
+                  'bg-sky-500',
+                  creditBlocked
+                )}`}
+                style={{ width: `${loading ? 0 : creditPct}%` }}
+              />
+            </div>
           </div>
-          <div className="h-1 w-full rounded-full bg-bg-primary overflow-hidden border border-border/40">
-            <div
-              className={`h-full transition-all duration-300 ${getQuotaBarColor(
-                inTpmPct,
-                'bg-sky-500',
-                inTpmBlocked
-              )}`}
-              style={{ width: `${loading ? 0 : inTpmPct}%` }}
-            />
-          </div>
-        </div>
 
-        <div className="hidden sm:block h-6 w-px bg-border/70" aria-hidden="true" />
-
-        {/* 4. Output tokens per minute (Output TPM) */}
-        <div
-          className="min-w-[108px] space-y-1"
-          title={`Output tokens this minute: ${usage.outputTpm.toLocaleString()} / Limit: ${usage.outTpmLimit.toLocaleString()} OUT-TPM | Today total: ${usage.dailyOutputTokens.toLocaleString()}`}
-        >
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-text-secondary">
-              Out/m
+          <div className="flex flex-col leading-tight border-l border-border/60 pl-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-text-primary whitespace-nowrap">
+              <Clock className="h-2.5 w-2.5 text-sky-400 shrink-0" />
+              <span>Reset {usage.ptMonthResetLabel}</span>
             </span>
-            <span
-              className={`text-xs font-mono font-bold tabular-nums ${
-                loading ? 'text-text-primary' : getQuotaValueColor(outTpmPct, outTpmBlocked)
-              }`}
-            >
-              {loading
-                ? '—'
-                : `${formatCompactTokenCount(usage.outputTpm)}/${formatCompactTokenCount(usage.outTpmLimit)}`}
+            <span className="text-[9px] font-mono text-text-secondary whitespace-nowrap">
+              in {usage.monthlyDaysLabel} · {usage.localMonthResetLabel}
             </span>
-          </div>
-          <div className="h-1 w-full rounded-full bg-bg-primary overflow-hidden border border-border/40">
-            <div
-              className={`h-full transition-all duration-300 ${getQuotaBarColor(
-                outTpmPct,
-                'bg-emerald-500',
-                outTpmBlocked
-              )}`}
-              style={{ width: `${loading ? 0 : outTpmPct}%` }}
-            />
           </div>
         </div>
       </div>

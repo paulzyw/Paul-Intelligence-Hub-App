@@ -33,8 +33,6 @@ export interface RevOSProfile {
   api_usage_quota: number;
   rpm_limit?: number;
   rpd_limit?: number;
-  in_tpm_limit?: number;
-  out_tpm_limit?: number;
   organization_type?: RevOSOrganizationType;
   expiration_date?: string | null;
   created_at: string;

@@ -57,9 +57,13 @@ const DEFAULT_ROLE_FEATURES: Record<string, string[]> = {
 const DEFAULT_LIMITS = {
   rpm_limit: 15,
   rpd_limit: 1500,
-  in_tpm_limit: 250000,
-  out_tpm_limit: 50000,
-  api_usage_quota: 100
+  api_usage_quota: 100,
+  ai_credit_monthly_limit: 100,
+  gtmos_campaigns_quantity: 10,
+  leads_quantity: 50,
+  pipeline_opportunities_quantity: 25,
+  ve_business_case_quantity: 10,
+  data_retention_days: 7
 };
 
 const getPtTodayDateStr = (date: Date = new Date()): string => {
@@ -73,6 +77,377 @@ const getPtTodayDateStr = (date: Date = new Date()): string => {
   } catch {
     return date.toISOString().slice(0, 10);
   }
+};
+
+const getPtMonthStr = (date: Date = new Date()): string => {
+  return getPtTodayDateStr(date).slice(0, 7);
+};
+
+const computeValidDays = (
+  expirationDate: string | null | undefined,
+  createdAt: string | null | undefined
+): number | null => {
+  if (!expirationDate) return null;
+  const expStr = String(expirationDate).slice(0, 10);
+  const regStr = createdAt ? getPtTodayDateStr(new Date(createdAt)) : getPtTodayDateStr();
+  const expMs = Date.parse(`${expStr}T00:00:00Z`);
+  const regMs = Date.parse(`${regStr}T00:00:00Z`);
+  if (!Number.isFinite(expMs) || !Number.isFinite(regMs)) return null;
+  return Math.round((expMs - regMs) / (24 * 60 * 60 * 1000));
+};
+
+const calculateMonthlyAiCreditUsage = (
+  sub: any,
+  creditDefs: any[],
+  currentPtMonth: string
+): {
+  inputTokens: number;
+  outputTokens: number;
+  creditsConsumed: number;
+  isStaleMonth: boolean;
+} => {
+  const isStaleMonth = Boolean(sub?.ai_credit_reset_month && sub.ai_credit_reset_month !== currentPtMonth);
+  const inputTokens = isStaleMonth ? 0 : Math.max(0, Number(sub?.input_token_per_month || 0));
+  const outputTokens = isStaleMonth ? 0 : Math.max(0, Number(sub?.output_token_per_month || 0));
+
+  const activeDef = (creditDefs || []).find((d: any) => Number(d?.one_unit_credit_equivalent || 0) > 0);
+  if (activeDef && (inputTokens > 0 || outputTokens > 0)) {
+    const inPrice = Math.max(0, Number(activeDef.input_token_price_per_million || 0));
+    const outPrice = Math.max(0, Number(activeDef.output_token_price_per_million || 0));
+    const oneUnitEq = Number(activeDef.one_unit_credit_equivalent);
+    const totalUsdCost = (inPrice * inputTokens) / 1_000_000 + (outPrice * outputTokens) / 1_000_000;
+    const creditsConsumed = Number((totalUsdCost / oneUnitEq).toFixed(4));
+    return { inputTokens, outputTokens, creditsConsumed, isStaleMonth };
+  }
+
+  return {
+    inputTokens,
+    outputTokens,
+    creditsConsumed: isStaleMonth ? 0 : Number(Number(sub?.org_ai_credits_used || 0).toFixed(4)),
+    isStaleMonth
+  };
+};
+
+const isCreatedPipeSource = (opp: any): boolean => {
+  if (!opp) return false;
+  const meta = (opp.metadata as Record<string, any> | undefined) || {};
+  const pipeId = String(opp.pipeline_id || "").trim();
+  const oppId = String(opp.opportunity_id || "").trim();
+  const leadId = String(opp.lead_id || "").trim();
+  return (
+    String(opp.source || "").trim().toLowerCase() === "created" ||
+    opp.source_system === "RevOS_Pipeline_Direct_Creation" ||
+    meta.creation_origin === "RevOS_Pipeline_Direct_Creation" ||
+    String(meta.source || "").trim().toLowerCase() === "created" ||
+    (pipeId.startsWith("PIPE_DIRECT_") && !oppId && !leadId)
+  );
+};
+
+const isSyntheticShadowPipe = (opp: any): boolean => {
+  if (!opp || isCreatedPipeSource(opp)) return false;
+  const oppId = String(opp.opportunity_id || "").trim();
+  const leadId = String(opp.lead_id || "").trim();
+  const pipeId = String(opp.pipeline_id || "").trim();
+  const pointsToPipe =
+    oppId.startsWith("PIPE_") || leadId.startsWith("PIPE_") || pipeId.startsWith("PIPE_PIPEDIRE_");
+  if (!pointsToPipe) return false;
+  const isDirectPointer =
+    oppId.startsWith("PIPE_DIRECT_") ||
+    leadId.startsWith("PIPE_DIRECT_") ||
+    pipeId.startsWith("PIPE_PIPEDIRE_");
+  const isSyntheticCopy =
+    String(opp.customer_name || "").trim() === "Enterprise Customer" &&
+    String(opp.opportunity_name || "").trim() === "Enterprise Customer Opportunity" &&
+    opp.source_system === "RevOS_Opportunity_Qualification";
+  return isDirectPointer || isSyntheticCopy;
+};
+
+const isClosedPipeDeal = (stage?: string | null, lifecycle?: string | null): boolean => {
+  const s = String(stage || "").trim();
+  const l = String(lifecycle || "").trim();
+  return l === "CLOSED_WON" || l === "CLOSED_LOST" || s === "Closed Won" || s === "Closed Lost";
+};
+
+const resolvePipeCanvasColumn = (stage?: string | null, lifecycle?: string | null): string => {
+  if (isClosedPipeDeal(stage, lifecycle)) return "Closed";
+  const s = String(stage || "").trim();
+  if (s === "Negotiation" || s === "Commit") return "Negotiation/Commit";
+  if (s === "Proposal" || s === "Proposal & Negotiation" || s === "Evaluation") {
+    return "Proposal/Evaluation";
+  }
+  return "Initial Pipeline";
+};
+
+const isCreatedPipeReady = (pipe: any, hasAssessment: boolean, handoverRow: any): boolean => {
+  if (hasAssessment) return true;
+  if (!handoverRow) return true;
+  if (handoverRow.summary_status === "READY") return true;
+  if (
+    handoverRow.initial_opportunity_context_summary?.summary_sections ||
+    handoverRow.padif_package?.initial_opportunity_context_summary?.summary_sections
+  ) {
+    return true;
+  }
+  if (
+    handoverRow.summary_status === "NOT_GENERATED" ||
+    handoverRow.summary_status === "GENERATING" ||
+    handoverRow.summary_status === "FAILED"
+  ) {
+    return false;
+  }
+  return true;
+};
+
+interface EngineQuantitiesDatasets {
+  strategies: any[];
+  leads: any[];
+  opps: any[];
+  sqlPromos: any[];
+  mqlPromos: any[];
+  pipes: any[];
+  assessments: any[];
+  handovers: any[];
+}
+
+const safeFetchRows = async (queryPromise: Promise<any>): Promise<any[]> => {
+  try {
+    const res = await queryPromise;
+    return Array.isArray(res?.data) ? res.data : [];
+  } catch {
+    return [];
+  }
+};
+
+const fetchEngineQuantitiesDatasets = async (
+  adminSupabase: any,
+  orgId?: string | null
+): Promise<EngineQuantitiesDatasets> => {
+  const withOrgFilter = (table: string, cols: string) => {
+    const q = adminSupabase.from(table).select(cols);
+    return orgId ? q.eq("org_id", orgId) : q;
+  };
+
+  const [strategies, leads, opps, sqlPromos, mqlPromos, pipes, assessments, handovers] =
+    await Promise.all([
+      safeFetchRows(withOrgFilter("revos_gtmos_strategies", "id, org_id, creator_id")),
+      safeFetchRows(withOrgFilter("mql_leads", "id, org_id, created_by, status")),
+      safeFetchRows(withOrgFilter("opportunities", "id, org_id, created_by, mql_reference_id")),
+      safeFetchRows(adminSupabase.from("sql_opportunity_promotions").select("lead_id, opportunity_id")),
+      safeFetchRows(adminSupabase.from("mql_sql_promotions").select("lead_id, opportunity_id")),
+      safeFetchRows(
+        withOrgFilter(
+          "pipeline_opportunities",
+          "pipeline_id, org_id, created_by, opportunity_id, lead_id, source, source_system, metadata, customer_name, opportunity_name, pipeline_stage, lifecycle_status, created_at"
+        )
+      ),
+      safeFetchRows(adminSupabase.from("pipeline_assessments").select("pipeline_id")),
+      safeFetchRows(
+        adminSupabase
+          .from("pipeline_opportunity_handover_details")
+          .select("pipeline_id, summary_status, initial_opportunity_context_summary, padif_package")
+      )
+    ]);
+
+  return { strategies, leads, opps, sqlPromos, mqlPromos, pipes, assessments, handovers };
+};
+
+const computeEngineQuantitiesUsedForScope = (
+  ds: EngineQuantitiesDatasets,
+  scope: { orgId?: string | null; userId?: string | null }
+): {
+  gtmos_campaigns_quantity_used: number;
+  leads_quantity_used: number;
+  pipeline_opportunities_quantity_used: number;
+  ve_business_case_quantity_used: null;
+} => {
+  const orgId = scope.orgId || null;
+  const userId = scope.userId || null;
+  if (!orgId && !userId) {
+    return {
+      gtmos_campaigns_quantity_used: 0,
+      leads_quantity_used: 0,
+      pipeline_opportunities_quantity_used: 0,
+      ve_business_case_quantity_used: null
+    };
+  }
+
+  const matchesScope = (row: any, ownerField: "created_by" | "creator_id" = "created_by") =>
+    orgId ? row?.org_id === orgId : Boolean(userId && row?.[ownerField] === userId);
+
+  const scopedStrategies = ds.strategies.filter((s) => matchesScope(s, "creator_id"));
+  const scopedLeads = ds.leads.filter((l) => matchesScope(l, "created_by"));
+  const scopedOpps = ds.opps.filter((o) => matchesScope(o, "created_by"));
+  const scopedPipes = ds.pipes
+    .filter((p) => matchesScope(p, "created_by") && !isSyntheticShadowPipe(p))
+    .sort(
+      (a, b) =>
+        new Date(b?.created_at || 0).getTime() - new Date(a?.created_at || 0).getTime()
+    );
+
+  const assessmentPipeSet = new Set<string>(
+    ds.assessments.map((a) => String(a?.pipeline_id || "")).filter(Boolean)
+  );
+  const handoverByPipeId = new Map<string, any>();
+  for (const h of ds.handovers) {
+    if (h?.pipeline_id) handoverByPipeId.set(String(h.pipeline_id), h);
+  }
+
+  const promoLeadByOppId = new Map<string, string>();
+  const promoOppByLeadId = new Map<string, string>();
+  const promoLeadIds = new Set<string>();
+  for (const p of ds.sqlPromos) {
+    if (p?.lead_id) promoLeadIds.add(String(p.lead_id));
+    if (p?.opportunity_id && p?.lead_id) {
+      promoLeadByOppId.set(String(p.opportunity_id), String(p.lead_id));
+      promoOppByLeadId.set(String(p.lead_id), String(p.opportunity_id));
+    }
+  }
+  const mqlPromoLeadByOppId = new Map<string, string>();
+  const mqlPromoOppByLeadId = new Map<string, string>();
+  for (const p of ds.mqlPromos) {
+    if (p?.opportunity_id && p?.lead_id) {
+      mqlPromoLeadByOppId.set(String(p.opportunity_id), String(p.lead_id));
+      mqlPromoOppByLeadId.set(String(p.lead_id), String(p.opportunity_id));
+    }
+  }
+
+  const oppColLeadIds = new Set<string>();
+  const leadById = new Map<string, any>();
+  for (const l of scopedLeads) {
+    if (!l?.id) continue;
+    const lid = String(l.id);
+    leadById.set(lid, l);
+    if (promoLeadIds.has(lid) || l.status === "Opportunity" || l.is_opportunity === true) {
+      oppColLeadIds.add(lid);
+    }
+  }
+
+  const pipeByKey = new Map<string, any>();
+  const registerPipe = (key: string | undefined | null, candidate: any) => {
+    if (!key) return;
+    const k = String(key);
+    const existing = pipeByKey.get(k);
+    const existingAssessed = existing ? assessmentPipeSet.has(String(existing.pipeline_id)) : false;
+    const candidateAssessed = assessmentPipeSet.has(String(candidate.pipeline_id));
+    if (!existing || (!existingAssessed && candidateAssessed)) {
+      pipeByKey.set(k, candidate);
+    }
+  };
+  for (const p of scopedPipes) {
+    registerPipe(p.pipeline_id, p);
+    registerPipe(p.opportunity_id, p);
+    registerPipe(p.lead_id, p);
+  }
+
+  const seenIds = new Set<string>();
+  const seenItemIds = new Set<string>();
+  const seenPipeIds = new Set<string>();
+  let activeDealsCount = 0;
+
+  const markMatchingPipesSeen = (oppId?: string | null, leadId?: string | null) => {
+    for (const p of scopedPipes) {
+      if (
+        (oppId && (p.opportunity_id === oppId || p.pipeline_id === oppId)) ||
+        (leadId && p.lead_id === leadId)
+      ) {
+        seenPipeIds.add(String(p.pipeline_id));
+      }
+    }
+  };
+
+  for (const opp of scopedOpps) {
+    if (!opp?.id) continue;
+    const oid = String(opp.id);
+    if (seenItemIds.has(oid)) continue;
+    const resolvedLeadId =
+      opp.mql_reference_id || promoLeadByOppId.get(oid) || mqlPromoLeadByOppId.get(oid) || null;
+    const linkedPipe =
+      pipeByKey.get(oid) || (resolvedLeadId ? pipeByKey.get(String(resolvedLeadId)) : undefined);
+    const isInOppCol = Boolean(resolvedLeadId && oppColLeadIds.has(String(resolvedLeadId)));
+    if (!isInOppCol && !linkedPipe) continue;
+
+    const stage = linkedPipe?.pipeline_stage;
+    const lifecycle = linkedPipe?.lifecycle_status;
+    if (resolvePipeCanvasColumn(stage, lifecycle) === "Initial Pipeline" && !isInOppCol) {
+      continue;
+    }
+
+    seenIds.add(oid);
+    seenItemIds.add(oid);
+    if (resolvedLeadId) seenIds.add(String(resolvedLeadId));
+    if (linkedPipe?.pipeline_id) seenPipeIds.add(String(linkedPipe.pipeline_id));
+    markMatchingPipesSeen(oid, resolvedLeadId);
+
+    if (!isClosedPipeDeal(stage, lifecycle)) {
+      activeDealsCount += 1;
+    }
+  }
+
+  for (const lid of oppColLeadIds) {
+    if (seenIds.has(lid) || !leadById.has(lid)) continue;
+    const promoOppId = promoOppByLeadId.get(lid) || mqlPromoOppByLeadId.get(lid);
+    const linkedPipe = pipeByKey.get(lid) || (promoOppId ? pipeByKey.get(promoOppId) : undefined);
+    const resolvedItemId = String(linkedPipe?.opportunity_id || promoOppId || lid);
+    if (seenItemIds.has(resolvedItemId) || seenItemIds.has(lid)) {
+      markMatchingPipesSeen(linkedPipe?.opportunity_id || promoOppId, lid);
+      continue;
+    }
+    seenIds.add(lid);
+    seenItemIds.add(resolvedItemId);
+    if (linkedPipe?.pipeline_id) seenPipeIds.add(String(linkedPipe.pipeline_id));
+    markMatchingPipesSeen(linkedPipe?.opportunity_id || promoOppId, lid);
+
+    if (!isClosedPipeDeal(linkedPipe?.pipeline_stage, linkedPipe?.lifecycle_status)) {
+      activeDealsCount += 1;
+    }
+  }
+
+  for (const p of scopedPipes) {
+    const pid = String(p.pipeline_id || "");
+    const isCreated = isCreatedPipeSource(p);
+    const candidateId = isCreated ? pid : String(p.opportunity_id || pid);
+    const resolvedLeadId =
+      p.lead_id ||
+      (p.opportunity_id
+        ? promoLeadByOppId.get(String(p.opportunity_id)) ||
+          mqlPromoLeadByOppId.get(String(p.opportunity_id))
+        : undefined);
+
+    if (
+      seenPipeIds.has(pid) ||
+      seenItemIds.has(candidateId) ||
+      (resolvedLeadId && seenIds.has(String(resolvedLeadId)))
+    ) {
+      continue;
+    }
+
+    const isInOppCol = Boolean(resolvedLeadId && oppColLeadIds.has(String(resolvedLeadId)));
+    if (isCreated) {
+      if (!isCreatedPipeReady(p, assessmentPipeSet.has(pid), handoverByPipeId.get(pid))) {
+        continue;
+      }
+    } else if (
+      resolvePipeCanvasColumn(p.pipeline_stage, p.lifecycle_status) === "Initial Pipeline" &&
+      !isInOppCol
+    ) {
+      continue;
+    }
+
+    seenItemIds.add(candidateId);
+    seenPipeIds.add(pid);
+    markMatchingPipesSeen(p.opportunity_id, resolvedLeadId);
+
+    if (!isClosedPipeDeal(p.pipeline_stage, p.lifecycle_status)) {
+      activeDealsCount += 1;
+    }
+  }
+
+  return {
+    gtmos_campaigns_quantity_used: scopedStrategies.length,
+    leads_quantity_used: scopedLeads.length,
+    pipeline_opportunities_quantity_used: activeDealsCount,
+    ve_business_case_quantity_used: null
+  };
 };
 
 const isBootstrapSuperAdminEmail = (email: string | null | undefined): boolean => {
@@ -191,8 +566,6 @@ const seedDefaultOrgEntitlements = async (
     planName?: string;
     rpmLimit?: number;
     rpdLimit?: number;
-    inTpmLimit?: number;
-    outTpmLimit?: number;
     aiCreditPool?: number;
     enabledEngines?: Record<string, boolean>;
   }
@@ -220,8 +593,6 @@ const seedDefaultOrgEntitlements = async (
         retention_days: retention,
         org_rpm_limit: params.rpmLimit ?? DEFAULT_LIMITS.rpm_limit,
         org_rpd_limit: params.rpdLimit ?? DEFAULT_LIMITS.rpd_limit,
-        org_in_tpm_limit: params.inTpmLimit ?? DEFAULT_LIMITS.in_tpm_limit,
-        org_out_tpm_limit: params.outTpmLimit ?? DEFAULT_LIMITS.out_tpm_limit,
         org_ai_credit_pool:
           params.aiCreditPool ?? (params.orgType === "Enterprise" ? 1000 : 100),
         created_by: params.ownerUserId || null,
@@ -316,8 +687,6 @@ const ensureBackendProvisionedUser = async (
     apiUsageQuota?: number;
     rpmLimit?: number;
     rpdLimit?: number;
-    inTpmLimit?: number;
-    outTpmLimit?: number;
     expirationDate?: string | null;
     invitedBy?: string | null;
     allowBootstrapAdmin?: boolean;
@@ -445,8 +814,6 @@ const ensureBackendProvisionedUser = async (
               : DEFAULT_LIMITS.api_usage_quota,
         rpm_limit: params.rpmLimit ?? DEFAULT_LIMITS.rpm_limit,
         rpd_limit: params.rpdLimit ?? DEFAULT_LIMITS.rpd_limit,
-        in_tpm_limit: params.inTpmLimit ?? DEFAULT_LIMITS.in_tpm_limit,
-        out_tpm_limit: params.outTpmLimit ?? DEFAULT_LIMITS.out_tpm_limit,
         organization_type: orgType,
         expiration_date: params.expirationDate ?? null,
         updated_at: new Date().toISOString()
@@ -1080,7 +1447,14 @@ serve(async (req: Request) => {
         return jsonResponse({ error: verdict.message, code: verdict.code }, 403);
       }
 
-      const orgCtx = await loadUserOrganizationContextPayload(adminSupabase, auth.user.id, targetOrgId);
+      const [orgCtx, engineDs] = await Promise.all([
+        loadUserOrganizationContextPayload(adminSupabase, auth.user.id, targetOrgId),
+        fetchEngineQuantitiesDatasets(adminSupabase, targetOrgId)
+      ]);
+      const engineUsed = computeEngineQuantitiesUsedForScope(engineDs, {
+        orgId: targetOrgId,
+        userId: auth.user.id
+      });
 
       const role = sanitizeRole(
         provisioned.revosProfile?.role || provisioned.profile?.role || "free_user"
@@ -1095,7 +1469,12 @@ serve(async (req: Request) => {
           role,
           created_at: provisioned.profile?.created_at || auth.user.created_at
         },
-        revos_profile: provisioned.revosProfile || null,
+        revos_profile: provisioned.revosProfile
+          ? {
+              ...provisioned.revosProfile,
+              ...engineUsed
+            }
+          : null,
         organization: orgCtx.activeOrg
           ? {
               id: orgCtx.activeOrg.id,
@@ -1109,7 +1488,12 @@ serve(async (req: Request) => {
         available_organizations: orgCtx.availableOrganizations,
         org_role_keys: orgCtx.orgRoleKeys,
         org_permissions: orgCtx.orgPermissions,
-        subscription: orgCtx.subscription,
+        subscription: orgCtx.subscription
+          ? {
+              ...orgCtx.subscription,
+              ...engineUsed
+            }
+          : null,
         engine_entitlements: orgCtx.engineEntitlements,
         license_allocated: orgCtx.licenseAllocated,
         account_status: provisioned.revosProfile?.account_status || "active",
@@ -1166,7 +1550,7 @@ serve(async (req: Request) => {
         }
       }
 
-      const [orgCtx, { data: settings }, { data: creditDefs }] = await Promise.all([
+      const [orgCtx, { data: settings }, { data: creditDefs }, engineDs] = await Promise.all([
         loadUserOrganizationContextPayload(adminSupabase, auth.user.id, requestedOrgId),
         adminSupabase
           .from("platform_entitlement_settings")
@@ -1176,13 +1560,23 @@ serve(async (req: Request) => {
         adminSupabase
           .from("ai_credit_definitions")
           .select("*")
-          .order("updated_at", { ascending: false })
+          .order("updated_at", { ascending: false }),
+        fetchEngineQuantitiesDatasets(adminSupabase, requestedOrgId)
       ]);
+      const engineUsed = computeEngineQuantitiesUsedForScope(engineDs, {
+        orgId: requestedOrgId,
+        userId: auth.user.id
+      });
 
       return jsonResponse({
         status: "ok",
         organization: orgCtx.activeOrg,
-        subscription: orgCtx.subscription,
+        subscription: orgCtx.subscription
+          ? {
+              ...orgCtx.subscription,
+              ...engineUsed
+            }
+          : null,
         engine_entitlements: orgCtx.engineEntitlements,
         license_allocated: orgCtx.licenseAllocated,
         platform_settings: settings || {
@@ -1480,12 +1874,16 @@ serve(async (req: Request) => {
     // 4a. LIST IDENTITIES
     // -------------------------------------------------------------------------
     if (action === "list-identities") {
+      const currentPtMonth = getPtMonthStr();
       const [
         { data: profiles },
         { data: revosProfiles },
         { data: organizations },
         { data: memberships },
         { data: entitlements },
+        { data: subscriptions },
+        { data: creditDefs },
+        engineDs,
         authUsersRes
       ] = await Promise.all([
         adminSupabase.from("profiles").select("*"),
@@ -1493,6 +1891,9 @@ serve(async (req: Request) => {
         adminSupabase.from("organizations").select("*"),
         adminSupabase.from("organization_memberships").select("*"),
         adminSupabase.from("user_entitlements").select("*"),
+        adminSupabase.from("organization_subscriptions").select("*"),
+        adminSupabase.from("ai_credit_definitions").select("*").order("updated_at", { ascending: false }),
+        fetchEngineQuantitiesDatasets(adminSupabase, null),
         adminSupabase.auth.admin.listUsers({ perPage: 500 })
       ]);
 
@@ -1500,6 +1901,69 @@ serve(async (req: Request) => {
       const orgMap = new Map<string, any>((organizations || []).map((o: any) => [o.id, o]));
       const profileMap = new Map<string, any>((profiles || []).map((p: any) => [p.id, p]));
       const revosMap = new Map<string, any>((revosProfiles || []).map((rp: any) => [rp.id, rp]));
+      const subByOrg = new Map<string, any>((subscriptions || []).map((s: any) => [s.organization_id, s]));
+      const orgUsedCache = new Map<string, ReturnType<typeof computeEngineQuantitiesUsedForScope>>();
+      const getOrgUsed = (oid: string) => {
+        if (!orgUsedCache.has(oid)) {
+          orgUsedCache.set(oid, computeEngineQuantitiesUsedForScope(engineDs, { orgId: oid }));
+        }
+        return orgUsedCache.get(oid)!;
+      };
+
+      // Lazy calendar-month PST rollover reset for any stale org subscription rows
+      const staleOrgIds = (subscriptions || [])
+        .filter((s: any) => s.ai_credit_reset_month && s.ai_credit_reset_month !== currentPtMonth)
+        .map((s: any) => s.organization_id)
+        .filter(Boolean);
+      if (staleOrgIds.length > 0) {
+        try {
+          await adminSupabase
+            .from("organization_subscriptions")
+            .update({
+              input_token_per_month: 0,
+              output_token_per_month: 0,
+              org_ai_credits_used: 0,
+              ai_credit_reset_month: currentPtMonth,
+              updated_at: new Date().toISOString()
+            })
+            .in("organization_id", staleOrgIds);
+        } catch {
+          // Non-blocking if running with partial mock tables
+        }
+      }
+
+      // Sync drifted real-used engine quantities back to organization_subscriptions
+      const syncUsedPromises: Promise<any>[] = [];
+      for (const s of subscriptions || []) {
+        if (!s?.organization_id) continue;
+        const used = getOrgUsed(String(s.organization_id));
+        if (
+          Number(s.gtmos_campaigns_quantity_used ?? -1) !== used.gtmos_campaigns_quantity_used ||
+          Number(s.leads_quantity_used ?? -1) !== used.leads_quantity_used ||
+          Number(s.pipeline_opportunities_quantity_used ?? -1) !==
+            used.pipeline_opportunities_quantity_used ||
+          (s.ve_business_case_quantity_used !== undefined && s.ve_business_case_quantity_used !== null)
+        ) {
+          syncUsedPromises.push(
+            Promise.resolve(
+              adminSupabase
+                .from("organization_subscriptions")
+                .update({
+                  gtmos_campaigns_quantity_used: used.gtmos_campaigns_quantity_used,
+                  leads_quantity_used: used.leads_quantity_used,
+                  pipeline_opportunities_quantity_used: used.pipeline_opportunities_quantity_used,
+                  ve_business_case_quantity_used: null,
+                  updated_at: new Date().toISOString()
+                })
+                .eq("organization_id", s.organization_id)
+            ).catch(() => {})
+          );
+        }
+      }
+      if (syncUsedPromises.length > 0) {
+        await Promise.all(syncUsedPromises);
+      }
+
       const memByUser = new Map<string, any>();
       for (const m of memberships || []) {
         if (m.status !== "removed" && !memByUser.has(m.user_id)) {
@@ -1525,8 +1989,23 @@ serve(async (req: Request) => {
         const au = authUsers.find((u: any) => u.id === id);
         const mem = memByUser.get(id);
         const org = rp?.org_id ? orgMap.get(rp.org_id) : mem?.organization_id ? orgMap.get(mem.organization_id) : null;
+        const sub = org?.id ? subByOrg.get(org.id) : null;
         const email = p?.email || au?.email || "";
         const role = sanitizeRole(rp?.role || p?.role || "free_user");
+        const isEnterprise = org?.org_type === "Enterprise" || rp?.organization_type === "Enterprise";
+        const createdAt = p?.created_at || rp?.created_at || au?.created_at || new Date().toISOString();
+        const expirationDate = rp?.expiration_date ? String(rp.expiration_date).slice(0, 10) : null;
+        const usage = calculateMonthlyAiCreditUsage(sub, creditDefs || [], currentPtMonth);
+        const engineUsed = org?.id
+          ? getOrgUsed(String(org.id))
+          : computeEngineQuantitiesUsedForScope(engineDs, { userId: id });
+        const aiCreditMonthlyLimit = isEnterprise
+          ? Number(sub?.org_ai_credit_pool ?? rp?.ai_credit_monthly_limit ?? 1000)
+          : Number(rp?.ai_credit_monthly_limit ?? sub?.org_ai_credit_pool ?? DEFAULT_LIMITS.ai_credit_monthly_limit);
+        const validDays =
+          rp?.valid_days !== undefined && rp?.valid_days !== null
+            ? Number(rp.valid_days)
+            : computeValidDays(expirationDate, createdAt);
 
         return {
           id,
@@ -1538,18 +2017,49 @@ serve(async (req: Request) => {
           api_usage_quota: rp?.api_usage_quota ?? DEFAULT_LIMITS.api_usage_quota,
           rpm_limit: rp?.rpm_limit ?? DEFAULT_LIMITS.rpm_limit,
           rpd_limit: rp?.rpd_limit ?? DEFAULT_LIMITS.rpd_limit,
-          in_tpm_limit: rp?.in_tpm_limit ?? DEFAULT_LIMITS.in_tpm_limit,
-          out_tpm_limit: rp?.out_tpm_limit ?? DEFAULT_LIMITS.out_tpm_limit,
-          organization_type: org?.org_type === "Enterprise" || rp?.organization_type === "Enterprise" ? "Enterprise" : "Personal",
+          ai_credit_monthly_limit: aiCreditMonthlyLimit,
+          input_token_per_month: usage.inputTokens,
+          output_token_per_month: usage.outputTokens,
+          ai_credits_consumed: usage.creditsConsumed,
+          gtmos_campaigns_quantity: Number(
+            sub?.gtmos_campaigns_quantity ?? rp?.gtmos_campaigns_quantity ?? DEFAULT_LIMITS.gtmos_campaigns_quantity
+          ),
+          leads_quantity: Number(
+            sub?.leads_quantity ?? rp?.leads_quantity ?? DEFAULT_LIMITS.leads_quantity
+          ),
+          pipeline_opportunities_quantity: Number(
+            sub?.pipeline_opportunities_quantity ??
+              rp?.pipeline_opportunities_quantity ??
+              DEFAULT_LIMITS.pipeline_opportunities_quantity
+          ),
+          ve_business_case_quantity: Number(
+            sub?.ve_business_case_quantity ??
+              rp?.ve_business_case_quantity ??
+              DEFAULT_LIMITS.ve_business_case_quantity
+          ),
+          gtmos_campaigns_quantity_used: engineUsed.gtmos_campaigns_quantity_used,
+          leads_quantity_used: engineUsed.leads_quantity_used,
+          pipeline_opportunities_quantity_used: engineUsed.pipeline_opportunities_quantity_used,
+          ve_business_case_quantity_used: null,
+          data_retention_days: Number(
+            org?.retention_days ??
+              sub?.retention_days ??
+              rp?.data_retention_days ??
+              DEFAULT_LIMITS.data_retention_days
+          ),
+          valid_days: validDays,
+          organization_type: isEnterprise ? "Enterprise" : "Personal",
           org_id: org?.id || rp?.org_id || null,
           organization_name: org?.name || null,
+          membership_id: mem?.id || null,
+          membership_role: mem?.membership_role || null,
           membership_status: mem?.status || "active",
-          expiration_date: rp?.expiration_date ? String(rp.expiration_date).slice(0, 10) : null,
+          expiration_date: expirationDate,
           suspended_at: rp?.suspended_at || null,
           terminated_at: rp?.terminated_at || null,
           email_confirmed: Boolean(au?.email_confirmed_at),
           entitlement_overrides: entByUser.get(id) || {},
-          created_at: p?.created_at || rp?.created_at || au?.created_at || new Date().toISOString()
+          created_at: createdAt
         };
       });
 
@@ -1597,8 +2107,35 @@ serve(async (req: Request) => {
       const quota = Math.max(1, Math.round(Number(body?.api_usage_quota ?? 100) || 100));
       const rpmLimit = Math.max(0, Math.round(Number(body?.rpm_limit ?? DEFAULT_LIMITS.rpm_limit) || 0));
       const rpdLimit = Math.max(0, Math.round(Number(body?.rpd_limit ?? DEFAULT_LIMITS.rpd_limit) || 0));
-      const inTpmLimit = Math.max(0, Math.round(Number(body?.in_tpm_limit ?? DEFAULT_LIMITS.in_tpm_limit) || 0));
-      const outTpmLimit = Math.max(0, Math.round(Number(body?.out_tpm_limit ?? DEFAULT_LIMITS.out_tpm_limit) || 0));
+      const aiCreditMonthlyLimit = Math.max(
+        0,
+        Number(
+          body?.ai_credit_monthly_limit ??
+            (orgType === "Enterprise" ? 1000 : DEFAULT_LIMITS.ai_credit_monthly_limit)
+        ) || 0
+      );
+      const gtmosCampaignsQty = Math.max(
+        0,
+        Math.round(Number(body?.gtmos_campaigns_quantity ?? DEFAULT_LIMITS.gtmos_campaigns_quantity) || 0)
+      );
+      const leadsQty = Math.max(
+        0,
+        Math.round(Number(body?.leads_quantity ?? DEFAULT_LIMITS.leads_quantity) || 0)
+      );
+      const pipelineOppsQty = Math.max(
+        0,
+        Math.round(
+          Number(body?.pipeline_opportunities_quantity ?? DEFAULT_LIMITS.pipeline_opportunities_quantity) || 0
+        )
+      );
+      const veBusinessCaseQty = Math.max(
+        0,
+        Math.round(Number(body?.ve_business_case_quantity ?? DEFAULT_LIMITS.ve_business_case_quantity) || 0)
+      );
+      const dataRetentionDays = Math.min(
+        3650,
+        Math.max(1, Math.round(Number(body?.data_retention_days ?? DEFAULT_LIMITS.data_retention_days) || 7))
+      );
       const expirationDate = body?.expiration_date ? String(body.expiration_date).slice(0, 10) : null;
 
       if (!email || !email.includes("@")) {
@@ -1650,7 +2187,7 @@ serve(async (req: Request) => {
         createdAuthUser = createData.user;
       }
 
-      await ensureBackendProvisionedUser(adminSupabase, {
+      const provisioned = await ensureBackendProvisionedUser(adminSupabase, {
         userId: createdAuthUser.id,
         email,
         fullName,
@@ -1663,12 +2200,12 @@ serve(async (req: Request) => {
         apiUsageQuota: quota,
         rpmLimit,
         rpdLimit,
-        inTpmLimit,
-        outTpmLimit,
         expirationDate,
         invitedBy: action === "invite-enterprise-user" ? actorUser.id : null,
         allowBootstrapAdmin: false
       });
+
+      const validDays = computeValidDays(expirationDate, createdAuthUser.created_at);
 
       // Ensure provisioned role/limits overwrite any default DB signup trigger row
       await adminSupabase.from("profiles").update({ role: requestedRole, full_name: fullName || email.split("@")[0] }).eq("id", createdAuthUser.id);
@@ -1681,13 +2218,33 @@ serve(async (req: Request) => {
           api_usage_quota: quota,
           rpm_limit: rpmLimit,
           rpd_limit: rpdLimit,
-          in_tpm_limit: inTpmLimit,
-          out_tpm_limit: outTpmLimit,
+          ai_credit_monthly_limit: aiCreditMonthlyLimit,
+          gtmos_campaigns_quantity: gtmosCampaignsQty,
+          leads_quantity: leadsQty,
+          pipeline_opportunities_quantity: pipelineOppsQty,
+          ve_business_case_quantity: veBusinessCaseQty,
+          data_retention_days: dataRetentionDays,
+          valid_days: validDays,
           organization_type: orgType,
           expiration_date: expirationDate,
           updated_at: new Date().toISOString()
         })
         .eq("id", createdAuthUser.id);
+
+      if (provisioned?.orgId) {
+        await adminSupabase
+          .from("organization_subscriptions")
+          .update({
+            org_ai_credit_pool: aiCreditMonthlyLimit,
+            gtmos_campaigns_quantity: gtmosCampaignsQty,
+            leads_quantity: leadsQty,
+            pipeline_opportunities_quantity: pipelineOppsQty,
+            ve_business_case_quantity: veBusinessCaseQty,
+            retention_days: dataRetentionDays,
+            updated_at: new Date().toISOString()
+          })
+          .eq("organization_id", provisioned.orgId);
+      }
 
       await recordAuthAudit(adminSupabase, {
         actorUserId: actorUser.id,
@@ -1739,8 +2296,6 @@ serve(async (req: Request) => {
       const quota = Math.max(1, Math.round(Number(body?.api_usage_quota ?? 100) || 100));
       const rpmLimit = Math.max(0, Math.round(Number(body?.rpm_limit ?? DEFAULT_LIMITS.rpm_limit) || 0));
       const rpdLimit = Math.max(0, Math.round(Number(body?.rpd_limit ?? DEFAULT_LIMITS.rpd_limit) || 0));
-      const inTpmLimit = Math.max(0, Math.round(Number(body?.in_tpm_limit ?? DEFAULT_LIMITS.in_tpm_limit) || 0));
-      const outTpmLimit = Math.max(0, Math.round(Number(body?.out_tpm_limit ?? DEFAULT_LIMITS.out_tpm_limit) || 0));
       const orgType: "Personal" | "Enterprise" =
         body?.organization_type === "Enterprise" ? "Enterprise" : "Personal";
       const expirationDate = body?.expiration_date ? String(body.expiration_date).slice(0, 10) : null;
@@ -1762,19 +2317,86 @@ serve(async (req: Request) => {
 
       const { data: revosExisting } = await adminSupabase
         .from("revos_profiles")
-        .select("org_id")
+        .select("*")
+        .eq("id", targetId)
+        .maybeSingle();
+
+      const { data: profileMeta } = await adminSupabase
+        .from("profiles")
+        .select("created_at")
         .eq("id", targetId)
         .maybeSingle();
 
       const targetOrgId = body?.org_id || revosExisting?.org_id || null;
+      const aiCreditMonthlyLimit =
+        body?.ai_credit_monthly_limit !== undefined
+          ? Math.max(0, Number(body.ai_credit_monthly_limit) || 0)
+          : Number(revosExisting?.ai_credit_monthly_limit ?? (orgType === "Enterprise" ? 1000 : DEFAULT_LIMITS.ai_credit_monthly_limit));
+      const gtmosCampaignsQty =
+        body?.gtmos_campaigns_quantity !== undefined
+          ? Math.max(0, Math.round(Number(body.gtmos_campaigns_quantity) || 0))
+          : Number(revosExisting?.gtmos_campaigns_quantity ?? DEFAULT_LIMITS.gtmos_campaigns_quantity);
+      const leadsQty =
+        body?.leads_quantity !== undefined
+          ? Math.max(0, Math.round(Number(body.leads_quantity) || 0))
+          : Number(revosExisting?.leads_quantity ?? DEFAULT_LIMITS.leads_quantity);
+      const pipelineOppsQty =
+        body?.pipeline_opportunities_quantity !== undefined
+          ? Math.max(0, Math.round(Number(body.pipeline_opportunities_quantity) || 0))
+          : Number(revosExisting?.pipeline_opportunities_quantity ?? DEFAULT_LIMITS.pipeline_opportunities_quantity);
+      const veBusinessCaseQty =
+        body?.ve_business_case_quantity !== undefined
+          ? Math.max(0, Math.round(Number(body.ve_business_case_quantity) || 0))
+          : Number(revosExisting?.ve_business_case_quantity ?? DEFAULT_LIMITS.ve_business_case_quantity);
+      const dataRetentionDays =
+        body?.data_retention_days !== undefined
+          ? Math.min(3650, Math.max(1, Math.round(Number(body.data_retention_days) || 7)))
+          : Number(revosExisting?.data_retention_days ?? DEFAULT_LIMITS.data_retention_days);
+      const validDays = computeValidDays(
+        expirationDate,
+        profileMeta?.created_at || revosExisting?.created_at || new Date().toISOString()
+      );
+
       if (targetOrgId) {
         await adminSupabase
           .from("organizations")
           .update({
             org_type: orgType,
+            retention_days: dataRetentionDays,
             updated_at: new Date().toISOString()
           })
           .eq("id", targetOrgId);
+
+        const { data: existingSub } = await adminSupabase
+          .from("organization_subscriptions")
+          .select("*")
+          .eq("organization_id", targetOrgId)
+          .maybeSingle();
+
+        await adminSupabase.from("organization_subscriptions").upsert(
+          {
+            organization_id: targetOrgId,
+            plan_code:
+              existingSub?.plan_code ||
+              (orgType === "Enterprise" ? "enterprise_standard" : "personal_free"),
+            plan_name:
+              existingSub?.plan_name ||
+              (orgType === "Enterprise" ? "Enterprise Standard" : "Personal Workspace"),
+            status: existingSub?.status || "active",
+            purchased_licenses:
+              existingSub?.purchased_licenses ?? (orgType === "Enterprise" ? 25 : 1),
+            retention_days: dataRetentionDays,
+            org_rpm_limit: existingSub?.org_rpm_limit ?? rpmLimit,
+            org_rpd_limit: existingSub?.org_rpd_limit ?? rpdLimit,
+            org_ai_credit_pool: aiCreditMonthlyLimit,
+            gtmos_campaigns_quantity: gtmosCampaignsQty,
+            leads_quantity: leadsQty,
+            pipeline_opportunities_quantity: pipelineOppsQty,
+            ve_business_case_quantity: veBusinessCaseQty,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: "organization_id" }
+        );
       }
 
       const { error: revosUpsertErr } = await adminSupabase.from("revos_profiles").upsert(
@@ -1788,8 +2410,13 @@ serve(async (req: Request) => {
           api_usage_quota: quota,
           rpm_limit: rpmLimit,
           rpd_limit: rpdLimit,
-          in_tpm_limit: inTpmLimit,
-          out_tpm_limit: outTpmLimit,
+          ai_credit_monthly_limit: aiCreditMonthlyLimit,
+          gtmos_campaigns_quantity: gtmosCampaignsQty,
+          leads_quantity: leadsQty,
+          pipeline_opportunities_quantity: pipelineOppsQty,
+          ve_business_case_quantity: veBusinessCaseQty,
+          data_retention_days: dataRetentionDays,
+          valid_days: validDays,
           organization_type: orgType,
           expiration_date: expirationDate,
           updated_at: new Date().toISOString()
@@ -1973,14 +2600,16 @@ serve(async (req: Request) => {
     // 4g. SCHEDULED LIFECYCLE MAINTENANCE TRIGGER
     // -------------------------------------------------------------------------
     if (action === "run-lifecycle-maintenance") {
-      const [{ data: expiredCount }, { data: purgedCount }] = await Promise.all([
+      const [{ data: expiredCount }, { data: purgedCount }, { data: monthlyResetCount }] = await Promise.all([
         adminSupabase.rpc("process_expired_revos_accounts"),
-        adminSupabase.rpc("purge_terminated_revos_accounts")
+        adminSupabase.rpc("purge_terminated_revos_accounts"),
+        adminSupabase.rpc("reset_monthly_org_ai_credits")
       ]);
       return jsonResponse({
         status: "ok",
         expired_accounts_updated: expiredCount ?? 0,
-        purged_accounts_deleted: purgedCount ?? 0
+        purged_accounts_deleted: purgedCount ?? 0,
+        monthly_ai_credits_reset: monthlyResetCount ?? 0
       });
     }
 
@@ -1989,13 +2618,15 @@ serve(async (req: Request) => {
     //     (Strictly RevOS Admin / Super Admin — Zero Tenant Business Data)
     // -------------------------------------------------------------------------
     if (action === "get-platform-entitlement-config") {
+      const currentPtMonth = getPtMonthStr();
       const [
         { data: settings },
         { data: creditDefs },
         { data: organizations },
         { data: subscriptions },
         { data: engineEntitlements },
-        { data: licenseAllocations }
+        { data: licenseAllocations },
+        engineDs
       ] = await Promise.all([
         adminSupabase
           .from("platform_entitlement_settings")
@@ -2009,7 +2640,8 @@ serve(async (req: Request) => {
         adminSupabase.from("organizations").select("*").order("created_at", { ascending: false }),
         adminSupabase.from("organization_subscriptions").select("*"),
         adminSupabase.from("organization_engine_entitlements").select("*"),
-        adminSupabase.from("membership_license_allocations").select("id, organization_id, status")
+        adminSupabase.from("membership_license_allocations").select("id, organization_id, status"),
+        fetchEngineQuantitiesDatasets(adminSupabase, null)
       ]);
 
       return jsonResponse({
@@ -2019,13 +2651,24 @@ serve(async (req: Request) => {
           default_expiration_retention_days: 7,
           enterprise_custom_retention_enabled: true,
           default_personal_rpm_limit: DEFAULT_LIMITS.rpm_limit,
-          default_personal_rpd_limit: DEFAULT_LIMITS.rpd_limit,
-          default_personal_in_tpm_limit: DEFAULT_LIMITS.in_tpm_limit,
-          default_personal_out_tpm_limit: DEFAULT_LIMITS.out_tpm_limit
+          default_personal_rpd_limit: DEFAULT_LIMITS.rpd_limit
         },
         ai_credit_definitions: creditDefs || [],
         organizations: (organizations || []).map((o: any) => {
-          const sub = (subscriptions || []).find((s: any) => s.organization_id === o.id) || null;
+          const rawSub = (subscriptions || []).find((s: any) => s.organization_id === o.id) || null;
+          const engineUsed = computeEngineQuantitiesUsedForScope(engineDs, { orgId: o.id });
+          let sub = rawSub;
+          if (rawSub) {
+            const usage = calculateMonthlyAiCreditUsage(rawSub, creditDefs || [], currentPtMonth);
+            sub = {
+              ...rawSub,
+              input_token_per_month: usage.inputTokens,
+              output_token_per_month: usage.outputTokens,
+              org_ai_credits_used: usage.creditsConsumed,
+              ai_credit_reset_month: currentPtMonth,
+              ...engineUsed
+            };
+          }
           const engines = (engineEntitlements || []).filter((e: any) => e.organization_id === o.id);
           const activeSeats = (licenseAllocations || []).filter(
             (l: any) => l.organization_id === o.id && l.status === "active"
@@ -2048,8 +2691,6 @@ serve(async (req: Request) => {
       const customRetentionEnabled = body?.enterprise_custom_retention_enabled !== false;
       const defaultRpm = Math.max(0, Math.round(Number(body?.default_personal_rpm_limit ?? DEFAULT_LIMITS.rpm_limit) || 0));
       const defaultRpd = Math.max(0, Math.round(Number(body?.default_personal_rpd_limit ?? DEFAULT_LIMITS.rpd_limit) || 0));
-      const defaultInTpm = Math.max(0, Math.round(Number(body?.default_personal_in_tpm_limit ?? DEFAULT_LIMITS.in_tpm_limit) || 0));
-      const defaultOutTpm = Math.max(0, Math.round(Number(body?.default_personal_out_tpm_limit ?? DEFAULT_LIMITS.out_tpm_limit) || 0));
 
       const { data: savedSettings, error: setErr } = await adminSupabase
         .from("platform_entitlement_settings")
@@ -2060,8 +2701,6 @@ serve(async (req: Request) => {
             enterprise_custom_retention_enabled: customRetentionEnabled,
             default_personal_rpm_limit: defaultRpm,
             default_personal_rpd_limit: defaultRpd,
-            default_personal_in_tpm_limit: defaultInTpm,
-            default_personal_out_tpm_limit: defaultOutTpm,
             updated_by: actorUser.id,
             updated_at: new Date().toISOString()
           },
@@ -2182,8 +2821,6 @@ serve(async (req: Request) => {
       const purchasedLicenses = Math.max(1, Math.round(Number(body?.purchased_licenses ?? 25) || 25));
       const orgRpm = Math.max(0, Math.round(Number(body?.org_rpm_limit ?? 60) || 60));
       const orgRpd = Math.max(0, Math.round(Number(body?.org_rpd_limit ?? 10000) || 10000));
-      const orgInTpm = Math.max(0, Math.round(Number(body?.org_in_tpm_limit ?? 1000000) || 1000000));
-      const orgOutTpm = Math.max(0, Math.round(Number(body?.org_out_tpm_limit ?? 250000) || 250000));
       const orgCreditPool = Math.max(0, Number(body?.org_ai_credit_pool ?? 5000) || 5000);
       const planCode = String(body?.plan_code || "enterprise_standard").trim() || "enterprise_standard";
       const planName = String(body?.plan_name || "Enterprise Standard").trim() || "Enterprise Standard";
@@ -2271,8 +2908,6 @@ serve(async (req: Request) => {
         accountStatus: "active",
         rpmLimit: orgRpm,
         rpdLimit: orgRpd,
-        inTpmLimit: orgInTpm,
-        outTpmLimit: orgOutTpm,
         allowBootstrapAdmin: false
       });
 
@@ -2327,8 +2962,6 @@ serve(async (req: Request) => {
         planName,
         rpmLimit: orgRpm,
         rpdLimit: orgRpd,
-        inTpmLimit: orgInTpm,
-        outTpmLimit: orgOutTpm,
         aiCreditPool: orgCreditPool,
         enabledEngines
       });
@@ -2471,18 +3104,26 @@ serve(async (req: Request) => {
           body?.org_rpd_limit !== undefined
             ? Math.max(0, Math.round(Number(body.org_rpd_limit) || 0))
             : existingSub?.org_rpd_limit ?? DEFAULT_LIMITS.rpd_limit,
-        org_in_tpm_limit:
-          body?.org_in_tpm_limit !== undefined
-            ? Math.max(0, Math.round(Number(body.org_in_tpm_limit) || 0))
-            : existingSub?.org_in_tpm_limit ?? DEFAULT_LIMITS.in_tpm_limit,
-        org_out_tpm_limit:
-          body?.org_out_tpm_limit !== undefined
-            ? Math.max(0, Math.round(Number(body.org_out_tpm_limit) || 0))
-            : existingSub?.org_out_tpm_limit ?? DEFAULT_LIMITS.out_tpm_limit,
         org_ai_credit_pool:
           body?.org_ai_credit_pool !== undefined
             ? Math.max(0, Number(body.org_ai_credit_pool) || 0)
             : existingSub?.org_ai_credit_pool ?? 1000,
+        gtmos_campaigns_quantity:
+          body?.gtmos_campaigns_quantity !== undefined
+            ? Math.max(0, Math.round(Number(body.gtmos_campaigns_quantity) || 0))
+            : existingSub?.gtmos_campaigns_quantity ?? DEFAULT_LIMITS.gtmos_campaigns_quantity,
+        leads_quantity:
+          body?.leads_quantity !== undefined
+            ? Math.max(0, Math.round(Number(body.leads_quantity) || 0))
+            : existingSub?.leads_quantity ?? DEFAULT_LIMITS.leads_quantity,
+        pipeline_opportunities_quantity:
+          body?.pipeline_opportunities_quantity !== undefined
+            ? Math.max(0, Math.round(Number(body.pipeline_opportunities_quantity) || 0))
+            : existingSub?.pipeline_opportunities_quantity ?? DEFAULT_LIMITS.pipeline_opportunities_quantity,
+        ve_business_case_quantity:
+          body?.ve_business_case_quantity !== undefined
+            ? Math.max(0, Math.round(Number(body.ve_business_case_quantity) || 0))
+            : existingSub?.ve_business_case_quantity ?? DEFAULT_LIMITS.ve_business_case_quantity,
         expires_at: body?.expires_at !== undefined ? (body.expires_at || null) : existingSub?.expires_at ?? null,
         updated_at: new Date().toISOString()
       };

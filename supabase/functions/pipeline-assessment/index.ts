@@ -2826,7 +2826,7 @@ const enforceGeminiQuotaAccess = async (
     try {
       const { data: revosProfile, error: rpErr } = await supabase
         .from('revos_profiles')
-        .select('is_active, account_status, expiration_date, rpm_limit, rpd_limit, in_tpm_limit, out_tpm_limit, org_id, organization_type')
+        .select('is_active, account_status, expiration_date, rpm_limit, rpd_limit, org_id, organization_type')
         .eq('id', uid)
         .maybeSingle();
 
@@ -2944,8 +2944,13 @@ const enforceGeminiQuotaAccess = async (
         }
 
         if (!verdict && orgType === 'Enterprise' && orgSubscription) {
+          const currentPtMonth = getPtCalendarDateStr(new Date()).slice(0, 7);
+          const isStaleMonth = Boolean(
+            orgSubscription.ai_credit_reset_month &&
+            orgSubscription.ai_credit_reset_month !== currentPtMonth
+          );
           const creditPool = Number(orgSubscription.org_ai_credit_pool ?? 0);
-          const creditsUsed = Number(orgSubscription.org_ai_credits_used ?? 0);
+          const creditsUsed = isStaleMonth ? 0 : Number(orgSubscription.org_ai_credits_used ?? 0);
           if (creditPool > 0 && creditsUsed >= creditPool) {
             verdict = {
               allowed: false,
@@ -2997,8 +3002,6 @@ const enforceGeminiQuotaAccess = async (
 
         let rpm = 0;
         let rpd = 0;
-        let inputTpm = 0;
-        let outputTpm = 0;
 
         if (Array.isArray(buckets) && buckets.length > 0) {
           for (const b of buckets) {
@@ -3007,8 +3010,6 @@ const enforceGeminiQuotaAccess = async (
               rpd += Number(b.request_count || 0);
             } else if (b.window_type === 'minute' && Math.abs(wMs - minuteStartMs) < 1000) {
               rpm += Number(b.request_count || 0);
-              inputTpm += Number(b.input_tokens || 0);
-              outputTpm += Number(b.output_tokens || 0);
             }
           }
         } else if (Array.isArray(logs)) {
@@ -3019,8 +3020,6 @@ const enforceGeminiQuotaAccess = async (
             rpd += 1;
             if (Math.floor(cMs / 60000) * 60000 === minuteStartMs) {
               rpm += 1;
-              inputTpm += Math.max(0, Number(row.input_tokens || 0));
-              outputTpm += Math.max(0, Number(row.output_tokens || 0));
             }
           }
         }
@@ -3032,14 +3031,6 @@ const enforceGeminiQuotaAccess = async (
         const rpdLimit = Math.max(
           0,
           Number(useOrgPool && orgSubscription?.org_rpd_limit !== undefined ? orgSubscription.org_rpd_limit : revosProfile.rpd_limit ?? 1500)
-        );
-        const inTpmLimit = Math.max(
-          0,
-          Number(useOrgPool && orgSubscription?.org_in_tpm_limit !== undefined ? orgSubscription.org_in_tpm_limit : revosProfile.in_tpm_limit ?? 250000)
-        );
-        const outTpmLimit = Math.max(
-          0,
-          Number(useOrgPool && orgSubscription?.org_out_tpm_limit !== undefined ? orgSubscription.org_out_tpm_limit : revosProfile.out_tpm_limit ?? 50000)
         );
         const nextMinuteSec = Math.max(1, Math.ceil((minuteStartMs + 60000 - now.getTime()) / 1000));
 
@@ -3066,30 +3057,6 @@ const enforceGeminiQuotaAccess = async (
             reset_at: getPtDayStartIsoForQuota(new Date(now.getTime() + 86400000)),
             retry_after_seconds: 3600,
             message: `Daily RPD limit reached (${rpd} / ${rpdLimit} requests today). Gemini reasoning will resume after the 00:00 PT reset.`
-          };
-        } else if (inputTpm >= inTpmLimit) {
-          verdict = {
-            allowed: false,
-            http_status: 429,
-            code: 'QUOTA_EXCEEDED',
-            limit_type: 'in_tpm',
-            used: inputTpm,
-            limit: inTpmLimit,
-            reset_at: nextMinuteIso,
-            retry_after_seconds: nextMinuteSec,
-            message: `IN-TPM limit reached (${inputTpm} / ${inTpmLimit} input tokens this minute). Gemini reasoning will be available after the minute reset.`
-          };
-        } else if (outputTpm >= outTpmLimit) {
-          verdict = {
-            allowed: false,
-            http_status: 429,
-            code: 'QUOTA_EXCEEDED',
-            limit_type: 'out_tpm',
-            used: outputTpm,
-            limit: outTpmLimit,
-            reset_at: nextMinuteIso,
-            retry_after_seconds: nextMinuteSec,
-            message: `OUT-TPM limit reached (${outputTpm} / ${outTpmLimit} output tokens this minute). Gemini reasoning will be available after the minute reset.`
           };
         } else {
           verdict = { allowed: true };

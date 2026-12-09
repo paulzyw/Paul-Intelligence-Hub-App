@@ -94,8 +94,6 @@ export function RevOSProvider({ children }: { children: React.ReactNode }) {
       api_usage_quota: subscription?.org_ai_credit_pool || 100,
       rpm_limit: subscription?.org_rpm_limit,
       rpd_limit: subscription?.org_rpd_limit,
-      in_tpm_limit: subscription?.org_in_tpm_limit,
-      out_tpm_limit: subscription?.org_out_tpm_limit,
       organization_type: organization?.org_type || 'Personal',
       created_at: authProfile.created_at
     };

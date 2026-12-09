@@ -1009,7 +1009,7 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
               </div>
 
               {subscription && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] font-mono">
+                <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] font-mono">
                   <div className="p-2 rounded-lg bg-bg-primary/40 border border-border/60">
                     <span className="text-text-secondary block text-[9px]">RPM</span>
                     <span className="font-bold tabular-nums">{subscription.org_rpm_limit}</span>
@@ -1017,14 +1017,6 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
                   <div className="p-2 rounded-lg bg-bg-primary/40 border border-border/60">
                     <span className="text-text-secondary block text-[9px]">RPD</span>
                     <span className="font-bold tabular-nums">{subscription.org_rpd_limit}</span>
-                  </div>
-                  <div className="p-2 rounded-lg bg-bg-primary/40 border border-border/60">
-                    <span className="text-text-secondary block text-[9px]">IN-TPM</span>
-                    <span className="font-bold tabular-nums">{subscription.org_in_tpm_limit.toLocaleString()}</span>
-                  </div>
-                  <div className="p-2 rounded-lg bg-bg-primary/40 border border-border/60">
-                    <span className="text-text-secondary block text-[9px]">OUT-TPM</span>
-                    <span className="font-bold tabular-nums">{subscription.org_out_tpm_limit.toLocaleString()}</span>
                   </div>
                 </div>
               )}

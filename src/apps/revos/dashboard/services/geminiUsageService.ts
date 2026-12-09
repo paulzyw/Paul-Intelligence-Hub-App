@@ -6,12 +6,16 @@ import {
 import {
   ENGINE_DISPLAY_LABELS,
   GeminiResetTimeInfo,
+  MonthlyAiCreditResetInfo,
   TRACKED_REVOS_ENGINES,
   TrackedRevOSEngine,
+  formatAiCreditCount,
   formatCompactTokenCount,
   formatCountdownDuration,
   getCurrentGoogleAiStudioDayStart,
+  getCurrentPtMonthString,
   getGoogleResetTimeInfo,
+  getMonthlyAiCreditResetInfo,
   getNextGoogleAiStudioResetInstant,
   getPtCalendarDateString,
   isRevOSAccountActive,
@@ -21,16 +25,19 @@ import {
 export {
   ENGINE_DISPLAY_LABELS,
   TRACKED_REVOS_ENGINES,
+  formatAiCreditCount,
   formatCompactTokenCount,
   formatCountdownDuration,
   getCurrentGoogleAiStudioDayStart,
+  getCurrentPtMonthString,
   getGoogleResetTimeInfo,
+  getMonthlyAiCreditResetInfo,
   getNextGoogleAiStudioResetInstant,
   getPtCalendarDateString,
   isRevOSAccountActive,
   isWithinExpirationDate
 };
-export type { GeminiResetTimeInfo, TrackedRevOSEngine };
+export type { GeminiResetTimeInfo, MonthlyAiCreditResetInfo, TrackedRevOSEngine };
 
 export interface GeminiEngineUsageBreakdown {
   engine: TrackedRevOSEngine;
@@ -43,21 +50,20 @@ export interface GeminiEngineUsageBreakdown {
 export const DEFAULT_GEMINI_LIMITS = {
   rpmLimit: 15,
   rpdLimit: 1500,
-  inTpmLimit: 250000,
-  outTpmLimit: 50000
+  aiCreditMonthlyLimit: 100
 } as const;
 
 export interface GeminiUsageSnapshot {
   userId: string | null;
   fetchedAt: string;
   rpm: number;
-  inputTpm: number;
-  outputTpm: number;
   rpd: number;
   rpmLimit: number;
   rpdLimit: number;
-  inTpmLimit: number;
-  outTpmLimit: number;
+  aiCreditsConsumed: number;
+  aiCreditMonthlyLimit: number;
+  inputTokenPerMonth: number;
+  outputTokenPerMonth: number;
   organizationType: 'Personal' | 'Enterprise';
   expirationDate: string | null;
   isLicenseActive: boolean;
@@ -65,8 +71,6 @@ export interface GeminiUsageSnapshot {
   dailyInputTokens: number;
   dailyOutputTokens: number;
   peakRpmToday: number;
-  peakInputTpmToday: number;
-  peakOutputTpmToday: number;
   currentMinuteStartIso: string;
   ptDayStartIso: string;
   nextPtResetIso: string;
@@ -75,6 +79,11 @@ export interface GeminiUsageSnapshot {
   localResetFullLabel: string;
   localTimeZone: string;
   countdownLabel: string;
+  nextMonthlyResetIso: string;
+  ptMonthResetLabel: string;
+  localMonthResetLabel: string;
+  daysUntilMonthlyReset: number;
+  monthlyDaysLabel: string;
   byEngineToday: GeminiEngineUsageBreakdown[];
   telemetryReady: boolean;
   organizationId?: string | null;
@@ -83,7 +92,43 @@ export interface GeminiUsageSnapshot {
   orgAiCreditsUsed?: number | null;
 }
 
+function computeMonthlyCreditsFromUsage(
+  orgSub: any,
+  creditDefs: any[],
+  currentPtMonth: string
+): { inputTokens: number; outputTokens: number; creditsConsumed: number } {
+  const isStaleMonth = Boolean(
+    orgSub?.ai_credit_reset_month && orgSub.ai_credit_reset_month !== currentPtMonth
+  );
+  if (isStaleMonth) {
+    return { inputTokens: 0, outputTokens: 0, creditsConsumed: 0 };
+  }
 
+  const inputTokens = Math.max(0, Number(orgSub?.input_token_per_month || 0));
+  const outputTokens = Math.max(0, Number(orgSub?.output_token_per_month || 0));
+  const activeDef =
+    (creditDefs || []).find((d: any) => Number(d?.one_unit_credit_equivalent || 0) > 0) || null;
+
+  if (activeDef && (inputTokens > 0 || outputTokens > 0)) {
+    const inPrice = Math.max(0, Number(activeDef.input_token_price_per_million || 0));
+    const outPrice = Math.max(0, Number(activeDef.output_token_price_per_million || 0));
+    const oneUnit = Number(activeDef.one_unit_credit_equivalent || 0);
+    if (oneUnit > 0) {
+      const credits = ((inPrice * inputTokens) / 1_000_000 + (outPrice * outputTokens) / 1_000_000) / oneUnit;
+      return {
+        inputTokens,
+        outputTokens,
+        creditsConsumed: Number(credits.toFixed(4))
+      };
+    }
+  }
+
+  return {
+    inputTokens,
+    outputTokens,
+    creditsConsumed: Number(Number(orgSub?.org_ai_credits_used || 0).toFixed(4))
+  };
+}
 
 export function createEmptyGeminiUsageSnapshot(
   userId: string | null = null,
@@ -94,18 +139,19 @@ export function createEmptyGeminiUsageSnapshot(
   const minuteStart = new Date(now);
   minuteStart.setUTCSeconds(0, 0);
   const resetInfo = getGoogleResetTimeInfo(now, overrideLocalTimeZone);
+  const monthlyResetInfo = getMonthlyAiCreditResetInfo(now, overrideLocalTimeZone);
 
   return {
     userId,
     fetchedAt: now.toISOString(),
     rpm: 0,
-    inputTpm: 0,
-    outputTpm: 0,
     rpd: 0,
     rpmLimit: DEFAULT_GEMINI_LIMITS.rpmLimit,
     rpdLimit: DEFAULT_GEMINI_LIMITS.rpdLimit,
-    inTpmLimit: DEFAULT_GEMINI_LIMITS.inTpmLimit,
-    outTpmLimit: DEFAULT_GEMINI_LIMITS.outTpmLimit,
+    aiCreditsConsumed: 0,
+    aiCreditMonthlyLimit: DEFAULT_GEMINI_LIMITS.aiCreditMonthlyLimit,
+    inputTokenPerMonth: 0,
+    outputTokenPerMonth: 0,
     organizationType: 'Personal',
     expirationDate: null,
     isLicenseActive: true,
@@ -113,8 +159,6 @@ export function createEmptyGeminiUsageSnapshot(
     dailyInputTokens: 0,
     dailyOutputTokens: 0,
     peakRpmToday: 0,
-    peakInputTpmToday: 0,
-    peakOutputTpmToday: 0,
     currentMinuteStartIso: minuteStart.toISOString(),
     ptDayStartIso: resetInfo.ptDayStartIso,
     nextPtResetIso: resetInfo.nextPtResetIso,
@@ -123,6 +167,11 @@ export function createEmptyGeminiUsageSnapshot(
     localResetFullLabel: resetInfo.localResetFullLabel,
     localTimeZone: resetInfo.localTimeZone,
     countdownLabel: resetInfo.countdownLabel,
+    nextMonthlyResetIso: monthlyResetInfo.nextMonthResetIso,
+    ptMonthResetLabel: monthlyResetInfo.ptMonthResetLabel,
+    localMonthResetLabel: monthlyResetInfo.localMonthResetLabel,
+    daysUntilMonthlyReset: monthlyResetInfo.daysUntilReset,
+    monthlyDaysLabel: monthlyResetInfo.daysLabel,
     byEngineToday: TRACKED_REVOS_ENGINES.map((engine) => ({
       engine,
       label: ENGINE_DISPLAY_LABELS[engine],
@@ -159,14 +208,15 @@ export async function fetchMyGeminiUsageSnapshot(
     return createEmptyGeminiUsageSnapshot(null, now);
   }
 
-  const orgId =
+  const initialOrgId =
     explicitOrgId !== undefined ? explicitOrgId : getActiveRevOSOrganizationId();
   const base = createEmptyGeminiUsageSnapshot(userId, now);
   const minuteStartMs = new Date(base.currentMinuteStartIso).getTime();
   const ptDayStartMs = new Date(base.ptDayStartIso).getTime();
+  const currentPtMonth = getCurrentPtMonthString(now);
 
   try {
-    const [bucketsRes, logsRes, revosProfileRes, orgRes, orgSubRes, orgBucketsRes] =
+    const [bucketsRes, logsRes, revosProfileRes, creditDefsRes, orgRes, orgSubRes, orgBucketsRes] =
       await Promise.all([
         supabase
           .from('gemini_usage_buckets')
@@ -185,31 +235,37 @@ export async function fetchMyGeminiUsageSnapshot(
         supabase
           .from('revos_profiles')
           .select(
-            'is_active, expiration_date, organization_type, rpm_limit, rpd_limit, in_tpm_limit, out_tpm_limit'
+            'is_active, expiration_date, organization_type, org_id, rpm_limit, rpd_limit, ai_credit_monthly_limit'
           )
           .eq('id', userId)
           .maybeSingle(),
-        orgId
+        supabase
+          .from('ai_credit_definitions')
+          .select(
+            'input_token_price_per_million, output_token_price_per_million, one_unit_credit_equivalent, updated_at'
+          )
+          .order('updated_at', { ascending: false }),
+        initialOrgId
           ? supabase
               .from('organizations')
               .select('id, name, org_type, status')
-              .eq('id', orgId)
+              .eq('id', initialOrgId)
               .maybeSingle()
           : Promise.resolve({ data: null, error: null } as any),
-        orgId
+        initialOrgId
           ? supabase
               .from('organization_subscriptions')
               .select(
-                'org_rpm_limit, org_rpd_limit, org_in_tpm_limit, org_out_tpm_limit, org_ai_credit_pool, org_ai_credits_used, expires_at, status'
+                'org_rpm_limit, org_rpd_limit, org_ai_credit_pool, org_ai_credits_used, input_token_per_month, output_token_per_month, ai_credit_reset_month, expires_at, status'
               )
-              .eq('organization_id', orgId)
+              .eq('organization_id', initialOrgId)
               .maybeSingle()
           : Promise.resolve({ data: null, error: null } as any),
-        orgId
+        initialOrgId
           ? supabase
               .from('organization_gemini_usage_buckets')
               .select('window_type, window_start, request_count, input_tokens, output_tokens')
-              .eq('organization_id', orgId)
+              .eq('organization_id', initialOrgId)
               .gte('window_start', base.ptDayStartIso)
               .order('window_start', { ascending: false })
               .limit(1500)
@@ -223,12 +279,44 @@ export async function fetchMyGeminiUsageSnapshot(
       return createEmptyGeminiUsageSnapshot(userId, now, undefined, false);
     }
 
-    const orgRecord = orgRes?.data || null;
-    const orgSub = orgSubRes?.data || null;
-    const isEnterpriseOrg = orgRecord?.org_type === 'Enterprise';
+    const rp = revosProfileRes?.data || null;
+    const resolvedOrgId: string | null = initialOrgId || rp?.org_id || null;
+
+    let orgRecord = orgRes?.data || null;
+    let orgSub = orgSubRes?.data || null;
+    let orgBucketRows = orgBucketsRes?.data || null;
+
+    if (!initialOrgId && resolvedOrgId) {
+      const [fallbackOrgRes, fallbackSubRes, fallbackBucketsRes] = await Promise.all([
+        supabase
+          .from('organizations')
+          .select('id, name, org_type, status')
+          .eq('id', resolvedOrgId)
+          .maybeSingle(),
+        supabase
+          .from('organization_subscriptions')
+          .select(
+            'org_rpm_limit, org_rpd_limit, org_ai_credit_pool, org_ai_credits_used, input_token_per_month, output_token_per_month, ai_credit_reset_month, expires_at, status'
+          )
+          .eq('organization_id', resolvedOrgId)
+          .maybeSingle(),
+        supabase
+          .from('organization_gemini_usage_buckets')
+          .select('window_type, window_start, request_count, input_tokens, output_tokens')
+          .eq('organization_id', resolvedOrgId)
+          .gte('window_start', base.ptDayStartIso)
+          .order('window_start', { ascending: false })
+          .limit(1500)
+      ]);
+      orgRecord = fallbackOrgRes?.data || null;
+      orgSub = fallbackSubRes?.data || null;
+      orgBucketRows = fallbackBucketsRes?.data || null;
+    }
+
+    const isEnterpriseOrg = orgRecord?.org_type === 'Enterprise' || rp?.organization_type === 'Enterprise';
     const orgBuckets =
-      isEnterpriseOrg && Array.isArray(orgBucketsRes?.data) && orgBucketsRes.data.length > 0
-        ? orgBucketsRes.data
+      isEnterpriseOrg && Array.isArray(orgBucketRows) && orgBucketRows.length > 0
+        ? orgBucketRows
         : [];
     const buckets =
       orgBuckets.length > 0
@@ -237,7 +325,7 @@ export async function fetchMyGeminiUsageSnapshot(
           ? bucketsRes.data
           : [];
     const logs = Array.isArray(logsRes.data) ? logsRes.data : [];
-    const rp = revosProfileRes?.data || null;
+
     const rpmLimit = Math.max(
       0,
       isEnterpriseOrg && orgSub?.org_rpm_limit !== undefined && orgSub?.org_rpm_limit !== null
@@ -254,27 +342,27 @@ export async function fetchMyGeminiUsageSnapshot(
           ? Number(rp.rpd_limit)
           : DEFAULT_GEMINI_LIMITS.rpdLimit
     );
-    const inTpmLimit = Math.max(
+
+    const creditDefs = Array.isArray(creditDefsRes?.data) ? creditDefsRes.data : [];
+    const monthlyUsage = computeMonthlyCreditsFromUsage(orgSub, creditDefs, currentPtMonth);
+    const aiCreditsConsumed = monthlyUsage.creditsConsumed;
+
+    const aiCreditMonthlyLimit = Math.max(
       0,
-      isEnterpriseOrg && orgSub?.org_in_tpm_limit !== undefined && orgSub?.org_in_tpm_limit !== null
-        ? Number(orgSub.org_in_tpm_limit)
-        : rp?.in_tpm_limit !== undefined && rp?.in_tpm_limit !== null
-          ? Number(rp.in_tpm_limit)
-          : DEFAULT_GEMINI_LIMITS.inTpmLimit
+      isEnterpriseOrg
+        ? orgSub?.org_ai_credit_pool !== undefined && orgSub?.org_ai_credit_pool !== null
+          ? Number(orgSub.org_ai_credit_pool)
+          : rp?.ai_credit_monthly_limit !== undefined && rp?.ai_credit_monthly_limit !== null
+            ? Number(rp.ai_credit_monthly_limit)
+            : 1000
+        : rp?.ai_credit_monthly_limit !== undefined && rp?.ai_credit_monthly_limit !== null
+          ? Number(rp.ai_credit_monthly_limit)
+          : orgSub?.org_ai_credit_pool !== undefined && orgSub?.org_ai_credit_pool !== null
+            ? Number(orgSub.org_ai_credit_pool)
+            : DEFAULT_GEMINI_LIMITS.aiCreditMonthlyLimit
     );
-    const outTpmLimit = Math.max(
-      0,
-      isEnterpriseOrg && orgSub?.org_out_tpm_limit !== undefined && orgSub?.org_out_tpm_limit !== null
-        ? Number(orgSub.org_out_tpm_limit)
-        : rp?.out_tpm_limit !== undefined && rp?.out_tpm_limit !== null
-          ? Number(rp.out_tpm_limit)
-          : DEFAULT_GEMINI_LIMITS.outTpmLimit
-    );
-    const organizationType: 'Personal' | 'Enterprise' = isEnterpriseOrg
-      ? 'Enterprise'
-      : rp?.organization_type === 'Enterprise'
-        ? 'Enterprise'
-        : 'Personal';
+
+    const organizationType: 'Personal' | 'Enterprise' = isEnterpriseOrg ? 'Enterprise' : 'Personal';
     const rawExp = isEnterpriseOrg ? orgSub?.expires_at || rp?.expiration_date : rp?.expiration_date;
     const expirationDate: string | null = rawExp ? String(rawExp).slice(0, 10) : null;
     const isLicenseActive = isEnterpriseOrg
@@ -302,8 +390,6 @@ export async function fetchMyGeminiUsageSnapshot(
     let logDailyIn = 0;
     let logDailyOut = 0;
     let logRpm = 0;
-    let logInTpm = 0;
-    let logOutTpm = 0;
     const logMinuteTotals = new Map<number, { req: number; inTok: number; outTok: number }>();
 
     for (const row of logs) {
@@ -334,20 +420,14 @@ export async function fetchMyGeminiUsageSnapshot(
 
       if (minBucketMs === minuteStartMs) {
         logRpm += 1;
-        logInTpm += inTok;
-        logOutTpm += outTok;
       }
     }
 
     let rpm = 0;
-    let inputTpm = 0;
-    let outputTpm = 0;
     let rpd = 0;
     let dailyInputTokens = 0;
     let dailyOutputTokens = 0;
     let peakRpmToday = 0;
-    let peakInputTpmToday = 0;
-    let peakOutputTpmToday = 0;
 
     if (buckets.length > 0) {
       for (const b of buckets) {
@@ -362,39 +442,31 @@ export async function fetchMyGeminiUsageSnapshot(
           dailyOutputTokens += outTok;
         } else if (b.window_type === 'minute' && wStartMs >= ptDayStartMs) {
           peakRpmToday = Math.max(peakRpmToday, reqCount);
-          peakInputTpmToday = Math.max(peakInputTpmToday, inTok);
-          peakOutputTpmToday = Math.max(peakOutputTpmToday, outTok);
           if (Math.abs(wStartMs - minuteStartMs) < 1000) {
             rpm += reqCount;
-            inputTpm += inTok;
-            outputTpm += outTok;
           }
         }
       }
     } else {
       rpm = logRpm;
-      inputTpm = logInTpm;
-      outputTpm = logOutTpm;
       rpd = logRpd;
       dailyInputTokens = logDailyIn;
       dailyOutputTokens = logDailyOut;
       for (const m of logMinuteTotals.values()) {
         peakRpmToday = Math.max(peakRpmToday, m.req);
-        peakInputTpmToday = Math.max(peakInputTpmToday, m.inTok);
-        peakOutputTpmToday = Math.max(peakOutputTpmToday, m.outTok);
       }
     }
 
     return {
       ...base,
       rpm,
-      inputTpm,
-      outputTpm,
       rpd,
       rpmLimit,
       rpdLimit,
-      inTpmLimit,
-      outTpmLimit,
+      aiCreditsConsumed,
+      aiCreditMonthlyLimit,
+      inputTokenPerMonth: monthlyUsage.inputTokens,
+      outputTokenPerMonth: monthlyUsage.outputTokens,
       organizationType,
       expirationDate,
       isLicenseActive,
@@ -402,18 +474,14 @@ export async function fetchMyGeminiUsageSnapshot(
       dailyInputTokens,
       dailyOutputTokens,
       peakRpmToday,
-      peakInputTpmToday,
-      peakOutputTpmToday,
       byEngineToday: Array.from(engineMap.values()),
       telemetryReady: true,
-      organizationId: orgId || null,
+      organizationId: resolvedOrgId || null,
       organizationName: orgRecord?.name || null,
       orgAiCreditPool: isEnterpriseOrg && orgSub ? Number(orgSub.org_ai_credit_pool || 0) : null,
-      orgAiCreditsUsed: isEnterpriseOrg && orgSub ? Number(orgSub.org_ai_credits_used || 0) : null
+      orgAiCreditsUsed: isEnterpriseOrg && orgSub ? aiCreditsConsumed : null
     };
   } catch {
     return createEmptyGeminiUsageSnapshot(userId, now, undefined, false);
   }
 }
-
-

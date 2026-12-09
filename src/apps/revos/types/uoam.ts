@@ -61,8 +61,6 @@ export interface PlatformEntitlementSettings {
   enterprise_custom_retention_enabled: boolean;
   default_personal_rpm_limit: number;
   default_personal_rpd_limit: number;
-  default_personal_in_tpm_limit: number;
-  default_personal_out_tpm_limit: number;
   updated_at: string;
 }
 
@@ -131,10 +129,19 @@ export interface OrganizationSubscriptionRecord {
   retention_days: number;
   org_rpm_limit: number;
   org_rpd_limit: number;
-  org_in_tpm_limit: number;
-  org_out_tpm_limit: number;
   org_ai_credit_pool: number;
   org_ai_credits_used: number;
+  input_token_per_month?: number;
+  output_token_per_month?: number;
+  ai_credit_reset_month?: string;
+  gtmos_campaigns_quantity?: number;
+  leads_quantity?: number;
+  pipeline_opportunities_quantity?: number;
+  ve_business_case_quantity?: number;
+  gtmos_campaigns_quantity_used?: number;
+  leads_quantity_used?: number;
+  pipeline_opportunities_quantity_used?: number;
+  ve_business_case_quantity_used?: number | null;
   starts_at: string;
   expires_at: string | null;
 }

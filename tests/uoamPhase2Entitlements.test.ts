@@ -55,8 +55,6 @@ function createPhase2EdgeHarness(
         enterprise_custom_retention_enabled: true,
         default_personal_rpm_limit: 5,
         default_personal_rpd_limit: 20,
-        default_personal_in_tpm_limit: 250000,
-        default_personal_out_tpm_limit: 65000,
         updated_at: new Date().toISOString()
       }
     ],
@@ -447,9 +445,7 @@ test('revos-auth-admin isolates platform config, retention, and global AI credit
       default_expiration_retention_days: 14,
       enterprise_custom_retention_enabled: true,
       default_personal_rpm_limit: 8,
-      default_personal_rpd_limit: 50,
-      default_personal_in_tpm_limit: 300000,
-      default_personal_out_tpm_limit: 80000
+      default_personal_rpd_limit: 50
     },
     ADMIN_JWT
   );
@@ -562,8 +558,6 @@ test('Enterprise seat license pool enforcement, Personal org restriction, and ve
           retention_days: 7,
           org_rpm_limit: 60,
           org_rpd_limit: 5000,
-          org_in_tpm_limit: 500000,
-          org_out_tpm_limit: 120000,
           org_ai_credit_pool: 1000,
           org_ai_credits_used: 0
         }
@@ -665,9 +659,7 @@ test('All 4 engine Edge Functions reject disabled org engine entitlements, missi
         organization_type: 'Enterprise',
         org_id: orgId,
         rpm_limit: 50,
-        rpd_limit: 500,
-        in_tpm_limit: 250000,
-        out_tpm_limit: 65000
+        rpd_limit: 500
       }
     ],
     organizations: [{ id: orgId, name: 'Ent Org', org_type: 'Enterprise', status: 'active', retention_days: 7 }],
@@ -680,8 +672,6 @@ test('All 4 engine Edge Functions reject disabled org engine entitlements, missi
         purchased_licenses: 5,
         org_rpm_limit: 50,
         org_rpd_limit: 500,
-        org_in_tpm_limit: 250000,
-        org_out_tpm_limit: 65000,
         org_ai_credit_pool: 100,
         org_ai_credits_used: opts.creditPoolExhausted ? 100 : 10
       }
@@ -813,4 +803,317 @@ test('All 4 engine Edge Functions reject disabled org engine entitlements, missi
     assert.equal(rQuota.status, 429, `Expected 429 when org AI credit pool exhausted on ${ec.engineKey}`);
     assert.equal(quotaHarness.getGeminiCalls(), 0, `${ec.path} must not invoke Gemini when org AI pool is exhausted`);
   }
+});
+
+test('Monthly AI credit formula, PST calendar reset, valid_days, and entitlement quantities work end-to-end', async () => {
+  const migrationSql = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261215_monthly_ai_credits_and_entitlement_quantities.sql'),
+    'utf8'
+  );
+  assert.match(migrationSql, /input_token_per_month/i);
+  assert.match(migrationSql, /output_token_per_month/i);
+  assert.match(migrationSql, /gtmos_campaigns_quantity/i);
+  assert.match(migrationSql, /leads_quantity/i);
+  assert.match(migrationSql, /pipeline_opportunities_quantity/i);
+  assert.match(migrationSql, /ve_business_case_quantity/i);
+  assert.match(migrationSql, /gtmos_campaigns_quantity_used/i);
+  assert.match(migrationSql, /leads_quantity_used/i);
+  assert.match(migrationSql, /pipeline_opportunities_quantity_used/i);
+  assert.match(migrationSql, /ve_business_case_quantity_used/i);
+  assert.match(migrationSql, /refresh_revos_engine_quantities_used/i);
+  assert.match(migrationSql, /revos\.internal_sync/i);
+  assert.match(migrationSql, /session_user IN \('postgres', 'supabase_admin'\)/i);
+  assert.match(migrationSql, /valid_days/i);
+  assert.match(migrationSql, /reset_monthly_org_ai_credits/i);
+  assert.match(migrationSql, /America\/Los_Angeles/i);
+
+  const SUPER_JWT = 'hdr.payload.superadmin2';
+  const adminId = 'admin-monthly-1';
+  const entOrgId = 'org-ent-monthly';
+  const persOrgId = 'org-pers-monthly';
+  const entUserId = 'user-ent-monthly';
+  const persUserId = 'user-pers-monthly';
+
+  const ptMonth = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles',
+    year: 'numeric',
+    month: '2-digit'
+  }).format(new Date());
+
+  const harness = createPhase2EdgeHarness('supabase/functions/revos-auth-admin/index.ts', {
+    authUsers: {
+      [SUPER_JWT]: { id: adminId, email: 'super@revos.io' }
+    },
+    db: {
+      profiles: [
+        { id: adminId, email: 'super@revos.io', role: 'super_admin', full_name: 'Super Admin', created_at: '2026-12-01T12:00:00Z' },
+        { id: entUserId, email: 'ent@corp.io', role: 'enterprise_user', full_name: 'Ent Admin', created_at: '2026-12-01T12:00:00Z' },
+        { id: persUserId, email: 'pers@user.io', role: 'paid_user', full_name: 'Personal User', created_at: '2026-12-01T12:00:00Z' }
+      ],
+      revos_profiles: [
+        { id: adminId, role: 'super_admin', is_active: true, account_status: 'active', organization_type: 'Enterprise' },
+        {
+          id: entUserId,
+          org_id: entOrgId,
+          role: 'enterprise_user',
+          is_active: true,
+          account_status: 'active',
+          organization_type: 'Enterprise',
+          expiration_date: '2026-12-31',
+          created_at: '2026-12-01T12:00:00Z'
+        },
+        {
+          id: persUserId,
+          org_id: persOrgId,
+          role: 'paid_user',
+          is_active: true,
+          account_status: 'active',
+          organization_type: 'Personal',
+          ai_credit_monthly_limit: 250,
+          expiration_date: '2026-12-11',
+          created_at: '2026-12-01T12:00:00Z'
+        }
+      ],
+      organizations: [
+        { id: entOrgId, name: 'Corp Ent', org_type: 'Enterprise', status: 'active', retention_days: 30, created_at: '2026-12-01T12:00:00Z' },
+        { id: persOrgId, name: 'Personal WS', org_type: 'Personal', status: 'active', retention_days: 7, created_at: '2026-12-01T12:00:00Z' }
+      ],
+      organization_subscriptions: [
+        {
+          organization_id: entOrgId,
+          org_ai_credit_pool: 5000,
+          input_token_per_month: 2_000_000,
+          output_token_per_month: 1_000_000,
+          ai_credit_reset_month: ptMonth,
+          gtmos_campaigns_quantity: 20,
+          leads_quantity: 200,
+          pipeline_opportunities_quantity: 80,
+          ve_business_case_quantity: 15,
+          retention_days: 30
+        },
+        {
+          organization_id: persOrgId,
+          org_ai_credit_pool: 250,
+          input_token_per_month: 999_999,
+          output_token_per_month: 999_999,
+          ai_credit_reset_month: '2020-01', // Stale month -> must auto-reset to 0
+          org_ai_credits_used: 42
+        }
+      ],
+      ai_credit_definitions: [
+        {
+          id: 'def-1',
+          ai_model: 'gemini-3.1-flash-lite',
+          input_token_price_per_million: 0.25,
+          output_token_price_per_million: 1.5,
+          one_unit_credit_equivalent: 0.01,
+          updated_at: '2026-12-01T00:00:00Z'
+        }
+      ]
+    }
+  });
+
+  const listRes = await harness.invoke({ action: 'list-identities' }, SUPER_JWT);
+  assert.equal(listRes.status, 200);
+  const entRow = listRes.data.identities.find((i: any) => i.id === entUserId);
+  const persRow = listRes.data.identities.find((i: any) => i.id === persUserId);
+
+  // ((0.25 * 2,000,000 / 1,000,000) + (1.50 * 1,000,000 / 1,000,000)) / 0.01 = (0.5 + 1.5) / 0.01 = 200
+  assert.equal(entRow.ai_credit_monthly_limit, 5000);
+  assert.equal(entRow.ai_credits_consumed, 200);
+  assert.equal(entRow.valid_days, 30);
+  assert.equal(entRow.gtmos_campaigns_quantity, 20);
+  assert.equal(entRow.leads_quantity, 200);
+  assert.equal(entRow.pipeline_opportunities_quantity, 80);
+  assert.equal(entRow.ve_business_case_quantity, 15);
+  assert.equal(entRow.data_retention_days, 30);
+  assert.equal(entRow.gtmos_campaigns_quantity_used, 0);
+  assert.equal(entRow.leads_quantity_used, 0);
+  assert.equal(entRow.pipeline_opportunities_quantity_used, 0);
+  assert.equal(entRow.ve_business_case_quantity_used, null);
+
+  // Stale PST month auto-resets personal counters to 0
+  assert.equal(persRow.input_token_per_month, 0);
+  assert.equal(persRow.output_token_per_month, 0);
+  assert.equal(persRow.ai_credits_consumed, 0);
+  assert.equal(persRow.valid_days, 10);
+
+  // Update entitlement quantities, AI Credit (Monthly), and Data Retention via update-identity
+  const updRes = await harness.invoke(
+    {
+      action: 'update-identity',
+      user_id: persUserId,
+      full_name: 'Personal User Updated',
+      role: 'paid_user',
+      is_active: true,
+      api_usage_quota: 200,
+      rpm_limit: 20,
+      rpd_limit: 2000,
+      ai_credit_monthly_limit: 500,
+      gtmos_campaigns_quantity: 12,
+      leads_quantity: 75,
+      pipeline_opportunities_quantity: 40,
+      ve_business_case_quantity: 18,
+      data_retention_days: 14,
+      organization_type: 'Personal',
+      expiration_date: '2026-12-21'
+    },
+    SUPER_JWT
+  );
+  assert.equal(updRes.status, 200);
+
+  const listAfter = await harness.invoke({ action: 'list-identities' }, SUPER_JWT);
+  const persAfter = listAfter.data.identities.find((i: any) => i.id === persUserId);
+  assert.equal(persAfter.ai_credit_monthly_limit, 500);
+  assert.equal(persAfter.gtmos_campaigns_quantity, 12);
+  assert.equal(persAfter.leads_quantity, 75);
+  assert.equal(persAfter.pipeline_opportunities_quantity, 40);
+  assert.equal(persAfter.ve_business_case_quantity, 18);
+  assert.equal(persAfter.data_retention_days, 14);
+  assert.equal(persAfter.valid_days, 20);
+});
+
+test('Real-used engine quantities accurately count GTM Strategy List, Lead Column, Active Deals only, and leave VE-Business Case blank', async () => {
+  const SUPER_JWT = 'hdr.payload.superadmin3';
+  const adminId = 'admin-used-1';
+  const entOrgId = 'org-ent-used';
+  const entUserId = 'user-ent-used';
+
+  const h = createPhase2EdgeHarness('supabase/functions/revos-auth-admin/index.ts', {
+    authUsers: {
+      [SUPER_JWT]: { id: adminId, email: 'super@revos.io' }
+    },
+    db: {
+      profiles: [
+        { id: adminId, email: 'super@revos.io', role: 'super_admin', full_name: 'Super Admin' },
+        { id: entUserId, email: 'owner@acme.io', role: 'enterprise_user', full_name: 'Acme Owner' }
+      ],
+      revos_profiles: [
+        { id: adminId, role: 'super_admin', is_active: true, account_status: 'active', organization_type: 'Enterprise' },
+        { id: entUserId, org_id: entOrgId, role: 'enterprise_user', is_active: true, account_status: 'active', organization_type: 'Enterprise' }
+      ],
+      organizations: [
+        { id: entOrgId, name: 'Acme Used Co', org_type: 'Enterprise', status: 'active', retention_days: 30 }
+      ],
+      organization_subscriptions: [
+        {
+          organization_id: entOrgId,
+          org_ai_credit_pool: 1000,
+          gtmos_campaigns_quantity: 10,
+          leads_quantity: 50,
+          pipeline_opportunities_quantity: 25,
+          ve_business_case_quantity: 10
+        }
+      ],
+      revos_gtmos_strategies: [
+        { id: 'gtm-1', org_id: entOrgId, creator_id: entUserId },
+        { id: 'gtm-2', org_id: entOrgId, creator_id: entUserId },
+        { id: 'gtm-3', org_id: entOrgId, creator_id: entUserId }
+      ],
+      mql_leads: [
+        { id: 'lead-1', org_id: entOrgId, created_by: entUserId, status: 'MQL' },
+        { id: 'lead-2', org_id: entOrgId, created_by: entUserId, status: 'SQL' },
+        { id: 'lead-3', org_id: entOrgId, created_by: entUserId, status: 'Opportunity' },
+        { id: 'lead-4', org_id: entOrgId, created_by: entUserId, status: 'Opportunity' }
+      ],
+      sql_opportunity_promotions: [
+        { lead_id: 'lead-3', opportunity_id: 'opp-3' },
+        { lead_id: 'lead-4', opportunity_id: 'opp-4' }
+      ],
+      opportunities: [
+        { id: 'opp-3', org_id: entOrgId, created_by: entUserId, mql_reference_id: 'lead-3' },
+        { id: 'opp-4', org_id: entOrgId, created_by: entUserId, mql_reference_id: 'lead-4' }
+      ],
+      pipeline_opportunities: [
+        // Active inherited deal (counted = 1)
+        {
+          pipeline_id: 'PIPE-3',
+          org_id: entOrgId,
+          created_by: entUserId,
+          opportunity_id: 'opp-3',
+          lead_id: 'lead-3',
+          pipeline_stage: 'Proposal',
+          lifecycle_status: 'ACTIVE',
+          created_at: '2026-12-01T10:00:00Z'
+        },
+        // Closed Won inherited deal (excluded from Active Deals!)
+        {
+          pipeline_id: 'PIPE-4',
+          org_id: entOrgId,
+          created_by: entUserId,
+          opportunity_id: 'opp-4',
+          lead_id: 'lead-4',
+          pipeline_stage: 'Closed Won',
+          lifecycle_status: 'CLOSED_WON',
+          created_at: '2026-12-01T10:00:00Z'
+        },
+        // Active directly-created ready deal (counted = 2)
+        {
+          pipeline_id: 'PIPE_DIRECT_1',
+          org_id: entOrgId,
+          created_by: entUserId,
+          source: 'Created',
+          source_system: 'RevOS_Pipeline_Direct_Creation',
+          pipeline_stage: 'Qualification',
+          lifecycle_status: 'ACTIVE',
+          created_at: '2026-12-02T10:00:00Z'
+        },
+        // Synthetic shadow row (excluded!)
+        {
+          pipeline_id: 'PIPE_SHADOW_1',
+          org_id: entOrgId,
+          created_by: entUserId,
+          opportunity_id: 'PIPE_DIRECT_1',
+          customer_name: 'Enterprise Customer',
+          opportunity_name: 'Enterprise Customer Opportunity',
+          source_system: 'RevOS_Opportunity_Qualification',
+          pipeline_stage: 'Proposal',
+          lifecycle_status: 'ACTIVE',
+          created_at: '2026-12-02T10:05:00Z'
+        }
+      ],
+      pipeline_opportunity_handover_details: [
+        { pipeline_id: 'PIPE_DIRECT_1', summary_status: 'READY' }
+      ]
+    }
+  });
+
+  const listRes = await h.invoke({ action: 'list-identities' }, SUPER_JWT);
+  assert.equal(listRes.status, 200);
+  const acmeRow = listRes.data.identities.find((i: any) => i.id === entUserId);
+  assert.equal(acmeRow.gtmos_campaigns_quantity_used, 3);
+  assert.equal(acmeRow.leads_quantity_used, 4);
+  assert.equal(acmeRow.pipeline_opportunities_quantity_used, 2);
+  assert.equal(acmeRow.ve_business_case_quantity_used, null);
+
+  const syncedSub = h.db.organization_subscriptions.find((s) => s.organization_id === entOrgId);
+  assert.equal(syncedSub?.gtmos_campaigns_quantity_used, 3);
+  assert.equal(syncedSub?.leads_quantity_used, 4);
+  assert.equal(syncedSub?.pipeline_opportunities_quantity_used, 2);
+  assert.equal(syncedSub?.ve_business_case_quantity_used, null);
+});
+
+test('Migration 20261216_remove_in_out_tpm.sql drops IN-TPM/OUT-TPM fields cleanly and RevOSConsole removes both table columns', () => {
+  const migrationSql = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261216_remove_in_out_tpm.sql'),
+    'utf8'
+  );
+  assert.match(migrationSql, /DROP COLUMN IF EXISTS in_tpm_limit/);
+  assert.match(migrationSql, /DROP COLUMN IF EXISTS out_tpm_limit/);
+  assert.match(migrationSql, /DROP COLUMN IF EXISTS org_in_tpm_limit/);
+  assert.match(migrationSql, /DROP COLUMN IF EXISTS org_out_tpm_limit/);
+  assert.match(migrationSql, /DROP COLUMN IF EXISTS default_personal_in_tpm_limit/);
+  assert.match(migrationSql, /DROP COLUMN IF EXISTS default_personal_out_tpm_limit/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.prevent_client_privilege_escalation/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.handle_new_user/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.check_gemini_quota_access/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.get_my_gemini_usage_summary/);
+
+  const consoleSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/RevOSConsole.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(consoleSrc, /IN-TPM/);
+  assert.doesNotMatch(consoleSrc, /OUT-TPM/);
+  assert.match(consoleSrc, /colSpan=\{12\}/);
 });

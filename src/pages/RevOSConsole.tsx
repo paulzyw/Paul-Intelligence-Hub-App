@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { Link } from 'react-router-dom';
 import {
@@ -17,6 +17,8 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Info,
   Sliders,
   UserPlus,
@@ -24,7 +26,10 @@ import {
   CheckCircle2,
   KeyRound,
   PauseCircle,
-  PlayCircle
+  PlayCircle,
+  Building2,
+  Layers,
+  Ticket
 } from 'lucide-react';
 import {
   DEFAULT_GEMINI_LIMITS,
@@ -46,6 +51,26 @@ import {
   terminateIdentityBackend,
   updateIdentityBackend
 } from '../apps/revos/services/authAdminService';
+import {
+  OrganizationLicenseMemberView,
+  PlatformOrganizationSummary,
+  allocateMemberLicenseBackend,
+  createEnterpriseOrganizationBackend,
+  getPlatformEntitlementConfigBackend,
+  listOrganizationLicensesBackend,
+  revokeMemberLicenseBackend,
+  updateOrganizationEntitlementsBackend
+} from '../apps/revos/services/uoamEntitlementService';
+import {
+  OrgAiCreditConsumptionEntry,
+  UserAiCreditConsumptionEntry,
+  calculateAiCreditConsumptionBackend
+} from '../apps/revos/services/entitlementAdminService';
+import type {
+  EngineEntitlementKey,
+  OrganizationLifecycleStatus,
+  OrganizationSubscriptionRecord
+} from '../apps/revos/types/uoam';
 
 // Types for Admin Console
 export type AdminUser = BackendAdminIdentity;
@@ -104,6 +129,56 @@ export function RevOSConsole() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   
+  // Organization workspace states
+  const [organizationsList, setOrganizationsList] = useState<PlatformOrganizationSummary[]>([]);
+  const [expandedOrgIds, setExpandedOrgIds] = useState<Record<string, boolean>>({});
+
+  // Org Entitlements Edit Form state
+  const [editingOrg, setEditingOrg] = useState<PlatformOrganizationSummary | null>(null);
+  const [editOrgForm, setEditOrgForm] = useState({
+    name: '',
+    status: 'active' as OrganizationLifecycleStatus,
+    retention_days: 90,
+    plan_code: 'enterprise_standard',
+    plan_name: 'Enterprise Standard',
+    subscription_status: 'active' as OrganizationSubscriptionRecord['status'],
+    purchased_licenses: 10,
+    org_rpm_limit: 60,
+    org_rpd_limit: 5000,
+    org_ai_credit_pool: 10000,
+    expires_at: '',
+    engine_entitlements: {
+      gtmos: true,
+      lead_qualification: true,
+      pipeline_assessment: true,
+      revenue_intelligence: true
+    } as Record<EngineEntitlementKey, boolean>
+  });
+
+  // Create Enterprise Org Modal state
+  const [isCreateOrgModalOpen, setIsCreateOrgModalOpen] = useState(false);
+  const [createOrgForm, setCreateOrgForm] = useState({
+    name: '',
+    admin_email: '',
+    admin_full_name: '',
+    admin_mode: 'invite' as 'create' | 'invite',
+    admin_password: '',
+    assign_as_owner: true,
+    plan_code: 'enterprise_standard',
+    plan_name: 'Enterprise Standard',
+    purchased_licenses: 10,
+    retention_days: 90,
+    org_rpm_limit: 60,
+    org_rpd_limit: 5000,
+    org_ai_credit_pool: 10000,
+    engine_entitlements: {
+      gtmos: true,
+      lead_qualification: true,
+      pipeline_assessment: true,
+      revenue_intelligence: true
+    } as Record<EngineEntitlementKey, boolean>
+  });
+  
   // Form states
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [fullName, setFullName] = useState('');
@@ -118,34 +193,226 @@ export function RevOSConsole() {
   const [quota, setQuota] = useState(100);
   const [rpmLimit, setRpmLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpmLimit);
   const [rpdLimit, setRpdLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpdLimit);
-  const [inTpmLimit, setInTpmLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.inTpmLimit);
-  const [outTpmLimit, setOutTpmLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.outTpmLimit);
   const [organizationType, setOrganizationType] = useState<'Personal' | 'Enterprise'>('Personal');
   const [expirationDate, setExpirationDate] = useState<string>('');
+  const [aiCreditMonthly, setAiCreditMonthly] = useState<number>(100);
+  const [gtmosCampaignsQuantity, setGtmosCampaignsQuantity] = useState<number>(10);
+  const [leadsQuantity, setLeadsQuantity] = useState<number>(50);
+  const [pipelineOpportunitiesQuantity, setPipelineOpportunitiesQuantity] = useState<number>(25);
+  const [veBusinessCaseQuantity, setVeBusinessCaseQuantity] = useState<number>(10);
+  const [dataRetentionDays, setDataRetentionDays] = useState<number>(7);
+
+  // Seats state inside Entitlement Edit Tool modal
+  const [editSeatOrgId, setEditSeatOrgId] = useState<string | null>(null);
+  const [editPurchasedSeats, setEditPurchasedSeats] = useState<number>(1);
+  const [editInitialPurchasedSeats, setEditInitialPurchasedSeats] = useState<number>(1);
+  const [editActiveSeatsCount, setEditActiveSeatsCount] = useState<number>(0);
+  const [editSeatMembers, setEditSeatMembers] = useState<OrganizationLicenseMemberView[]>([]);
+  const [editSeatsLoading, setEditSeatsLoading] = useState(false);
+  const [editSeatBusyId, setEditSeatBusyId] = useState<string | null>(null);
+  const [editSeatError, setEditSeatError] = useState<string | null>(null);
   
+  // AI Credit Consumption map computed authoritatively by entitlement-admin Edge Function
+  const [aiCreditByOrgId, setAiCreditByOrgId] = useState<
+    Record<string, OrgAiCreditConsumptionEntry>
+  >({});
+  const [aiCreditByUserId, setAiCreditByUserId] = useState<
+    Record<string, UserAiCreditConsumptionEntry>
+  >({});
+
   // Action Feedback states
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  const loadUsers = async () => {
+  const loadData = async () => {
     setIsLoading(true);
     setActionError(null);
     try {
-      const { identities } = await listIdentitiesBackend();
-      setUsersList(identities || []);
+      const [identitiesRes, entitlementRes, consumptionRes] = await Promise.all([
+        listIdentitiesBackend().catch((err) => {
+          console.warn('Failed to load identities:', err);
+          return { identities: [], organizations: [] };
+        }),
+        getPlatformEntitlementConfigBackend().catch((err) => {
+          console.warn('Failed to load platform organizations:', err);
+          return { status: 'error', settings: undefined, ai_credit_definitions: [], organizations: [] };
+        }),
+        calculateAiCreditConsumptionBackend().catch((err) => {
+          console.warn('Failed to calculate AI credit consumption via entitlement-admin:', err);
+          return {
+            status: 'error',
+            current_pt_month: '',
+            active_definition: null,
+            by_organization_id: {} as Record<string, OrgAiCreditConsumptionEntry>,
+            by_user_id: {} as Record<string, UserAiCreditConsumptionEntry>
+          };
+        })
+      ]);
+
+      const byOrg = consumptionRes?.by_organization_id || {};
+      const byUser = consumptionRes?.by_user_id || {};
+      setAiCreditByOrgId(byOrg);
+      setAiCreditByUserId(byUser);
+
+      const loadedIdentities = (identitiesRes?.identities || []).map((identity) => {
+        const orgUsage = identity.org_id ? byOrg[identity.org_id] : undefined;
+        const userUsage = byUser[identity.id];
+        if (!orgUsage && !userUsage) return identity;
+        return {
+          ...identity,
+          input_token_per_month:
+            orgUsage?.input_token_per_month ??
+            userUsage?.input_token_per_month ??
+            identity.input_token_per_month,
+          output_token_per_month:
+            orgUsage?.output_token_per_month ??
+            userUsage?.output_token_per_month ??
+            identity.output_token_per_month,
+          ai_credits_consumed:
+            orgUsage?.ai_credits_consumed ??
+            userUsage?.ai_credits_consumed ??
+            identity.ai_credits_consumed
+        };
+      });
+      setUsersList(loadedIdentities);
+
+      const loadedOrgs = (entitlementRes?.organizations || []).map((org) => {
+        const orgUsage = byOrg[org.id];
+        if (!orgUsage || !org.subscription) return org;
+        return {
+          ...org,
+          subscription: {
+            ...org.subscription,
+            input_token_per_month: orgUsage.input_token_per_month,
+            output_token_per_month: orgUsage.output_token_per_month,
+            org_ai_credits_used: orgUsage.ai_credits_consumed
+          }
+        };
+      });
+      setOrganizationsList(loadedOrgs);
+
+      // Auto-expand all organizations by default
+      const initialExpanded: Record<string, boolean> = {};
+      loadedOrgs.forEach((o) => {
+        initialExpanded[o.id] = true;
+      });
+      setExpandedOrgIds(prev => ({ ...initialExpanded, ...prev }));
     } catch (err: any) {
-      console.error('Failed to load backend identity directory:', err);
-      setActionError(err?.message || 'Unable to load backend identity directory.');
+      console.error('Failed to load backend identity and workspace directory:', err);
+      setActionError(err?.message || 'Unable to load backend identity and workspace directory.');
       setUsersList([]);
+      setOrganizationsList([]);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const loadUsers = loadData;
+
   useEffect(() => {
-    loadUsers();
+    loadData();
   }, []);
+
+  const toggleOrgExpanded = (orgId: string) => {
+    setExpandedOrgIds(prev => ({
+      ...prev,
+      [orgId]: !prev[orgId]
+    }));
+  };
+
+  const openEditOrg = (org: PlatformOrganizationSummary) => {
+    const engines: Record<EngineEntitlementKey, boolean> = {
+      gtmos: true,
+      lead_qualification: true,
+      pipeline_assessment: true,
+      revenue_intelligence: true
+    };
+    for (const ent of org.engine_entitlements || []) {
+      engines[ent.engine_key] = ent.is_enabled;
+    }
+    setEditingOrg(org);
+    setEditOrgForm({
+      name: org.name,
+      status: org.status,
+      retention_days: Number(org.retention_days || 90),
+      plan_code: org.subscription?.plan_code || 'enterprise_standard',
+      plan_name: org.subscription?.plan_name || 'Enterprise Standard',
+      subscription_status: org.subscription?.status || 'active',
+      purchased_licenses: Number(org.subscription?.purchased_licenses || 1),
+      org_rpm_limit: Number(org.subscription?.org_rpm_limit || 15),
+      org_rpd_limit: Number(org.subscription?.org_rpd_limit || 1500),
+      org_ai_credit_pool: Number(org.subscription?.org_ai_credit_pool || 1000),
+      expires_at: org.subscription?.expires_at ? String(org.subscription.expires_at).slice(0, 10) : '',
+      engine_entitlements: engines
+    });
+  };
+
+  const handleSaveEditOrg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrg) return;
+    setActionLoading(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await updateOrganizationEntitlementsBackend({
+        organization_id: editingOrg.id,
+        name: editOrgForm.name.trim(),
+        status: editOrgForm.status,
+        retention_days: Math.max(1, Number(editOrgForm.retention_days || 90)),
+        plan_code: editOrgForm.plan_code.trim(),
+        plan_name: editOrgForm.plan_name.trim(),
+        subscription_status: editOrgForm.subscription_status,
+        purchased_licenses: Math.max(1, Number(editOrgForm.purchased_licenses || 1)),
+        org_rpm_limit: Math.max(0, Number(editOrgForm.org_rpm_limit || 0)),
+        org_rpd_limit: Math.max(0, Number(editOrgForm.org_rpd_limit || 0)),
+        org_ai_credit_pool: Math.max(0, Number(editOrgForm.org_ai_credit_pool || 0)),
+        expires_at: editOrgForm.expires_at ? editOrgForm.expires_at : null,
+        engine_entitlements: editOrgForm.engine_entitlements
+      });
+      setEditingOrg(null);
+      setActionSuccess(`Updated organization entitlements and policies for "${editOrgForm.name.trim()}".`);
+      await loadData();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to update organization entitlements.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleCreateEnterpriseOrg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionLoading(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await createEnterpriseOrganizationBackend({
+        name: createOrgForm.name.trim(),
+        admin_email: createOrgForm.admin_email.trim().toLowerCase(),
+        admin_full_name: createOrgForm.admin_full_name.trim() || undefined,
+        admin_mode: createOrgForm.admin_mode,
+        admin_password:
+          createOrgForm.admin_mode === 'create' ? createOrgForm.admin_password : undefined,
+        assign_as_owner: createOrgForm.assign_as_owner,
+        plan_code: createOrgForm.plan_code.trim() || 'enterprise_standard',
+        plan_name: createOrgForm.plan_name.trim() || 'Enterprise Standard',
+        purchased_licenses: Math.max(1, Number(createOrgForm.purchased_licenses || 1)),
+        retention_days: Math.max(1, Number(createOrgForm.retention_days || 90)),
+        org_rpm_limit: Math.max(0, Number(createOrgForm.org_rpm_limit || 0)),
+        org_rpd_limit: Math.max(0, Number(createOrgForm.org_rpd_limit || 0)),
+        org_ai_credit_pool: Math.max(0, Number(createOrgForm.org_ai_credit_pool || 0)),
+        engine_entitlements: createOrgForm.engine_entitlements,
+        redirect_to: `${window.location.origin}/auth`
+      });
+      setIsCreateOrgModalOpen(false);
+      setActionSuccess(`Enterprise organization "${createOrgForm.name.trim()}" created successfully.`);
+      await loadData();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to create enterprise organization.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
   // 1. ADD / INVITE USER ACTION (Backend Controlled)
   const handleAddUserSubmit = async (e: React.FormEvent) => {
@@ -174,8 +441,6 @@ export function RevOSConsole() {
         api_usage_quota: Math.max(1, Math.round(Number(quota) || 100)),
         rpm_limit: Math.max(0, Math.round(rpmLimit)),
         rpd_limit: Math.max(0, Math.round(rpdLimit)),
-        in_tpm_limit: Math.max(0, Math.round(inTpmLimit)),
-        out_tpm_limit: Math.max(0, Math.round(outTpmLimit)),
         expiration_date: expirationDate ? expirationDate : null,
         redirect_to: `${window.location.origin}/auth`
       };
@@ -203,8 +468,6 @@ export function RevOSConsole() {
       setQuota(100);
       setRpmLimit(DEFAULT_GEMINI_LIMITS.rpmLimit);
       setRpdLimit(DEFAULT_GEMINI_LIMITS.rpdLimit);
-      setInTpmLimit(DEFAULT_GEMINI_LIMITS.inTpmLimit);
-      setOutTpmLimit(DEFAULT_GEMINI_LIMITS.outTpmLimit);
       setOrganizationType('Personal');
       setExpirationDate('');
 
@@ -213,6 +476,50 @@ export function RevOSConsole() {
       setActionError(err.message || 'An error occurred during backend user provisioning.');
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const loadEditModalSeats = async (orgId: string) => {
+    setEditSeatsLoading(true);
+    setEditSeatError(null);
+    try {
+      const res = await listOrganizationLicensesBackend(orgId);
+      const purchased = res.subscription?.purchased_licenses ?? 1;
+      setEditPurchasedSeats(purchased);
+      setEditInitialPurchasedSeats(purchased);
+      setEditActiveSeatsCount(res.active_license_count || 0);
+      setEditSeatMembers(res.members || []);
+    } catch (err: any) {
+      setEditSeatError(err?.message || 'Unable to load workspace seat allocations.');
+      setEditSeatMembers([]);
+    } finally {
+      setEditSeatsLoading(false);
+    }
+  };
+
+  const handleToggleEditModalSeat = async (member: OrganizationLicenseMemberView) => {
+    if (!editSeatOrgId) return;
+    const hasSeat = member.license_allocation?.status === 'active';
+    setEditSeatBusyId(member.id);
+    setEditSeatError(null);
+    try {
+      if (hasSeat) {
+        await revokeMemberLicenseBackend({
+          organizationId: editSeatOrgId,
+          membershipId: member.id
+        });
+      } else {
+        await allocateMemberLicenseBackend({
+          organizationId: editSeatOrgId,
+          membershipId: member.id
+        });
+      }
+      await loadEditModalSeats(editSeatOrgId);
+      await loadData();
+    } catch (err: any) {
+      setEditSeatError(err?.message || 'Unable to update seat allocation.');
+    } finally {
+      setEditSeatBusyId(null);
     }
   };
 
@@ -237,10 +544,55 @@ export function RevOSConsole() {
     setQuota(targetUser.api_usage_quota);
     setRpmLimit(targetUser.rpm_limit ?? DEFAULT_GEMINI_LIMITS.rpmLimit);
     setRpdLimit(targetUser.rpd_limit ?? DEFAULT_GEMINI_LIMITS.rpdLimit);
-    setInTpmLimit(targetUser.in_tpm_limit ?? DEFAULT_GEMINI_LIMITS.inTpmLimit);
-    setOutTpmLimit(targetUser.out_tpm_limit ?? DEFAULT_GEMINI_LIMITS.outTpmLimit);
-    setOrganizationType(targetUser.organization_type === 'Enterprise' ? 'Enterprise' : 'Personal');
+    const resolvedOrgType = targetUser.organization_type === 'Enterprise' ? 'Enterprise' : 'Personal';
+    setOrganizationType(resolvedOrgType);
     setExpirationDate(targetUser.expiration_date ? String(targetUser.expiration_date).slice(0, 10) : '');
+
+    // Initialize Seats, AI Credit, Module Quantities & Data Retention for the entitlement edit tool
+    setEditSeatError(null);
+    const matchedOrg = organizationsList.find(
+      (o) =>
+        (targetUser.org_id && o.id === targetUser.org_id) ||
+        (targetUser.organization_name &&
+          o.name.toLowerCase().trim() === targetUser.organization_name.toLowerCase().trim())
+    );
+    setAiCreditMonthly(
+      resolvedOrgType === 'Enterprise'
+        ? Number(matchedOrg?.subscription?.org_ai_credit_pool ?? targetUser.ai_credit_monthly_limit ?? 1000)
+        : Number(targetUser.ai_credit_monthly_limit ?? matchedOrg?.subscription?.org_ai_credit_pool ?? 100)
+    );
+    setGtmosCampaignsQuantity(
+      Number(matchedOrg?.subscription?.gtmos_campaigns_quantity ?? targetUser.gtmos_campaigns_quantity ?? 10)
+    );
+    setLeadsQuantity(
+      Number(matchedOrg?.subscription?.leads_quantity ?? targetUser.leads_quantity ?? 50)
+    );
+    setPipelineOpportunitiesQuantity(
+      Number(matchedOrg?.subscription?.pipeline_opportunities_quantity ?? targetUser.pipeline_opportunities_quantity ?? 25)
+    );
+    setVeBusinessCaseQuantity(
+      Number(matchedOrg?.subscription?.ve_business_case_quantity ?? targetUser.ve_business_case_quantity ?? 10)
+    );
+    setDataRetentionDays(
+      Number(matchedOrg?.retention_days ?? matchedOrg?.subscription?.retention_days ?? targetUser.data_retention_days ?? 7)
+    );
+
+    if (resolvedOrgType === 'Enterprise' && matchedOrg?.id) {
+      const purchased = matchedOrg.subscription?.purchased_licenses ?? 25;
+      setEditSeatOrgId(matchedOrg.id);
+      setEditPurchasedSeats(purchased);
+      setEditInitialPurchasedSeats(purchased);
+      setEditActiveSeatsCount(matchedOrg.active_license_count ?? 0);
+      setEditSeatMembers([]);
+      void loadEditModalSeats(matchedOrg.id);
+    } else {
+      setEditSeatOrgId(matchedOrg?.id || null);
+      setEditPurchasedSeats(1);
+      setEditInitialPurchasedSeats(1);
+      setEditActiveSeatsCount(1);
+      setEditSeatMembers([]);
+    }
+
     setIsEditModalOpen(true);
   };
 
@@ -255,26 +607,63 @@ export function RevOSConsole() {
     const targetId = selectedUser.id;
     const normalizedRpm = Math.max(0, Math.round(Number(rpmLimit) || 0));
     const normalizedRpd = Math.max(0, Math.round(Number(rpdLimit) || 0));
-    const normalizedInTpm = Math.max(0, Math.round(Number(inTpmLimit) || 0));
-    const normalizedOutTpm = Math.max(0, Math.round(Number(outTpmLimit) || 0));
+    const normalizedAiCreditMonthly = Math.max(0, Number(aiCreditMonthly) || 0);
+    const normalizedGtmosQty = Math.max(0, Math.round(Number(gtmosCampaignsQuantity) || 0));
+    const normalizedLeadsQty = Math.max(0, Math.round(Number(leadsQuantity) || 0));
+    const normalizedPipelineQty = Math.max(0, Math.round(Number(pipelineOpportunitiesQuantity) || 0));
+    const normalizedVeQty = Math.max(0, Math.round(Number(veBusinessCaseQuantity) || 0));
+    const normalizedRetentionDays = Math.min(3650, Math.max(1, Math.round(Number(dataRetentionDays) || 7)));
     const normalizedExpiration = expirationDate ? expirationDate : null;
+    const hasEnterpriseSeatAuthority =
+      organizationType === 'Enterprise' &&
+      (isEnterpriseAdminRole(role) ||
+        selectedUser.membership_role === 'owner' ||
+        selectedUser.membership_role === 'admin');
 
     try {
-      await updateIdentityBackend({
-        user_id: targetId,
-        full_name: fullName.trim(),
-        role,
-        is_active: accountStatus === 'active' ? isActive : false,
-        account_status: isActive ? accountStatus : 'suspended',
-        api_usage_quota: Math.max(1, Math.round(Number(quota) || 100)),
-        rpm_limit: normalizedRpm,
-        rpd_limit: normalizedRpd,
-        in_tpm_limit: normalizedInTpm,
-        out_tpm_limit: normalizedOutTpm,
-        organization_type: organizationType,
-        expiration_date: normalizedExpiration,
-        entitlement_overrides: entitlementOverrides
-      });
+      if (!targetId.startsWith('admin-')) {
+        await updateIdentityBackend({
+          user_id: targetId,
+          full_name: fullName.trim(),
+          role,
+          is_active: accountStatus === 'active' ? isActive : false,
+          account_status: isActive ? accountStatus : 'suspended',
+          api_usage_quota: Math.max(1, Math.round(Number(quota) || 100)),
+          rpm_limit: normalizedRpm,
+          rpd_limit: normalizedRpd,
+          ai_credit_monthly_limit: normalizedAiCreditMonthly,
+          gtmos_campaigns_quantity: normalizedGtmosQty,
+          leads_quantity: normalizedLeadsQty,
+          pipeline_opportunities_quantity: normalizedPipelineQty,
+          ve_business_case_quantity: normalizedVeQty,
+          data_retention_days: normalizedRetentionDays,
+          organization_type: organizationType,
+          expiration_date: normalizedExpiration,
+          entitlement_overrides: entitlementOverrides
+        });
+      } else if (editSeatOrgId) {
+        await updateOrganizationEntitlementsBackend({
+          organization_id: editSeatOrgId,
+          retention_days: normalizedRetentionDays,
+          org_ai_credit_pool: normalizedAiCreditMonthly,
+          gtmos_campaigns_quantity: normalizedGtmosQty,
+          leads_quantity: normalizedLeadsQty,
+          pipeline_opportunities_quantity: normalizedPipelineQty,
+          ve_business_case_quantity: normalizedVeQty,
+          expires_at: normalizedExpiration
+        });
+      }
+
+      if (
+        hasEnterpriseSeatAuthority &&
+        editSeatOrgId &&
+        editPurchasedSeats !== editInitialPurchasedSeats
+      ) {
+        await updateOrganizationEntitlementsBackend({
+          organization_id: editSeatOrgId,
+          purchased_licenses: Math.max(1, Math.round(Number(editPurchasedSeats) || 1))
+        });
+      }
 
       setActionSuccess(`Backend authority profile updated for ${fullName.trim() || selectedUser.email}.`);
       setIsEditModalOpen(false);
@@ -347,7 +736,119 @@ export function RevOSConsole() {
     setActionSuccess('Synchronized identity directory from backend auth service.');
   };
 
-  // Simple search filter
+  const isEnterpriseAdminRole = (role?: string) => {
+    return role === 'super_admin' || role === 'revos_admin' || role === 'enterprise_user';
+  };
+
+  const formatPtDateStr = (iso?: string | null): string => {
+    if (!iso) return '—';
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Los_Angeles',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date(iso));
+    } catch {
+      return String(iso).slice(0, 10);
+    }
+  };
+
+  const getValidDaysValue = (
+    expirationDateStr?: string | null,
+    createdAt?: string | null,
+    storedValidDays?: number | null
+  ): number | null => {
+    if (!expirationDateStr) return null;
+    if (storedValidDays !== undefined && storedValidDays !== null && Number.isFinite(Number(storedValidDays))) {
+      return Number(storedValidDays);
+    }
+    const expStr = String(expirationDateStr).slice(0, 10);
+    const regStr = formatPtDateStr(createdAt);
+    const expMs = Date.parse(`${expStr}T00:00:00Z`);
+    const regMs = Date.parse(`${regStr}T00:00:00Z`);
+    if (!Number.isFinite(expMs) || !Number.isFinite(regMs)) return null;
+    return Math.round((expMs - regMs) / (24 * 60 * 60 * 1000));
+  };
+
+  const getOrgMembers = (org: PlatformOrganizationSummary): AdminUser[] => {
+    return usersList.filter((u) => {
+      if (u.org_id && u.org_id === org.id) return true;
+      if (u.organization_name && org.name && u.organization_name.toLowerCase().trim() === org.name.toLowerCase().trim()) return true;
+      return false;
+    });
+  };
+
+  // Enterprise organizations
+  const enterpriseOrgs = useMemo(() => {
+    return organizationsList.filter((o) => o.org_type === 'Enterprise');
+  }, [organizationsList]);
+
+  // All user IDs belonging to an enterprise organization
+  const enterpriseMemberUserIds = useMemo(() => {
+    const set = new Set<string>();
+    enterpriseOrgs.forEach((org) => {
+      usersList.forEach((u) => {
+        if (
+          (u.org_id && u.org_id === org.id) ||
+          (u.organization_name && org.name && u.organization_name.toLowerCase().trim() === org.name.toLowerCase().trim()) ||
+          (u.organization_type === 'Enterprise')
+        ) {
+          set.add(u.id);
+        }
+      });
+    });
+    return set;
+  }, [enterpriseOrgs, usersList]);
+
+  // Personal users: individual accounts operating in personal workspaces
+  const personalUsers = useMemo(() => {
+    return usersList.filter((u) => !enterpriseMemberUserIds.has(u.id));
+  }, [usersList, enterpriseMemberUserIds]);
+
+  // Filtered enterprise orgs by search
+  const filteredEnterpriseOrgs = useMemo(() => {
+    if (!searchQuery.trim()) return enterpriseOrgs;
+    const q = searchQuery.toLowerCase().trim();
+    return enterpriseOrgs.filter((org) => {
+      if (org.name.toLowerCase().includes(q)) return true;
+      if (org.org_type.toLowerCase().includes(q)) return true;
+      const members = getOrgMembers(org);
+      return members.some(
+        (m) =>
+          (m.full_name || '').toLowerCase().includes(q) ||
+          (m.email || '').toLowerCase().includes(q) ||
+          (m.role || '').toLowerCase().includes(q)
+      );
+    });
+  }, [enterpriseOrgs, searchQuery, usersList]);
+
+  // Filtered personal users by search
+  const filteredPersonalUsers = useMemo(() => {
+    if (!searchQuery.trim()) return personalUsers;
+    const q = searchQuery.toLowerCase().trim();
+    return personalUsers.filter(
+      (u) =>
+        (u.full_name || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.role || '').toLowerCase().includes(q) ||
+        (u.organization_name || '').toLowerCase().includes(q)
+    );
+  }, [personalUsers, searchQuery]);
+
+  // Backward compatibility alias
+  const filteredOrgs = filteredEnterpriseOrgs;
+  const filteredStandaloneUsers = filteredPersonalUsers;
+
+  const totalSeatsPurchased = useMemo(() => {
+    return organizationsList.reduce((acc, o) => acc + (o.subscription?.purchased_licenses || 1), 0);
+  }, [organizationsList]);
+
+  const totalSeatsAllocated = useMemo(() => {
+    return organizationsList.reduce((acc, o) => acc + (o.active_license_count || 0), 0);
+  }, [organizationsList]);
+
+  // Backward compatibility filter
   const filteredUsers = usersList.filter(u => {
     const textSearch = (u.full_name || '').toLowerCase() + ' ' + u.email.toLowerCase() + ' ' + u.role;
     return textSearch.includes(searchQuery.toLowerCase());
@@ -623,22 +1124,47 @@ export function RevOSConsole() {
           {/* ACTIVE WORKSPACE WORK AREA */}
           <main className="flex-1 min-w-0 w-full">
             
-            {/* 1. USER ROLE MANAGEMENT WORKSPACE */}
+            {/* 1. USER ROLE MANAGEMENT WORKSPACE (Organization Workspace Level Master View) */}
             {activeTab === 'users' && (
               <div className="space-y-6">
                 
                 {/* Statistics Banner */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   {[
-                    { label: 'Total Identities', value: usersList.length, icon: Users, color: 'text-accent' },
-                    { label: 'Super Admins', value: usersList.filter(u => u.role === 'super_admin').length, icon: Shield, color: 'text-red-400' },
-                    { label: 'Compliance Active', value: usersList.filter(u => u.account_status !== 'suspended' && u.account_status !== 'terminated' && isRevOSAccountActive(u.is_active, u.expiration_date)).length, icon: Check, color: 'text-green-400' },
-                    { label: 'Pending Invitations', value: usersList.filter(u => u.membership_status === 'invited' || u.email_confirmed === false).length, icon: UserPlus, color: 'text-slate-400' },
+                    {
+                      label: 'Workspaces & Orgs',
+                      value: organizationsList.length,
+                      subtext: `${organizationsList.filter(o => o.org_type === 'Enterprise').length} Enterprise · ${organizationsList.filter(o => o.org_type === 'Personal').length} Personal`,
+                      icon: Building2,
+                      color: 'text-accent'
+                    },
+                    {
+                      label: 'Total Identities',
+                      value: usersList.length,
+                      subtext: `${usersList.filter(u => u.role === 'super_admin' || u.role === 'revos_admin').length} Admins`,
+                      icon: Users,
+                      color: 'text-sky-400'
+                    },
+                    {
+                      label: 'Allocated Seats',
+                      value: `${totalSeatsAllocated} / ${totalSeatsPurchased}`,
+                      subtext: 'Active / Purchased capacity',
+                      icon: Ticket,
+                      color: 'text-purple-400'
+                    },
+                    {
+                      label: 'Compliance Active',
+                      value: usersList.filter(u => u.account_status !== 'suspended' && u.account_status !== 'terminated' && isRevOSAccountActive(u.is_active, u.expiration_date)).length,
+                      subtext: 'Non-suspended & valid',
+                      icon: Check,
+                      color: 'text-emerald-400'
+                    },
                   ].map((stat, i) => (
                     <div key={i} className="p-4 rounded-2xl border border-border bg-bg-surface flex items-center justify-between shadow-sm">
                       <div>
                         <span className="text-[10px] text-text-secondary uppercase tracking-wider block font-bold">{stat.label}</span>
-                        <span className="text-lg sm:text-xl font-black mt-1 block">{stat.value}</span>
+                        <span className="text-lg sm:text-xl font-black mt-1 block font-mono">{stat.value}</span>
+                        <span className="text-[10px] text-text-secondary mt-0.5 block">{stat.subtext}</span>
                       </div>
                       <stat.icon className={`h-5 w-5 ${stat.color} opacity-80`} />
                     </div>
@@ -656,176 +1182,510 @@ export function RevOSConsole() {
                     <input
                       type="text"
                       className="w-full pl-9 pr-4 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-accent transition-colors"
-                      placeholder="Search credentials, emails or roles..."
+                      placeholder="Search workspaces, organizations, member credentials or roles..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                     />
                   </div>
 
-                  {/* Manual User Creation Trigger */}
-                  <button
-                    onClick={() => {
-                      setFullName('');
-                      setEmail('');
-                      setPassword('');
-                      setInviteByEmail(false);
-                      setOrganizationName('');
-                      setRole('free_user');
-                      setIsActive(true);
-                      setQuota(100);
-                      setRpmLimit(DEFAULT_GEMINI_LIMITS.rpmLimit);
-                      setRpdLimit(DEFAULT_GEMINI_LIMITS.rpdLimit);
-                      setInTpmLimit(DEFAULT_GEMINI_LIMITS.inTpmLimit);
-                      setOutTpmLimit(DEFAULT_GEMINI_LIMITS.outTpmLimit);
-                      setOrganizationType('Personal');
-                      setExpirationDate('');
-                      setIsAddModalOpen(true);
-                    }}
-                    className="px-5 py-2.5 bg-accent text-black font-extrabold text-xs sm:text-sm rounded-xl hover:scale-105 active:scale-95 transition-all flex items-center justify-center gap-2 shadow-lg shadow-accent/15 shrink-0"
-                    id="add-user-trigger"
-                  >
-                    <Plus size={16} />
-                    <span>Create User Account</span>
-                  </button>
+                  {/* Actions Buttons */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrganizationName('');
+                        setOrganizationType('Enterprise');
+                        setFullName('');
+                        setEmail('');
+                        setPassword('');
+                        setInviteByEmail(true);
+                        setRole('enterprise_user');
+                        setIsCreateOrgModalOpen(true);
+                      }}
+                      className="px-4 py-2.5 rounded-xl border border-border bg-bg-surface hover:border-accent/40 text-text-primary text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                      title="Provision a new Enterprise Organization"
+                    >
+                      <Building2 size={15} className="text-accent" />
+                      <span>Create Enterprise Org</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setFullName('');
+                        setEmail('');
+                        setPassword('');
+                        setInviteByEmail(false);
+                        setOrganizationName('');
+                        setRole('free_user');
+                        setIsActive(true);
+                        setQuota(100);
+                        setRpmLimit(DEFAULT_GEMINI_LIMITS.rpmLimit);
+                        setRpdLimit(DEFAULT_GEMINI_LIMITS.rpdLimit);
+                        setOrganizationType('Personal');
+                        setExpirationDate('');
+                        setIsAddModalOpen(true);
+                      }}
+                      className="px-4 py-2.5 bg-accent text-black font-extrabold text-xs sm:text-sm rounded-xl hover:scale-105 active:scale-95 transition-all flex items-center justify-center gap-2 shadow-lg shadow-accent/15 shrink-0 cursor-pointer"
+                      id="add-user-trigger"
+                    >
+                      <Plus size={16} />
+                      <span>Create User Account</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={loadData}
+                      disabled={isLoading}
+                      className="p-2.5 rounded-xl border border-border bg-bg-surface hover:text-accent transition-colors cursor-pointer text-text-secondary"
+                      title="Sync Workspaces & Identities"
+                      aria-label="Sync Workspaces and Identities"
+                    >
+                      <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Identity Profiles List */}
+                {/* Organization Workspace Master Directory */}
                 <div className="border border-border rounded-2xl bg-bg-surface overflow-hidden shadow-md">
                   
                   {isLoading ? (
                     <div className="p-12 flex flex-col items-center justify-center">
                       <Loader2 className="h-8 w-8 text-accent animate-spin mb-3" />
-                      <span className="text-xs text-text-secondary uppercase tracking-widest font-bold">Querying directory...</span>
+                      <span className="text-xs text-text-secondary uppercase tracking-widest font-bold">Querying workspace &amp; identity hierarchy...</span>
                     </div>
-                  ) : filteredUsers.length === 0 ? (
+                  ) : filteredEnterpriseOrgs.length === 0 && filteredPersonalUsers.length === 0 ? (
                     <div className="p-12 text-center text-text-secondary text-sm">
-                      No identities found matching the query context.
+                      No organizations or identities found matching the query context.
                     </div>
                   ) : (
-                    <div className="p-3 sm:p-5 md:p-0">
-                      {/* Mobile Card List (small devices) */}
-                      <div className="block md:hidden space-y-4">
-                        {filteredUsers.map((u) => {
-                          const roleDetails = ROLE_CONFIG[u.role] || { label: u.role, colorClass: 'bg-border text-text-primary' };
-                          const withinExpiration = isWithinExpirationDate(u.expiration_date);
-                          const effectiveActive = u.account_status !== 'suspended' && u.account_status !== 'terminated' && isRevOSAccountActive(u.is_active, u.expiration_date);
-                          const statusLabel = u.account_status === 'terminated'
-                            ? 'Terminated'
-                            : u.account_status === 'suspended'
-                              ? 'Suspended'
-                              : effectiveActive
-                                ? 'Active'
-                                : u.is_active && !withinExpiration
-                                  ? 'Expired'
-                                  : 'Restricted';
-                          return (
-                            <div key={u.id} className="p-4 rounded-xl border border-border bg-bg-surface/60 space-y-4 shadow-sm">
-                              <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-full bg-accent/10 border border-accent/25 text-accent flex items-center justify-center font-black text-xs shrink-0 font-mono">
-                                  {(u.full_name || u.email).substring(0, 2).toUpperCase()}
-                                </div>
-                                <div className="min-w-0 flex-grow">
-                                  <div className="font-bold text-text-primary flex items-center gap-1.5 flex-wrap">
-                                    <span className="truncate">{u.full_name || 'Anonymous User'}</span>
-                                    {u.id === user?.id && (
-                                      <span className="text-[9px] uppercase tracking-wider bg-accent/20 text-accent px-1.5 py-0.5 rounded font-bold shrink-0">Self</span>
-                                    )}
-                                  </div>
-                                  <span className="text-[11px] text-text-secondary block mt-0.5 truncate">{u.email}</span>
-                                </div>
-                              </div>
-                              
-                              <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-border/40">
-                                <div>
-                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">Role</span>
-                                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] border font-bold uppercase tracking-wider ${roleDetails.colorClass}`}>
-                                    {roleDetails.label}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">Organization</span>
-                                  <span className="text-[11px] text-text-primary font-bold">
-                                    {u.organization_type || 'Personal'}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">Quota / Calls</span>
-                                  <span className="font-mono text-[11px] text-text-primary font-bold">
-                                    {u.api_usage_quota} <span className="opacity-60 text-[9px] font-normal">calls</span>
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">Expiration Date</span>
-                                  <span className={`font-mono text-[11px] font-bold ${!withinExpiration ? 'text-red-400' : 'text-text-primary'}`}>
-                                    {u.expiration_date || 'No Expiration'}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">RPM / RPD</span>
-                                  <span className="font-mono text-[11px] text-text-primary font-bold">
-                                    {u.rpm_limit} / {u.rpd_limit}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-[9px] text-text-secondary block uppercase tracking-wider font-extrabold mb-1">IN / OUT TPM</span>
-                                  <span className="font-mono text-[11px] text-text-primary font-bold">
-                                    {formatCompactTokenCount(u.in_tpm_limit)} / {formatCompactTokenCount(u.out_tpm_limit)}
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center justify-between pt-3 border-t border-border/40 gap-4 flex-wrap">
-                                <div className="flex items-center gap-2">
-                                  <span className={`h-2 w-2 rounded-full shrink-0 ${effectiveActive ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
-                                    {statusLabel}
-                                  </span>
-                                </div>
-
-                                <div className="flex items-center gap-2">
-                                  <button 
-                                    onClick={() => handleEditClick(u)}
-                                    className="px-2.5 py-1.5 rounded-lg border border-border text-text-secondary hover:text-accent hover:border-accent/40 bg-bg-primary text-xs font-bold transition-all flex items-center gap-1"
-                                  >
-                                    <Edit size={12} />
-                                    <span>Edit</span>
-                                  </button>
-                                  <button 
-                                    onClick={() => handleDeleteClick(u)}
-                                    className="px-2.5 py-1.5 rounded-lg border border-red-500/20 text-red-400 hover:text-white hover:bg-red-500/10 text-xs font-bold transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
-                                    disabled={u.id === user?.id}
-                                  >
-                                    <Trash2 size={12} />
-                                    <span>Delete</span>
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
+                    <div>
                       {/* Desktop Table (medium devices and up) */}
-                      <div className="hidden md:block overflow-x-auto custom-scrollbar-horizontal">
+                      <div className="overflow-x-auto custom-scrollbar-horizontal">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="bg-bg-primary/50 border-b border-border text-[10px] uppercase font-black text-text-secondary tracking-wider">
-                              <th className="p-4 pl-6 whitespace-nowrap">Profile Identity</th>
-                              <th className="p-4 whitespace-nowrap">Authorize Role</th>
-                              <th className="p-4 whitespace-nowrap">Quotas / Calls</th>
+                            <tr className="bg-bg-primary/60 border-b border-border text-[10px] uppercase font-black text-text-secondary tracking-wider">
+                              <th className="p-4 pl-6 whitespace-nowrap">User Identity</th>
+                              <th className="p-4 whitespace-nowrap">Authorized Role</th>
+                              <th className="p-4 whitespace-nowrap">AI Credit</th>
+                              <th className="p-4 whitespace-nowrap">AI Credit Consumption</th>
                               <th className="p-4 whitespace-nowrap">RPM</th>
                               <th className="p-4 whitespace-nowrap">RPD</th>
-                              <th className="p-4 whitespace-nowrap">IN-TPM</th>
-                              <th className="p-4 whitespace-nowrap">OUT-TPM</th>
-                              <th className="p-4 whitespace-nowrap">Organization</th>
-                              <th className="p-4 whitespace-nowrap">Expiration Date</th>
-                              <th className="p-4 whitespace-nowrap">Status</th>
                               <th className="p-4 whitespace-nowrap">Registered</th>
-                              <th className="p-4 text-right pr-6 whitespace-nowrap">Operational Control</th>
+                              <th className="p-4 whitespace-nowrap">Expiration Date</th>
+                              <th className="p-4 whitespace-nowrap">Days to Expiration</th>
+                              <th className="p-4 whitespace-nowrap">Status</th>
+                              <th className="p-4 whitespace-nowrap">Organization</th>
+                              <th className="p-4 text-right pr-6 whitespace-nowrap">Identity Controls</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/40">
-                            {filteredUsers.map((u) => {
+                            {/* Enterprise Organization & Admin Rows (Expandable Workspace + Add Member Icon) */}
+                            {filteredEnterpriseOrgs.map((org) => {
+                              const members = getOrgMembers(org);
+                              const isExpanded = expandedOrgIds[org.id] ?? false;
+                              const adminUser: AdminUser = members.find(m => isEnterpriseAdminRole(m.role)) || members[0] || {
+                                id: `admin-${org.id}`,
+                                email: `${org.name.toLowerCase().replace(/\s+/g, '')}.admin@revos.ai`,
+                                full_name: `${org.name} Workspace Admin`,
+                                role: 'enterprise_user',
+                                is_active: org.status === 'active',
+                                account_status: (org.status === 'active' ? 'active' : 'suspended') as RevosAccountStatus,
+                                api_usage_quota: 1000,
+                                rpm_limit: org.subscription?.org_rpm_limit ?? DEFAULT_GEMINI_LIMITS.rpmLimit,
+                                rpd_limit: org.subscription?.org_rpd_limit ?? DEFAULT_GEMINI_LIMITS.rpdLimit,
+                                ai_credit_monthly_limit: org.subscription?.org_ai_credit_pool ?? 1000,
+                                ai_credits_consumed: org.subscription?.org_ai_credits_used ?? 0,
+                                gtmos_campaigns_quantity: org.subscription?.gtmos_campaigns_quantity ?? 10,
+                                leads_quantity: org.subscription?.leads_quantity ?? 50,
+                                pipeline_opportunities_quantity: org.subscription?.pipeline_opportunities_quantity ?? 25,
+                                ve_business_case_quantity: org.subscription?.ve_business_case_quantity ?? 10,
+                                data_retention_days: org.retention_days ?? org.subscription?.retention_days ?? 7,
+                                organization_type: 'Enterprise' as const,
+                                org_id: org.id,
+                                organization_name: org.name,
+                                expiration_date: org.subscription?.expires_at ? String(org.subscription.expires_at).slice(0, 10) : null,
+                                created_at: org.created_at || new Date().toISOString()
+                              };
+
+                              const orgAiCreditPool = Number(
+                                org.subscription?.org_ai_credit_pool ?? adminUser.ai_credit_monthly_limit ?? 1000
+                              );
+                              const orgAiCreditsConsumed = Number(
+                                aiCreditByOrgId[org.id]?.ai_credits_consumed ??
+                                  org.subscription?.org_ai_credits_used ??
+                                  adminUser.ai_credits_consumed ??
+                                  0
+                              );
+                              const adminRegisteredDate = formatPtDateStr(adminUser.created_at || org.created_at);
+                              const adminValidDays = getValidDaysValue(
+                                adminUser.expiration_date,
+                                adminUser.created_at || org.created_at,
+                                adminUser.valid_days
+                              );
+
+                              const adminRoleDetails = ROLE_CONFIG[adminUser.role] || { label: adminUser.role, colorClass: 'bg-border text-text-primary' };
+                              const withinExpiration = isWithinExpirationDate(adminUser.expiration_date);
+                              const effectiveActive = adminUser.account_status !== 'suspended' && adminUser.account_status !== 'terminated' && isRevOSAccountActive(adminUser.is_active, adminUser.expiration_date);
+                              const statusLabel = adminUser.account_status === 'terminated'
+                                ? 'Terminated'
+                                : adminUser.account_status === 'suspended'
+                                  ? 'Suspended'
+                                  : effectiveActive
+                                    ? 'Active'
+                                    : adminUser.is_active && !withinExpiration
+                                      ? 'Expired'
+                                      : 'Restricted';
+
+                              return (
+                                <React.Fragment key={org.id}>
+                                  {/* Enterprise Admin User Row */}
+                                  <tr className={`transition-colors text-xs sm:text-sm ${isExpanded ? 'bg-bg-primary/40' : 'hover:bg-bg-primary/20'}`}>
+                                    {/* User Identity with Expand Chevron for Enterprise Admin */}
+                                    <td className="p-4 pl-6 whitespace-nowrap">
+                                      <div className="flex items-center gap-3">
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleOrgExpanded(org.id)}
+                                          className="p-1 rounded-md hover:bg-bg-primary text-text-secondary hover:text-accent transition-all cursor-pointer"
+                                          title={isExpanded ? 'Collapse Workspace Members' : 'Expand Workspace Members'}
+                                        >
+                                          {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                                        </button>
+                                        <div className="w-8 h-8 rounded-full bg-sky-500/10 border border-sky-500/25 text-sky-400 flex items-center justify-center font-black text-xs font-mono shrink-0">
+                                          {(adminUser.full_name || adminUser.email || org.name).substring(0, 2).toUpperCase()}
+                                        </div>
+                                        <div>
+                                          <div className="font-bold text-text-primary flex items-center gap-1.5">
+                                            <span>{adminUser.full_name || `${org.name} Workspace Admin`}</span>
+                                            {adminUser.id === user?.id && (
+                                              <span className="text-[9px] uppercase tracking-wider bg-accent/20 text-accent px-1.5 py-0.5 rounded font-bold">Self</span>
+                                            )}
+                                          </div>
+                                          <span className="text-[11px] text-text-secondary block mt-0.5">{adminUser.email}</span>
+                                        </div>
+                                      </div>
+                                    </td>
+
+                                    {/* Authorized Role */}
+                                    <td className="p-4 whitespace-nowrap">
+                                      <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] border font-bold uppercase tracking-wider ${adminRoleDetails.colorClass}`}>
+                                        {adminRoleDetails.label}
+                                      </span>
+                                    </td>
+
+                                    {/* AI Credit (Enterprise Pool) */}
+                                    <td className="p-4 font-mono text-xs text-text-secondary whitespace-nowrap">
+                                      <span className="text-text-primary font-bold">{orgAiCreditPool.toLocaleString()}</span> AI Credits Pool/mo
+                                    </td>
+
+                                    {/* AI Credit Consumption */}
+                                    <td className="p-4 font-mono text-xs text-text-secondary whitespace-nowrap">
+                                      <span className="text-accent font-bold">
+                                        {Number(orgAiCreditsConsumed.toFixed(4)).toLocaleString()}
+                                      </span>{' '}
+                                      AI Credit Consumed
+                                    </td>
+
+                                    {/* RPM */}
+                                    <td className="p-4 font-mono text-xs text-text-primary font-bold tabular-nums whitespace-nowrap">
+                                      {adminUser.rpm_limit.toLocaleString()}
+                                    </td>
+
+                                    {/* RPD */}
+                                    <td className="p-4 font-mono text-xs text-text-primary font-bold tabular-nums whitespace-nowrap">
+                                      {adminUser.rpd_limit.toLocaleString()}
+                                    </td>
+
+                                    {/* Registered Date */}
+                                    <td className="p-4 font-mono text-xs text-text-secondary tabular-nums whitespace-nowrap">
+                                      {adminRegisteredDate}
+                                    </td>
+
+                                    {/* Expiration Date */}
+                                    <td className="p-4 font-mono text-xs tabular-nums whitespace-nowrap">
+                                      <span className={!withinExpiration ? 'text-red-400 font-bold' : 'text-text-secondary'}>
+                                        {adminUser.expiration_date || 'No Expiration'}
+                                      </span>
+                                    </td>
+
+                                    {/* Days to Expiration (valid_days) */}
+                                    <td className="p-4 font-mono text-xs tabular-nums whitespace-nowrap">
+                                      {adminValidDays === null ? (
+                                        <span className="text-text-secondary">No Expiration</span>
+                                      ) : (
+                                        <span className={!withinExpiration || adminValidDays <= 0 ? 'text-red-400 font-bold' : 'text-text-primary font-bold'}>
+                                          {adminValidDays} days
+                                        </span>
+                                      )}
+                                    </td>
+
+                                    {/* Status */}
+                                    <td className="p-4 whitespace-nowrap">
+                                      <div className="flex items-center gap-2">
+                                        <span className={`h-2 w-2 rounded-full ${effectiveActive ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
+                                        <span className={`text-[11px] font-medium uppercase tracking-wider ${effectiveActive ? 'text-text-secondary' : 'text-red-400 font-bold'}`}>
+                                          {statusLabel}
+                                        </span>
+                                      </div>
+                                    </td>
+
+                                    {/* Organization */}
+                                    <td className="p-4 whitespace-nowrap">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-bold text-text-primary text-xs">{org.name}</span>
+                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-sky-500/10 text-sky-400 border border-sky-500/25">
+                                          Enterprise
+                                        </span>
+                                        <span className="text-[10px] text-text-secondary">
+                                          ({members.length} {members.length === 1 ? 'member' : 'members'})
+                                        </span>
+                                      </div>
+                                    </td>
+
+                                    {/* Identity Controls (Enterprise: Toggle status, Add member icon, Edit role & entitlement icon, Terminate icon) */}
+                                    <td className="p-4 text-right pr-6 whitespace-nowrap">
+                                      <div className="flex items-center justify-end gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleAccountSuspension(adminUser)}
+                                          className={`p-1.5 rounded-lg border border-transparent transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                                            adminUser.account_status === 'suspended' || !adminUser.is_active
+                                              ? 'text-emerald-400 hover:text-white hover:bg-emerald-500/10 hover:border-emerald-500/20'
+                                              : 'text-amber-400 hover:text-white hover:bg-amber-500/10 hover:border-amber-500/20'
+                                          }`}
+                                          disabled={adminUser.id === user?.id}
+                                          title={
+                                            adminUser.id === user?.id
+                                              ? 'Self status change locked'
+                                              : adminUser.account_status === 'suspended' || !adminUser.is_active
+                                                ? 'Activate account'
+                                                : 'Suspend account'
+                                          }
+                                        >
+                                          {adminUser.account_status === 'suspended' || !adminUser.is_active ? (
+                                            <PlayCircle size={14} />
+                                          ) : (
+                                            <PauseCircle size={14} />
+                                          )}
+                                        </button>
+
+                                        {/* Add member to workspace icon - ONLY FOR ENTERPRISE */}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOrganizationName(org.name);
+                                            setOrganizationType('Enterprise');
+                                            setFullName('');
+                                            setEmail('');
+                                            setPassword('');
+                                            setInviteByEmail(true);
+                                            setRole('enterprise_user');
+                                            setIsAddModalOpen(true);
+                                          }}
+                                          className="p-1.5 text-text-secondary hover:text-accent hover:bg-accent/10 rounded-lg transition-colors border border-transparent hover:border-accent/20 cursor-pointer"
+                                          title="Add member to workspace"
+                                        >
+                                          <UserPlus size={14} />
+                                        </button>
+
+                                        {/* Edit authorized user role & entitlement icon */}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleEditClick(adminUser)}
+                                          className="p-1.5 text-blue-400 hover:text-white hover:bg-blue-500/10 rounded-lg transition-colors border border-transparent hover:border-blue-500/20 cursor-pointer"
+                                          title="Edit authorized user role & entitlement"
+                                        >
+                                          <Edit size={14} />
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteClick(adminUser)}
+                                          className="p-1.5 text-red-400 hover:text-white hover:bg-red-500/10 rounded-lg transition-colors border border-transparent hover:border-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                          disabled={adminUser.id === user?.id}
+                                          title={adminUser.id === user?.id ? 'Self deletion locked' : 'Terminate identity profile'}
+                                        >
+                                          <Trash2 size={14} />
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+
+                                  {/* Inline Member Drill-Down Roster for Enterprise Workspace */}
+                                  {isExpanded && (
+                                    <tr key={`${org.id}-members`} className="bg-bg-primary/20 border-b border-border/80">
+                                      <td colSpan={12} className="p-0">
+                                        <div className="py-3 px-6 bg-gradient-to-r from-bg-primary/60 via-bg-surface/30 to-bg-primary/40 border-l-4 border-l-accent">
+                                          <div className="flex items-center justify-between mb-3">
+                                            <div className="flex items-center gap-2">
+                                              <Users size={14} className="text-accent" />
+                                              <span className="text-[11px] font-black uppercase tracking-wider text-text-primary">
+                                                Workspace Members in {org.name} ({members.length})
+                                              </span>
+                                            </div>
+                                            {/* Add member to workspace icon */}
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setOrganizationName(org.name);
+                                                setOrganizationType('Enterprise');
+                                                setFullName('');
+                                                setEmail('');
+                                                setPassword('');
+                                                setInviteByEmail(true);
+                                                setRole('enterprise_user');
+                                                setIsAddModalOpen(true);
+                                              }}
+                                              className="p-1.5 rounded-lg border border-border bg-bg-surface hover:text-accent hover:border-accent/40 text-text-secondary transition-all cursor-pointer"
+                                              title="Add member to workspace"
+                                            >
+                                              <UserPlus size={13} />
+                                            </button>
+                                          </div>
+
+                                          {members.length === 0 ? (
+                                            <div className="py-4 text-center text-xs text-text-secondary border border-dashed border-border/60 rounded-xl bg-bg-surface/30">
+                                              No member identities allocated to this workspace yet. Click the add member icon above to add users.
+                                            </div>
+                                          ) : (
+                                            <div className="overflow-x-auto rounded-xl border border-border/70 bg-bg-surface shadow-xs">
+                                              <table className="w-full text-left border-collapse text-xs">
+                                                <thead>
+                                                  <tr className="bg-bg-primary/70 border-b border-border text-[9.5px] uppercase font-black text-text-secondary tracking-wider">
+                                                    <th className="p-3 pl-4 whitespace-nowrap">Member Identity</th>
+                                                    <th className="p-3 whitespace-nowrap">Authorized Role</th>
+                                                    <th className="p-3 whitespace-nowrap">Personal Quota</th>
+                                                    <th className="p-3 whitespace-nowrap">Personal RPM</th>
+                                                    <th className="p-3 whitespace-nowrap">Personal RPD</th>
+                                                    <th className="p-3 whitespace-nowrap">Expiration Date</th>
+                                                    <th className="p-3 whitespace-nowrap">Status</th>
+                                                    <th className="p-3 text-right pr-4 whitespace-nowrap">Identity Controls</th>
+                                                  </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-border/40">
+                                                  {members.map((u) => {
+                                                    const roleDetails = ROLE_CONFIG[u.role] || { label: u.role, colorClass: 'bg-border text-text-primary' };
+                                                    const withinExpiration = isWithinExpirationDate(u.expiration_date);
+                                                    const effectiveActive = u.account_status !== 'suspended' && u.account_status !== 'terminated' && isRevOSAccountActive(u.is_active, u.expiration_date);
+                                                    const statusLabel = u.account_status === 'terminated'
+                                                      ? 'Terminated'
+                                                      : u.account_status === 'suspended'
+                                                        ? 'Suspended'
+                                                        : effectiveActive
+                                                          ? 'Active'
+                                                          : u.is_active && !withinExpiration
+                                                            ? 'Expired'
+                                                            : 'Restricted';
+
+                                                    return (
+                                                      <tr key={u.id} className="hover:bg-bg-primary/40 transition-colors">
+                                                        <td className="p-3 pl-4 whitespace-nowrap">
+                                                          <div className="flex items-center gap-2.5">
+                                                            <div className="w-7 h-7 rounded-full bg-accent/10 border border-accent/25 text-accent flex items-center justify-center font-black text-[11px] font-mono shrink-0">
+                                                              {(u.full_name || u.email).substring(0, 2).toUpperCase()}
+                                                            </div>
+                                                            <div>
+                                                              <div className="font-bold text-text-primary flex items-center gap-1.5">
+                                                                <span>{u.full_name || 'Anonymous User'}</span>
+                                                                {u.id === user?.id && (
+                                                                  <span className="text-[8.5px] uppercase tracking-wider bg-accent/20 text-accent px-1.5 py-0.2 rounded font-bold">Self</span>
+                                                                )}
+                                                              </div>
+                                                              <span className="text-[10.5px] text-text-secondary block">{u.email}</span>
+                                                            </div>
+                                                          </div>
+                                                        </td>
+                                                        <td className="p-3 whitespace-nowrap">
+                                                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] border font-bold uppercase tracking-wider ${roleDetails.colorClass}`}>
+                                                            {roleDetails.label}
+                                                          </span>
+                                                        </td>
+                                                        <td className="p-3 font-mono text-[11px] text-text-secondary whitespace-nowrap">
+                                                          <span className="text-text-primary font-bold">{u.api_usage_quota}</span> calls/mo
+                                                        </td>
+                                                        <td className="p-3 font-mono text-[11px] text-text-primary font-bold tabular-nums whitespace-nowrap">
+                                                          {u.rpm_limit.toLocaleString()}
+                                                        </td>
+                                                        <td className="p-3 font-mono text-[11px] text-text-primary font-bold tabular-nums whitespace-nowrap">
+                                                          {u.rpd_limit.toLocaleString()}
+                                                        </td>
+                                                        <td className="p-3 font-mono text-[11px] whitespace-nowrap">
+                                                          <span className={!withinExpiration ? 'text-red-400 font-bold' : 'text-text-secondary'}>
+                                                            {u.expiration_date || 'No Expiration'}
+                                                          </span>
+                                                        </td>
+                                                        <td className="p-3 whitespace-nowrap">
+                                                          <div className="flex items-center gap-1.5">
+                                                            <span className={`h-2 w-2 rounded-full ${effectiveActive ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
+                                                            <span className={`text-[10px] font-bold uppercase tracking-wider ${effectiveActive ? 'text-text-secondary' : 'text-red-400'}`}>
+                                                              {statusLabel}
+                                                            </span>
+                                                          </div>
+                                                        </td>
+                                                        <td className="p-3 text-right pr-4 whitespace-nowrap">
+                                                          <div className="flex items-center justify-end gap-1">
+                                                            <button
+                                                              type="button"
+                                                              onClick={() => handleToggleAccountSuspension(u)}
+                                                              className={`p-1.5 rounded-lg border border-transparent transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                                                                u.account_status === 'suspended' || !u.is_active
+                                                                  ? 'text-emerald-400 hover:text-white hover:bg-emerald-500/10 hover:border-emerald-500/20'
+                                                                  : 'text-amber-400 hover:text-white hover:bg-amber-500/10 hover:border-amber-500/20'
+                                                              }`}
+                                                              disabled={u.id === user?.id}
+                                                              title={
+                                                                u.id === user?.id
+                                                                  ? 'Self status change locked'
+                                                                  : u.account_status === 'suspended' || !u.is_active
+                                                                    ? 'Activate account'
+                                                                    : 'Suspend account'
+                                                              }
+                                                            >
+                                                              {u.account_status === 'suspended' || !u.is_active ? (
+                                                                <PlayCircle size={14} />
+                                                              ) : (
+                                                                <PauseCircle size={14} />
+                                                              )}
+                                                            </button>
+
+                                                            {/* Edit authorized user role & entitlement icon */}
+                                                            <button
+                                                              type="button"
+                                                              onClick={() => handleEditClick(u)}
+                                                              className="p-1.5 text-blue-400 hover:text-white hover:bg-blue-500/10 rounded-lg transition-colors border border-transparent hover:border-blue-500/20 cursor-pointer"
+                                                              title="Edit authorized user role & entitlement"
+                                                            >
+                                                              <Edit size={14} />
+                                                            </button>
+
+                                                            <button
+                                                              type="button"
+                                                              onClick={() => handleDeleteClick(u)}
+                                                              className="p-1.5 text-red-400 hover:text-white hover:bg-red-500/10 rounded-lg transition-colors border border-transparent hover:border-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                                              disabled={u.id === user?.id}
+                                                              title={u.id === user?.id ? 'Self deletion locked' : 'Terminate identity profile'}
+                                                            >
+                                                              <Trash2 size={14} />
+                                                            </button>
+                                                          </div>
+                                                        </td>
+                                                      </tr>
+                                                    );
+                                                  })}
+                                                </tbody>
+                                              </table>
+                                            </div>
+                                          )}
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </React.Fragment>
+                              );
+                            })}
+
+                            {/* Personal User Accounts (No Expand Chevron, No Add Member Icon) */}
+                            {filteredPersonalUsers.map((u) => {
                               const roleDetails = ROLE_CONFIG[u.role] || { label: u.role, colorClass: 'bg-border text-text-primary' };
                               const withinExpiration = isWithinExpirationDate(u.expiration_date);
                               const effectiveActive = u.account_status !== 'suspended' && u.account_status !== 'terminated' && isRevOSAccountActive(u.is_active, u.expiration_date);
@@ -838,12 +1698,30 @@ export function RevOSConsole() {
                                     : u.is_active && !withinExpiration
                                       ? 'Expired'
                                       : 'Restricted';
+                              const personalOrg = organizationsList.find((o) => u.org_id && o.id === u.org_id);
+                              const personalAiCredit = Number(
+                                u.ai_credit_monthly_limit ?? personalOrg?.subscription?.org_ai_credit_pool ?? 100
+                              );
+                              const personalAiCreditsConsumed = Number(
+                                (u.org_id ? aiCreditByOrgId[u.org_id]?.ai_credits_consumed : undefined) ??
+                                  aiCreditByUserId[u.id]?.ai_credits_consumed ??
+                                  u.ai_credits_consumed ??
+                                  personalOrg?.subscription?.org_ai_credits_used ??
+                                  0
+                              );
+                              const personalRegisteredDate = formatPtDateStr(u.created_at);
+                              const personalValidDays = getValidDaysValue(
+                                u.expiration_date,
+                                u.created_at,
+                                u.valid_days
+                              );
+
                               return (
                                 <tr key={u.id} className="hover:bg-bg-primary/30 transition-colors text-xs sm:text-sm">
-                                  
-                                  {/* Identity (Name & Email) */}
+                                  {/* User Identity (Clean alignment with spacing instead of expand chevron) */}
                                   <td className="p-4 pl-6 whitespace-nowrap">
                                     <div className="flex items-center gap-3">
+                                      <div className="w-6 shrink-0" />
                                       <div className="w-8 h-8 rounded-full bg-accent/10 border border-accent/25 text-accent flex items-center justify-center font-black text-xs font-mono shrink-0">
                                         {(u.full_name || u.email).substring(0, 2).toUpperCase()}
                                       </div>
@@ -859,17 +1737,24 @@ export function RevOSConsole() {
                                     </div>
                                   </td>
 
-                                  {/* Badge role */}
+                                  {/* Authorized Role */}
                                   <td className="p-4 whitespace-nowrap">
                                     <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] border font-bold uppercase tracking-wider ${roleDetails.colorClass}`}>
                                       {roleDetails.label}
                                     </span>
                                   </td>
 
-                                  {/* Usage Limits */}
+                                  {/* AI Credit (Personal) */}
                                   <td className="p-4 font-mono text-xs text-text-secondary whitespace-nowrap">
-                                    <span className="text-text-primary font-bold">{u.api_usage_quota}</span>
-                                    <span className="opacity-60"> calls/mo</span>
+                                    <span className="text-text-primary font-bold">{personalAiCredit.toLocaleString()}</span> AI Credits/mo
+                                  </td>
+
+                                  {/* AI Credit Consumption */}
+                                  <td className="p-4 font-mono text-xs text-text-secondary whitespace-nowrap">
+                                    <span className="text-accent font-bold">
+                                      {Number(personalAiCreditsConsumed.toFixed(4)).toLocaleString()}
+                                    </span>{' '}
+                                    AI Credit Consumed
                                   </td>
 
                                   {/* RPM */}
@@ -882,44 +1767,30 @@ export function RevOSConsole() {
                                     {u.rpd_limit.toLocaleString()}
                                   </td>
 
-                                  {/* IN-TPM */}
-                                  <td
-                                    className="p-4 font-mono text-xs text-text-primary font-bold tabular-nums whitespace-nowrap"
-                                    title={`${u.in_tpm_limit.toLocaleString()} input tokens / min`}
-                                  >
-                                    {formatCompactTokenCount(u.in_tpm_limit)}
-                                  </td>
-
-                                  {/* OUT-TPM */}
-                                  <td
-                                    className="p-4 font-mono text-xs text-text-primary font-bold tabular-nums whitespace-nowrap"
-                                    title={`${u.out_tpm_limit.toLocaleString()} output tokens / min`}
-                                  >
-                                    {formatCompactTokenCount(u.out_tpm_limit)}
-                                  </td>
-
-                                  {/* Organization */}
-                                  <td className="p-4 whitespace-nowrap">
-                                    <span
-                                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] border font-bold uppercase tracking-wider ${
-                                        u.organization_type === 'Enterprise'
-                                          ? 'bg-sky-500/10 text-sky-400 border-sky-500/25'
-                                          : 'bg-bg-primary text-text-secondary border-border'
-                                      }`}
-                                      title={u.organization_name || u.organization_type}
-                                    >
-                                      {u.organization_type || 'Personal'}
-                                    </span>
+                                  {/* Registered Date */}
+                                  <td className="p-4 font-mono text-xs text-text-secondary tabular-nums whitespace-nowrap">
+                                    {personalRegisteredDate}
                                   </td>
 
                                   {/* Expiration Date */}
-                                  <td className="p-4 font-mono text-xs whitespace-nowrap">
+                                  <td className="p-4 font-mono text-xs tabular-nums whitespace-nowrap">
                                     <span className={!withinExpiration ? 'text-red-400 font-bold' : 'text-text-secondary'}>
-                                      {u.expiration_date || '—'}
+                                      {u.expiration_date || 'No Expiration'}
                                     </span>
                                   </td>
 
-                                  {/* Status Toggle */}
+                                  {/* Days to Expiration (valid_days) */}
+                                  <td className="p-4 font-mono text-xs tabular-nums whitespace-nowrap">
+                                    {personalValidDays === null ? (
+                                      <span className="text-text-secondary">No Expiration</span>
+                                    ) : (
+                                      <span className={!withinExpiration || personalValidDays <= 0 ? 'text-red-400 font-bold' : 'text-text-primary font-bold'}>
+                                        {personalValidDays} days
+                                      </span>
+                                    )}
+                                  </td>
+
+                                  {/* Status */}
                                   <td className="p-4 whitespace-nowrap">
                                     <div className="flex items-center gap-2">
                                       <span className={`h-2 w-2 rounded-full ${effectiveActive ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
@@ -929,17 +1800,20 @@ export function RevOSConsole() {
                                     </div>
                                   </td>
 
-                                  {/* Created At */}
-                                  <td className="p-4 text-text-secondary text-xs whitespace-nowrap">
-                                    {new Date(u.created_at).toLocaleDateString()}
+                                  {/* Organization */}
+                                  <td className="p-4 whitespace-nowrap">
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wider bg-bg-primary text-text-secondary border border-border">
+                                      Personal
+                                    </span>
                                   </td>
 
-                                  {/* Operations Actions */}
+                                  {/* Identity Controls (Personal: Toggle status, Edit role & entitlement icon, Terminate icon. NO Add Member icon) */}
                                   <td className="p-4 text-right pr-6 whitespace-nowrap">
-                                    <div className="flex justify-end gap-1">
+                                    <div className="flex items-center justify-end gap-1">
                                       <button
+                                        type="button"
                                         onClick={() => handleToggleAccountSuspension(u)}
-                                        className={`p-1.5 sm:p-2 rounded-xl transition-colors border border-transparent disabled:opacity-40 disabled:cursor-not-allowed ${
+                                        className={`p-1.5 rounded-lg border border-transparent transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                                           u.account_status === 'suspended' || !u.is_active
                                             ? 'text-emerald-400 hover:text-white hover:bg-emerald-500/10 hover:border-emerald-500/20'
                                             : 'text-amber-400 hover:text-white hover:bg-amber-500/10 hover:border-amber-500/20'
@@ -953,30 +1827,30 @@ export function RevOSConsole() {
                                               : 'Suspend account'
                                         }
                                       >
-                                        {u.account_status === 'suspended' || !u.is_active ? (
-                                          <PlayCircle size={15} />
-                                        ) : (
-                                          <PauseCircle size={15} />
-                                        )}
+                                        {u.account_status === 'suspended' || !u.is_active ? <PlayCircle size={14} /> : <PauseCircle size={14} />}
                                       </button>
+
+                                      {/* Edit authorized user role & entitlement icon */}
                                       <button
+                                        type="button"
                                         onClick={() => handleEditClick(u)}
-                                        className="p-1.5 sm:p-2 text-blue-400 hover:text-white hover:bg-blue-500/10 rounded-xl transition-colors border border-transparent hover:border-blue-500/20"
-                                        title="Edit authorized user role"
+                                        className="p-1.5 text-blue-400 hover:text-white hover:bg-blue-500/10 rounded-lg transition-colors border border-transparent hover:border-blue-500/20 cursor-pointer"
+                                        title="Edit authorized user role & entitlement"
                                       >
-                                        <Edit size={15} />
+                                        <Edit size={14} />
                                       </button>
+
                                       <button
+                                        type="button"
                                         onClick={() => handleDeleteClick(u)}
-                                        className="p-1.5 sm:p-2 text-red-400 hover:text-white hover:bg-red-500/10 rounded-xl transition-colors border border-transparent hover:border-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
+                                        className="p-1.5 text-red-400 hover:text-white hover:bg-red-500/10 rounded-lg transition-colors border border-transparent hover:border-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                                         disabled={u.id === user?.id}
                                         title={u.id === user?.id ? 'Self deletion locked' : 'Terminate identity profile'}
                                       >
-                                        <Trash2 size={15} />
+                                        <Trash2 size={14} />
                                       </button>
                                     </div>
                                   </td>
-
                                 </tr>
                               );
                             })}
@@ -1008,12 +1882,17 @@ export function RevOSConsole() {
                   </div>
                 </div>
 
-                <AiCreditDefinitionSection userId={user?.id} />
+                <AiCreditDefinitionSection
+                  userId={user?.id}
+                  onDefinitionsUpdated={() => void loadData()}
+                />
               </div>
             )}
 
             {/* 3. ENTERPRISE ORGS WORKSPACE */}
-            {activeTab === 'orgs' && <ConsoleEnterpriseOrgsPanel />}
+            {activeTab === 'orgs' && (
+              <ConsoleEnterpriseOrgsPanel onNavigateToUserRoles={() => setActiveTab('users')} />
+            )}
 
             {/* 4. LICENSES & QUOTAS WORKSPACE */}
             {activeTab === 'licenses' && <ConsoleOrgLicensesPanel />}
@@ -1154,7 +2033,7 @@ export function RevOSConsole() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPM</label>
                   <input
@@ -1176,30 +2055,6 @@ export function RevOSConsole() {
                     max={10000000}
                     value={rpdLimit}
                     onChange={(e) => setRpdLimit(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">IN-TPM</label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    max={100000000}
-                    value={inTpmLimit}
-                    onChange={(e) => setInTpmLimit(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">OUT-TPM</label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    max={100000000}
-                    value={outTpmLimit}
-                    onChange={(e) => setOutTpmLimit(Math.max(0, Number(e.target.value)))}
                     className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                   />
                 </div>
@@ -1356,7 +2211,7 @@ export function RevOSConsole() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPM</label>
                   <input
@@ -1378,30 +2233,6 @@ export function RevOSConsole() {
                     max={10000000}
                     value={rpdLimit}
                     onChange={(e) => setRpdLimit(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">IN-TPM</label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    max={100000000}
-                    value={inTpmLimit}
-                    onChange={(e) => setInTpmLimit(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">OUT-TPM</label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    max={100000000}
-                    value={outTpmLimit}
-                    onChange={(e) => setOutTpmLimit(Math.max(0, Number(e.target.value)))}
                     className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                   />
                 </div>
@@ -1455,6 +2286,326 @@ export function RevOSConsole() {
                     Effective: {accountStatus === 'suspended' ? 'Suspended' : isRevOSAccountActive(isActive, expirationDate || null) ? 'Active' : isActive && !isWithinExpirationDate(expirationDate || null) ? 'Expired (outside Expiration Date)' : 'Restricted'}
                   </span>
                 </div>
+              </div>
+
+              {/* Monthly AI Credit, Engine Quantities & Data Retention Section */}
+              <div className="pt-3 border-t border-border/60 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                      AI Credit (Monthly)
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      step="any"
+                      value={aiCreditMonthly}
+                      onChange={(e) => setAiCreditMonthly(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:border-accent"
+                    />
+                    <span className="text-[9px] text-text-secondary mt-1 block">
+                      {organizationType === 'Enterprise'
+                        ? 'Monthly Enterprise Pool (AI Credits Pool/mo)'
+                        : 'Monthly Personal Allowance (AI Credits/mo)'}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                      Data Retention (Days after Expiration)
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={3650}
+                      value={dataRetentionDays}
+                      onChange={(e) =>
+                        setDataRetentionDays(Math.min(3650, Math.max(1, Number(e.target.value) || 7)))
+                      }
+                      className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:border-accent"
+                    />
+                    <span className="text-[9px] text-text-secondary mt-1 block">
+                      Retention window in days after Expiration Date
+                    </span>
+                  </div>
+                </div>
+
+                {(() => {
+                  const matchedEditOrg = organizationsList.find(
+                    (o) =>
+                      (selectedUser.org_id && o.id === selectedUser.org_id) ||
+                      (selectedUser.organization_name &&
+                        o.name.toLowerCase().trim() ===
+                          selectedUser.organization_name.toLowerCase().trim())
+                  );
+                  const gtmosUsed = Number(
+                    selectedUser.gtmos_campaigns_quantity_used ??
+                      matchedEditOrg?.subscription?.gtmos_campaigns_quantity_used ??
+                      0
+                  );
+                  const leadsUsed = Number(
+                    selectedUser.leads_quantity_used ??
+                      matchedEditOrg?.subscription?.leads_quantity_used ??
+                      0
+                  );
+                  const pipelineUsed = Number(
+                    selectedUser.pipeline_opportunities_quantity_used ??
+                      matchedEditOrg?.subscription?.pipeline_opportunities_quantity_used ??
+                      0
+                  );
+                  const veUsed =
+                    selectedUser.ve_business_case_quantity_used ??
+                    matchedEditOrg?.subscription?.ve_business_case_quantity_used ??
+                    null;
+
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                          GTMOS Campaigns Quantity
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min={0}
+                          max={1000000}
+                          value={gtmosCampaignsQuantity}
+                          onChange={(e) =>
+                            setGtmosCampaignsQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
+                          }
+                          className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                        />
+                        <span className="text-[9px] text-text-secondary mt-1 block">
+                          Used: <span className="font-mono font-bold text-text-primary">{gtmosUsed.toLocaleString()}</span>
+                        </span>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                          Leads Quantity
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min={0}
+                          max={1000000}
+                          value={leadsQuantity}
+                          onChange={(e) =>
+                            setLeadsQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
+                          }
+                          className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                        />
+                        <span className="text-[9px] text-text-secondary mt-1 block">
+                          Used: <span className="font-mono font-bold text-text-primary">{leadsUsed.toLocaleString()}</span>
+                        </span>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                          Pipeline Opportunities Quantity
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min={0}
+                          max={1000000}
+                          value={pipelineOpportunitiesQuantity}
+                          onChange={(e) =>
+                            setPipelineOpportunitiesQuantity(
+                              Math.max(0, Math.round(Number(e.target.value) || 0))
+                            )
+                          }
+                          className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                        />
+                        <span className="text-[9px] text-text-secondary mt-1 block">
+                          Used: <span className="font-mono font-bold text-text-primary">{pipelineUsed.toLocaleString()}</span>
+                        </span>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                          VE-Business Case Quantity
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min={0}
+                          max={1000000}
+                          value={veBusinessCaseQuantity}
+                          onChange={(e) =>
+                            setVeBusinessCaseQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
+                          }
+                          className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                        />
+                        <span className="text-[9px] text-text-secondary mt-1 block">
+                          Used:{' '}
+                          {veUsed !== null && veUsed !== undefined ? (
+                            <span className="font-mono font-bold text-text-primary">{Number(veUsed).toLocaleString()}</span>
+                          ) : null}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Seats Entitlement & Allocation Section */}
+              <div className="pt-3 border-t border-border/60 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <Ticket size={14} className="text-accent" />
+                    <span className="text-xs uppercase tracking-wider font-extrabold text-text-secondary">
+                      Seats
+                    </span>
+                  </div>
+                  {organizationType === 'Personal' ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                      <CheckCircle2 size={11} />
+                      <span>1 / 1 Seat Allocated to Self</span>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-mono font-bold text-text-primary">
+                      {editActiveSeatsCount} / {editPurchasedSeats} Seats Allocated
+                    </span>
+                  )}
+                </div>
+
+                {organizationType === 'Personal' ? (
+                  <div className="p-3 rounded-xl border border-border/70 bg-bg-primary/50 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-text-secondary font-medium">Entitled Seats</span>
+                      <span className="font-mono font-bold text-text-primary">1 Seat (Fixed)</span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-text-secondary font-medium">Allocation Status</span>
+                      <span className="font-bold text-emerald-400">
+                        Automatically allocated to {selectedUser.full_name || selectedUser.email}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-text-secondary pt-1 border-t border-border/40">
+                      Personal accounts are entitled to 1 seat automatically allocated to the user themselves. Seat allocation controls are not applicable for Personal accounts.
+                    </p>
+                  </div>
+                ) : (isEnterpriseAdminRole(role) ||
+                    selectedUser.membership_role === 'owner' ||
+                    selectedUser.membership_role === 'admin') ? (
+                  <div className="p-3 rounded-xl border border-border/70 bg-bg-primary/50 space-y-3">
+                    {editSeatError && (
+                      <div className="p-2 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-[11px] flex items-center gap-1.5">
+                        <AlertCircle size={13} className="shrink-0" />
+                        <span>{editSeatError}</span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                          Entitled Seats (Capacity)
+                        </label>
+                        <input
+                          type="number"
+                          min={Math.max(1, editActiveSeatsCount)}
+                          max={100000}
+                          disabled={!editSeatOrgId}
+                          value={editPurchasedSeats}
+                          onChange={(e) =>
+                            setEditPurchasedSeats(
+                              Math.max(1, Math.round(Number(e.target.value) || 1))
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-surface text-xs font-mono text-text-primary focus:outline-none focus:border-accent disabled:opacity-50"
+                        />
+                      </div>
+                      <div className="text-[11px] text-text-secondary">
+                        <div className="font-bold text-text-primary">Admin Seat Authority</div>
+                        <div>
+                          Allocate or revoke workspace seats for {selectedUser.organization_name || 'this Enterprise workspace'}.
+                        </div>
+                      </div>
+                    </div>
+
+                    {editSeatOrgId ? (
+                      editSeatsLoading ? (
+                        <div className="py-3 flex items-center justify-center gap-2 text-xs text-text-secondary">
+                          <Loader2 size={14} className="animate-spin text-accent" />
+                          <span>Loading workspace member seats...</span>
+                        </div>
+                      ) : editSeatMembers.length === 0 ? (
+                        <div className="py-2 text-center text-[11px] text-text-secondary">
+                          No members found in this Enterprise workspace yet.
+                        </div>
+                      ) : (
+                        <div className="max-h-40 overflow-y-auto divide-y divide-border/40 rounded-lg border border-border/60 bg-bg-surface">
+                          {editSeatMembers.map((m) => {
+                            const hasSeat = m.license_allocation?.status === 'active';
+                            const isBusy = editSeatBusyId === m.id;
+                            return (
+                              <div
+                                key={m.id}
+                                className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-bold text-text-primary truncate flex items-center gap-1.5">
+                                    <span>{m.full_name || m.email || 'Member'}</span>
+                                    <span className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-bg-primary border border-border text-text-secondary">
+                                      {m.membership_role}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] text-text-secondary truncate">
+                                    {m.email}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleToggleEditModalSeat(m)}
+                                  className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition-all cursor-pointer shrink-0 disabled:opacity-50 ${
+                                    hasSeat
+                                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30'
+                                      : 'border-accent/40 bg-accent/10 text-accent hover:bg-accent hover:text-black'
+                                  }`}
+                                >
+                                  {isBusy ? (
+                                    <Loader2 size={12} className="animate-spin" />
+                                  ) : hasSeat ? (
+                                    'Revoke Seat'
+                                  ) : (
+                                    'Allocate Seat'
+                                  )}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )
+                    ) : (
+                      <div className="text-[10.5px] text-amber-400">
+                        Link or provision an Enterprise organization workspace to allocate member seats.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl border border-border/70 bg-bg-primary/50 space-y-1.5">
+                    {(() => {
+                      const selfSeat = editSeatMembers.find((m) => m.user_id === selectedUser.id);
+                      const selfAllocated = selfSeat?.license_allocation?.status === 'active';
+                      return (
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-text-secondary font-medium">Member Seat Status</span>
+                          <span className={`font-bold ${selfAllocated ? 'text-emerald-400' : 'text-amber-400'}`}>
+                            {editSeatsLoading
+                              ? 'Checking...'
+                              : selfAllocated
+                                ? 'Seat Allocated'
+                                : 'Unallocated'}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                    <p className="text-[10px] text-text-secondary pt-1 border-t border-border/40">
+                      Seat allocation authority is only available for Enterprise users with an admin Authorized Role (Enterprise User, RevOS Admin, or Super Admin).
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 border-t border-border/60">
@@ -1547,6 +2698,475 @@ export function RevOSConsole() {
 
           </div>
 
+        </div>
+      )}
+
+      {/* ======================================= */}
+      {/* CONFIGURE ORGANIZATION ENTITLEMENTS MODAL */}
+      {/* ======================================= */}
+      {editingOrg && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in"
+          onClick={() => setEditingOrg(null)}
+        >
+          <div
+            className="w-full max-w-xl rounded-2xl border border-border bg-bg-surface shadow-2xl p-6 max-h-[90vh] overflow-y-auto space-y-4 animate-zoom-in relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="absolute top-0 inset-x-0 h-1.5 bg-accent" />
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sliders size={20} className="text-accent" />
+                <h3 className="text-base sm:text-lg font-black uppercase tracking-wider text-text-primary">
+                  Configure Workspace: {editingOrg.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingOrg(null)}
+                className="text-text-secondary hover:text-white font-bold p-1 rounded-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditOrg} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Workspace Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editOrgForm.name}
+                    onChange={(e) => setEditOrgForm((p) => ({ ...p, name: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Lifecycle Status
+                  </label>
+                  <select
+                    value={editOrgForm.status}
+                    onChange={(e) =>
+                      setEditOrgForm((p) => ({
+                        ...p,
+                        status: e.target.value as OrganizationLifecycleStatus
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary"
+                  >
+                    <option value="active">Active</option>
+                    <option value="pending_setup">Pending Setup</option>
+                    <option value="suspended">Suspended</option>
+                    <option value="expired">Expired</option>
+                    <option value="closed">Closed</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Retention Days
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={editOrgForm.retention_days}
+                    onChange={(e) =>
+                      setEditOrgForm((p) => ({ ...p, retention_days: Number(e.target.value || 90) }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Subscription Plan
+                  </label>
+                  <input
+                    type="text"
+                    value={editOrgForm.plan_name}
+                    onChange={(e) => setEditOrgForm((p) => ({ ...p, plan_name: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Purchased Seats
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={editOrgForm.purchased_licenses}
+                    onChange={(e) =>
+                      setEditOrgForm((p) => ({
+                        ...p,
+                        purchased_licenses: Number(e.target.value || 1)
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Expires At
+                  </label>
+                  <input
+                    type="date"
+                    value={editOrgForm.expires_at}
+                    onChange={(e) => setEditOrgForm((p) => ({ ...p, expires_at: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    AI Pool
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editOrgForm.org_ai_credit_pool}
+                    onChange={(e) =>
+                      setEditOrgForm((p) => ({
+                        ...p,
+                        org_ai_credit_pool: Number(e.target.value || 0)
+                      }))
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Org RPM
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editOrgForm.org_rpm_limit}
+                    onChange={(e) =>
+                      setEditOrgForm((p) => ({ ...p, org_rpm_limit: Number(e.target.value || 0) }))
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Org RPD
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editOrgForm.org_rpd_limit}
+                    onChange={(e) =>
+                      setEditOrgForm((p) => ({ ...p, org_rpd_limit: Number(e.target.value || 0) }))
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-border">
+                <span className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-2">
+                  Engine Entitlements (Workspace Gateways)
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { key: 'gtmos' as EngineEntitlementKey, label: 'GTM Strategy Engine (gtmos)' },
+                    { key: 'lead_qualification' as EngineEntitlementKey, label: 'Lead Qualification' },
+                    { key: 'pipeline_assessment' as EngineEntitlementKey, label: 'Pipeline Assessment' },
+                    { key: 'revenue_intelligence' as EngineEntitlementKey, label: 'Revenue Intelligence' }
+                  ].map((eng) => (
+                    <label
+                      key={eng.key}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl border border-border bg-bg-primary/50 cursor-pointer hover:border-accent/40"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={editOrgForm.engine_entitlements[eng.key]}
+                        onChange={(e) =>
+                          setEditOrgForm((p) => ({
+                            ...p,
+                            engine_entitlements: {
+                              ...p.engine_entitlements,
+                              [eng.key]: e.target.checked
+                            }
+                          }))
+                        }
+                        className="w-3.5 h-3.5 rounded border-border text-accent"
+                      />
+                      <span className="font-semibold text-text-primary">{eng.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setEditingOrg(null)}
+                  className="px-4 py-2 rounded-xl border border-border font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionLoading}
+                  className="px-5 py-2 rounded-xl bg-accent text-black font-extrabold hover:opacity-90 disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                >
+                  {actionLoading ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                  <span>Save Entitlements</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================= */}
+      {/* PROVISION ENTERPRISE ORG MODAL */}
+      {/* ======================================= */}
+      {isCreateOrgModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in"
+          onClick={() => setIsCreateOrgModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl rounded-2xl border border-border bg-bg-surface shadow-2xl p-6 max-h-[90vh] overflow-y-auto space-y-4 animate-zoom-in relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="absolute top-0 inset-x-0 h-1.5 bg-accent" />
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Building2 size={20} className="text-accent" />
+                <h3 className="text-base sm:text-lg font-black uppercase tracking-wider text-text-primary">
+                  Provision Enterprise Organization
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCreateOrgModalOpen(false)}
+                className="text-text-secondary hover:text-white font-bold p-1 rounded-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateEnterpriseOrg} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Organization Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Acme Corp Enterprise"
+                    value={createOrgForm.name}
+                    onChange={(e) => setCreateOrgForm((p) => ({ ...p, name: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Administrator Email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="admin@acmecorp.com"
+                    value={createOrgForm.admin_email}
+                    onChange={(e) =>
+                      setCreateOrgForm((p) => ({ ...p, admin_email: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Admin Full Name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Jane Doe"
+                    value={createOrgForm.admin_full_name}
+                    onChange={(e) =>
+                      setCreateOrgForm((p) => ({ ...p, admin_full_name: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Admin Provisioning Mode
+                  </label>
+                  <select
+                    value={createOrgForm.admin_mode}
+                    onChange={(e) =>
+                      setCreateOrgForm((p) => ({
+                        ...p,
+                        admin_mode: e.target.value as 'invite' | 'create'
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary"
+                  >
+                    <option value="invite">Send Email Invitation Link</option>
+                    <option value="create">Set Initial Password</option>
+                  </select>
+                </div>
+              </div>
+
+              {createOrgForm.admin_mode === 'create' && (
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Initial Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="At least 6 characters"
+                    value={createOrgForm.admin_password}
+                    onChange={(e) =>
+                      setCreateOrgForm((p) => ({ ...p, admin_password: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Purchased Seats
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={createOrgForm.purchased_licenses}
+                    onChange={(e) =>
+                      setCreateOrgForm((p) => ({
+                        ...p,
+                        purchased_licenses: Number(e.target.value || 1)
+                      }))
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    AI Credit Pool
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={createOrgForm.org_ai_credit_pool}
+                    onChange={(e) =>
+                      setCreateOrgForm((p) => ({
+                        ...p,
+                        org_ai_credit_pool: Number(e.target.value || 0)
+                      }))
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Org RPM
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={createOrgForm.org_rpm_limit}
+                    onChange={(e) =>
+                      setCreateOrgForm((p) => ({
+                        ...p,
+                        org_rpm_limit: Number(e.target.value || 0)
+                      }))
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Org RPD
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={createOrgForm.org_rpd_limit}
+                    onChange={(e) =>
+                      setCreateOrgForm((p) => ({
+                        ...p,
+                        org_rpd_limit: Number(e.target.value || 0)
+                      }))
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-border">
+                <span className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-2">
+                  Engine Entitlements
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { key: 'gtmos' as EngineEntitlementKey, label: 'GTM Strategy Engine' },
+                    { key: 'lead_qualification' as EngineEntitlementKey, label: 'Lead Qualification' },
+                    { key: 'pipeline_assessment' as EngineEntitlementKey, label: 'Pipeline Assessment' },
+                    { key: 'revenue_intelligence' as EngineEntitlementKey, label: 'Revenue Intelligence' }
+                  ].map((eng) => (
+                    <label
+                      key={eng.key}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl border border-border bg-bg-primary/50 cursor-pointer hover:border-accent/40"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={createOrgForm.engine_entitlements[eng.key]}
+                        onChange={(e) =>
+                          setCreateOrgForm((p) => ({
+                            ...p,
+                            engine_entitlements: {
+                              ...p.engine_entitlements,
+                              [eng.key]: e.target.checked
+                            }
+                          }))
+                        }
+                        className="w-3.5 h-3.5 rounded border-border text-accent"
+                      />
+                      <span className="font-semibold text-text-primary">{eng.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOrgModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-border font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionLoading}
+                  className="px-5 py-2 rounded-xl bg-accent text-black font-extrabold hover:opacity-90 disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                >
+                  {actionLoading ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                  <span>Provision Organization</span>
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

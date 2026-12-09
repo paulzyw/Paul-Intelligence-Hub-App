@@ -110,8 +110,6 @@ export const updatePlatformEntitlementSettingsBackend = async (params: {
   enterprise_custom_retention_enabled: boolean;
   default_personal_rpm_limit: number;
   default_personal_rpd_limit: number;
-  default_personal_in_tpm_limit: number;
-  default_personal_out_tpm_limit: number;
 }): Promise<{ status: string; settings: PlatformEntitlementSettings }> => {
   return invokeAuthAdmin('update-platform-entitlement-settings', params);
 };
@@ -148,8 +146,6 @@ export const createEnterpriseOrganizationBackend = async (params: {
   purchased_licenses?: number;
   org_rpm_limit?: number;
   org_rpd_limit?: number;
-  org_in_tpm_limit?: number;
-  org_out_tpm_limit?: number;
   org_ai_credit_pool?: number;
   plan_code?: string;
   plan_name?: string;
@@ -185,9 +181,11 @@ export const updateOrganizationEntitlementsBackend = async (params: {
   purchased_licenses?: number;
   org_rpm_limit?: number;
   org_rpd_limit?: number;
-  org_in_tpm_limit?: number;
-  org_out_tpm_limit?: number;
   org_ai_credit_pool?: number;
+  gtmos_campaigns_quantity?: number;
+  leads_quantity?: number;
+  pipeline_opportunities_quantity?: number;
+  ve_business_case_quantity?: number;
   expires_at?: string | null;
   engine_entitlements?: Partial<Record<EngineEntitlementKey, boolean>>;
 }): Promise<{

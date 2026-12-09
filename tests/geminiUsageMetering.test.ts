@@ -6,9 +6,11 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import * as esbuild from 'esbuild';
 import {
+  formatAiCreditCount,
   formatCompactTokenCount,
   getCurrentGoogleAiStudioDayStart,
   getGoogleResetTimeInfo,
+  getMonthlyAiCreditResetInfo,
   getNextGoogleAiStudioResetInstant,
   getPtCalendarDateString,
   isRevOSAccountActive,
@@ -534,7 +536,7 @@ test('RevOS Active status requires BOTH checked RevOS License Active AND within 
   assert.equal(isRevOSAccountActive(false, null, now), false);
 });
 
-test('gtmos-api blocks inactive (403), expired (403), and RPM/RPD/IN-TPM/OUT-TPM quota-exceeded accounts (429) before calling Gemini', async () => {
+test('gtmos-api blocks inactive (403), expired (403), and RPM/RPD quota-exceeded accounts (429) before calling Gemini', async () => {
   let geminiCalls = 0;
   const now = new Date();
   const yesterdayPt = getPtCalendarDateString(new Date(now.getTime() - 48 * 3600 * 1000));
@@ -554,9 +556,7 @@ test('gtmos-api blocks inactive (403), expired (403), and RPM/RPD/IN-TPM/OUT-TPM
           expiration_date: tomorrowPt,
           organization_type: 'Enterprise',
           rpm_limit: 15,
-          rpd_limit: 1500,
-          in_tpm_limit: 250000,
-          out_tpm_limit: 50000
+          rpd_limit: 1500
         },
         {
           id: 'user-expired',
@@ -564,9 +564,7 @@ test('gtmos-api blocks inactive (403), expired (403), and RPM/RPD/IN-TPM/OUT-TPM
           expiration_date: yesterdayPt,
           organization_type: 'Personal',
           rpm_limit: 15,
-          rpd_limit: 1500,
-          in_tpm_limit: 250000,
-          out_tpm_limit: 50000
+          rpd_limit: 1500
         },
         {
           id: 'user-active',
@@ -574,9 +572,7 @@ test('gtmos-api blocks inactive (403), expired (403), and RPM/RPD/IN-TPM/OUT-TPM
           expiration_date: tomorrowPt,
           organization_type: 'Personal',
           rpm_limit: 1,
-          rpd_limit: 10,
-          in_tpm_limit: 250000,
-          out_tpm_limit: 50000
+          rpd_limit: 10
         }
       ]
     },
@@ -652,43 +648,8 @@ test('gtmos-api blocks inactive (403), expired (403), and RPM/RPD/IN-TPM/OUT-TPM
   assert.equal(resRpdBlocked.status, 429);
   assert.equal(geminiCalls, 1);
 
-  // 6. Raise RPD limit to 10, seed current-minute bucket at IN-TPM limit (150 >= 100) -> 429 IN-TPM blocked
+  // 6. Raise RPD limit to 10 -> succeeds (200)
   harness.db.revos_profiles[2].rpd_limit = 10;
-  harness.db.revos_profiles[2].in_tpm_limit = 100;
-  const minStart = new Date();
-  minStart.setUTCSeconds(0, 0);
-  const ptDayStart = getCurrentGoogleAiStudioDayStart(new Date());
-  harness.db.gemini_usage_buckets.push(
-    {
-      user_id: 'user-active',
-      window_type: 'minute',
-      window_start: minStart.toISOString(),
-      request_count: 1,
-      input_tokens: 150,
-      output_tokens: 80
-    },
-    {
-      user_id: 'user-active',
-      window_type: 'day',
-      window_start: ptDayStart.toISOString(),
-      request_count: 1,
-      input_tokens: 150,
-      output_tokens: 80
-    }
-  );
-  const resInTpmBlocked = await harness.handler(makeReq('hdr.payload.active'));
-  assert.equal(resInTpmBlocked.status, 429);
-  assert.equal(geminiCalls, 1);
-
-  // 7. Raise IN-TPM limit, test OUT-TPM limit (80 >= 50) -> 429 OUT-TPM blocked
-  harness.db.revos_profiles[2].in_tpm_limit = 1000;
-  harness.db.revos_profiles[2].out_tpm_limit = 50;
-  const resOutTpmBlocked = await harness.handler(makeReq('hdr.payload.active'));
-  assert.equal(resOutTpmBlocked.status, 429);
-  assert.equal(geminiCalls, 1);
-
-  // 8. Raise OUT-TPM limit -> succeeds (200)
-  harness.db.revos_profiles[2].out_tpm_limit = 500;
   const resRecovered = await harness.handler(makeReq('hdr.payload.active'));
   assert.equal(resRecovered.status, 200);
   assert.equal(geminiCalls, 2);
@@ -710,9 +671,7 @@ test('lead-qualification, pipeline-assessment, and revenue-intelligence enforce 
           is_active: true,
           expiration_date: null,
           rpm_limit: 2,
-          rpd_limit: 1500,
-          in_tpm_limit: 250000,
-          out_tpm_limit: 50000
+          rpd_limit: 1500
         }
       ],
       gemini_usage_buckets: [
@@ -766,9 +725,7 @@ test('lead-qualification, pipeline-assessment, and revenue-intelligence enforce 
           is_active: false,
           expiration_date: null,
           rpm_limit: 15,
-          rpd_limit: 1500,
-          in_tpm_limit: 250000,
-          out_tpm_limit: 50000
+          rpd_limit: 1500
         }
       ],
       pipeline_opportunities: [
@@ -817,9 +774,7 @@ test('lead-qualification, pipeline-assessment, and revenue-intelligence enforce 
           is_active: true,
           expiration_date: '2020-01-01',
           rpm_limit: 15,
-          rpd_limit: 1500,
-          in_tpm_limit: 250000,
-          out_tpm_limit: 50000
+          rpd_limit: 1500
         }
       ],
       revos_gtmos_strategies: [
@@ -933,15 +888,15 @@ test('installGeminiQuotaInterceptor broadcasts QUOTA_EXCEEDED and LICENSE_INACTI
   assert.ok(formattedRpd.resetSummary.includes('16:00'));
   assert.ok(formattedRpd.resetSummary.includes('00:00 PST'));
 
-  // 3. Minute quota formatting shows next-minute reset in user's local time
+  // 3. Minute quota formatting shows next-minute reset in user's local time (RPM)
   const minNotice = await parseEdgeQuotaBlockPayload(
     'gtmos-api',
     {
       quotaPayload: {
         code: 'QUOTA_EXCEEDED',
-        limit_type: 'in_tpm',
-        used: 250000,
-        limit: 250000,
+        limit_type: 'rpm',
+        used: 15,
+        limit: 15,
         reset_at: '2026-12-04T09:06:00.000Z',
         retry_after_seconds: 42
       }
@@ -955,11 +910,35 @@ test('installGeminiQuotaInterceptor broadcasts QUOTA_EXCEEDED and LICENSE_INACTI
     new Date('2026-12-04T09:05:18Z'),
     'UTC'
   );
-  assert.equal(formattedMin.title, 'IN-TPM Limit Reached');
+  assert.equal(formattedMin.title, 'RPM Limit Reached');
   assert.ok(formattedMin.resetSummary.includes('09:06:00'));
   assert.equal(formattedMin.countdownText, '42s');
 
-  // 4. LICENSE_INACTIVE from gtmos-api updates notice cleanly
+  // 4. Monthly AI Credit Pool notice formatting shows month-end PST reset
+  const creditNotice = await parseEdgeQuotaBlockPayload(
+    'gtmos-api',
+    {
+      quotaPayload: {
+        code: 'QUOTA_EXCEEDED',
+        limit_type: 'ai_credit_pool',
+        used: 1000,
+        limit: 1000
+      }
+    },
+    null,
+    new Date('2026-12-09T11:00:00Z')
+  );
+  assert.ok(creditNotice);
+  const formattedCredit = formatQuotaNoticeDetails(
+    creditNotice,
+    new Date('2026-12-09T11:00:00Z'),
+    'America/Los_Angeles'
+  );
+  assert.equal(formattedCredit.title, 'Monthly AI Credit Limit Reached');
+  assert.ok(formattedCredit.limitSummary.includes('1,000 / 1,000 AI Credit/mo'));
+  assert.ok(formattedCredit.resetSummary.includes('24:00 Dec 31 PST'));
+
+  // 5. LICENSE_INACTIVE from gtmos-api updates notice cleanly
   await fakeFunctionsClient.invoke('gtmos-api');
   const activeLic = getActiveGeminiQuotaNotice();
   assert.ok(activeLic);
@@ -972,6 +951,40 @@ test('installGeminiQuotaInterceptor broadcasts QUOTA_EXCEEDED and LICENSE_INACTI
   assert.equal(getActiveGeminiQuotaNotice(), null);
   unsubscribe();
   assert.ok(received.length >= 3);
+});
+
+test('getMonthlyAiCreditResetInfo computes 24:00 month-end PST reset instant and remaining days accurately', () => {
+  // Dec 9, 2026 03:00 PST (11:00 UTC) -> resets 24:00 Dec 31 PST (= 2027-01-01T08:00:00Z), 23 days till reset
+  const dec9Pst = new Date('2026-12-09T11:00:00Z');
+  const decInfo = getMonthlyAiCreditResetInfo(dec9Pst, 'America/Los_Angeles');
+  assert.equal(decInfo.currentPtMonth, '2026-12');
+  assert.equal(decInfo.nextMonthResetIso, '2027-01-01T08:00:00.000Z');
+  assert.equal(decInfo.ptMonthResetLabel, '24:00 Dec 31 PST');
+  assert.equal(decInfo.daysUntilReset, 23);
+  assert.equal(decInfo.daysLabel, '23 days');
+
+  // Feb 28, 2028 (leap year) -> resets 24:00 Feb 29 PST (= 2028-03-01T08:00:00Z), 2 days till reset
+  const febLeap = new Date('2028-02-28T16:00:00Z');
+  const leapInfo = getMonthlyAiCreditResetInfo(febLeap, 'America/Los_Angeles');
+  assert.equal(leapInfo.currentPtMonth, '2028-02');
+  assert.equal(leapInfo.ptMonthResetLabel, '24:00 Feb 29 PST');
+  assert.equal(leapInfo.daysUntilReset, 2);
+
+  // Formatting integer & decimal AI credit amounts
+  assert.equal(formatAiCreditCount(0), '0');
+  assert.equal(formatAiCreditCount(12.5), '12.5');
+  assert.equal(formatAiCreditCount(1000), '1,000');
+
+  // Telemetry Bar UI omits In/m & Out/m and renders AI Credit/mo + monthly PST reset
+  const telemetryBarSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/dashboard/components/GeminiUsageTelemetryBar.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(telemetryBarSrc, />In\/m</);
+  assert.doesNotMatch(telemetryBarSrc, />Out\/m</);
+  assert.match(telemetryBarSrc, /AI Credit\/mo/);
+  assert.match(telemetryBarSrc, /usage\.ptMonthResetLabel/);
+  assert.match(telemetryBarSrc, /usage\.monthlyDaysLabel/);
 });
 
 test('getRevOSRoleDisplayLabel maps all 7 RevOS roles to exact Dashboard and Logout toolkit display labels', () => {

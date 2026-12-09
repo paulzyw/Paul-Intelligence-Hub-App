@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Building2,
   CheckCircle2,
+  ChevronRight,
   Edit,
   Loader2,
   Plus,
@@ -38,7 +39,13 @@ const DEFAULT_ENGINES: Record<EngineEntitlementKey, boolean> = {
   revenue_intelligence: true
 };
 
-export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
+export interface ConsoleEnterpriseOrgsPanelProps {
+  onNavigateToUserRoles?: () => void;
+}
+
+export const ConsoleEnterpriseOrgsPanel: React.FC<ConsoleEnterpriseOrgsPanelProps> = ({
+  onNavigateToUserRoles
+}) => {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,9 +56,7 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
     default_expiration_retention_days: 90,
     enterprise_custom_retention_enabled: true,
     default_personal_rpm_limit: 15,
-    default_personal_rpd_limit: 1500,
-    default_personal_in_tpm_limit: 250000,
-    default_personal_out_tpm_limit: 50000
+    default_personal_rpd_limit: 1500
   });
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -68,8 +73,6 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
     retention_days: 90,
     org_rpm_limit: 60,
     org_rpd_limit: 5000,
-    org_in_tpm_limit: 1000000,
-    org_out_tpm_limit: 250000,
     org_ai_credit_pool: 10000,
     engine_entitlements: { ...DEFAULT_ENGINES }
   });
@@ -85,8 +88,6 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
     purchased_licenses: 10,
     org_rpm_limit: 60,
     org_rpd_limit: 5000,
-    org_in_tpm_limit: 1000000,
-    org_out_tpm_limit: 250000,
     org_ai_credit_pool: 10000,
     expires_at: '',
     engine_entitlements: { ...DEFAULT_ENGINES }
@@ -103,9 +104,7 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
           default_expiration_retention_days: Number(s.default_expiration_retention_days || 90),
           enterprise_custom_retention_enabled: Boolean(s.enterprise_custom_retention_enabled),
           default_personal_rpm_limit: Number(s.default_personal_rpm_limit || 15),
-          default_personal_rpd_limit: Number(s.default_personal_rpd_limit || 1500),
-          default_personal_in_tpm_limit: Number(s.default_personal_in_tpm_limit || 250000),
-          default_personal_out_tpm_limit: Number(s.default_personal_out_tpm_limit || 50000)
+          default_personal_rpd_limit: Number(s.default_personal_rpd_limit || 1500)
         });
       }
       setOrganizations(res?.organizations || []);
@@ -156,8 +155,6 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
         retention_days: Math.max(1, Number(createForm.retention_days || 90)),
         org_rpm_limit: Math.max(0, Number(createForm.org_rpm_limit || 0)),
         org_rpd_limit: Math.max(0, Number(createForm.org_rpd_limit || 0)),
-        org_in_tpm_limit: Math.max(0, Number(createForm.org_in_tpm_limit || 0)),
-        org_out_tpm_limit: Math.max(0, Number(createForm.org_out_tpm_limit || 0)),
         org_ai_credit_pool: Math.max(0, Number(createForm.org_ai_credit_pool || 0)),
         engine_entitlements: createForm.engine_entitlements,
         redirect_to: `${window.location.origin}/auth`
@@ -188,8 +185,6 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
       purchased_licenses: Number(org.subscription?.purchased_licenses || 1),
       org_rpm_limit: Number(org.subscription?.org_rpm_limit || 15),
       org_rpd_limit: Number(org.subscription?.org_rpd_limit || 1500),
-      org_in_tpm_limit: Number(org.subscription?.org_in_tpm_limit || 250000),
-      org_out_tpm_limit: Number(org.subscription?.org_out_tpm_limit || 50000),
       org_ai_credit_pool: Number(org.subscription?.org_ai_credit_pool || 1000),
       expires_at: org.subscription?.expires_at ? String(org.subscription.expires_at).slice(0, 10) : '',
       engine_entitlements: engines
@@ -214,8 +209,6 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
         purchased_licenses: Math.max(1, Number(editForm.purchased_licenses || 1)),
         org_rpm_limit: Math.max(0, Number(editForm.org_rpm_limit || 0)),
         org_rpd_limit: Math.max(0, Number(editForm.org_rpd_limit || 0)),
-        org_in_tpm_limit: Math.max(0, Number(editForm.org_in_tpm_limit || 0)),
-        org_out_tpm_limit: Math.max(0, Number(editForm.org_out_tpm_limit || 0)),
         org_ai_credit_pool: Math.max(0, Number(editForm.org_ai_credit_pool || 0)),
         expires_at: editForm.expires_at ? editForm.expires_at : null,
         engine_entitlements: editForm.engine_entitlements
@@ -310,7 +303,7 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div>
             <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
               Retention Days
@@ -362,40 +355,6 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
               className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
             />
           </div>
-          <div>
-            <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
-              Personal IN-TPM
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={settingsForm.default_personal_in_tpm_limit}
-              onChange={(e) =>
-                setSettingsForm((p) => ({
-                  ...p,
-                  default_personal_in_tpm_limit: Math.max(0, Number(e.target.value || 0))
-                }))
-              }
-              className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
-              Personal OUT-TPM
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={settingsForm.default_personal_out_tpm_limit}
-              onChange={(e) =>
-                setSettingsForm((p) => ({
-                  ...p,
-                  default_personal_out_tpm_limit: Math.max(0, Number(e.target.value || 0))
-                }))
-              }
-              className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
-            />
-          </div>
           <label className="flex items-center gap-2 pt-5 cursor-pointer">
             <input
               type="checkbox"
@@ -413,80 +372,31 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
         </div>
       </form>
 
-      {/* Organizations Table */}
-      <div className="rounded-2xl border border-border bg-bg-surface overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-border bg-bg-primary/50 text-[10px] font-mono uppercase tracking-wider text-text-secondary">
-              <th className="p-3.5">Organization</th>
-              <th className="p-3.5">Type</th>
-              <th className="p-3.5">Status</th>
-              <th className="p-3.5">Plan &amp; Seats</th>
-              <th className="p-3.5">AI Pool</th>
-              <th className="p-3.5">RPM / RPD</th>
-              <th className="p-3.5 text-right">Configure</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border/50">
-            {loading ? (
-              <tr>
-                <td colSpan={7} className="p-8 text-center text-text-secondary">
-                  <Loader2 className="h-5 w-5 animate-spin text-accent mx-auto mb-2" />
-                  <span>Loading organization directory...</span>
-                </td>
-              </tr>
-            ) : organizations.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="p-8 text-center text-text-secondary">
-                  No organizations provisioned yet.
-                </td>
-              </tr>
-            ) : (
-              organizations.map((org) => (
-                <tr key={org.id} className="hover:bg-bg-primary/35">
-                  <td className="p-3.5">
-                    <div className="font-bold text-text-primary">{org.name}</div>
-                    <div className="text-[10px] font-mono text-text-secondary">
-                      Retention: {org.retention_days}d
-                    </div>
-                  </td>
-                  <td className="p-3.5 font-mono text-[11px]">{org.org_type}</td>
-                  <td className="p-3.5 font-mono uppercase text-[11px]">
-                    <span className={org.status === 'active' ? 'text-emerald-400' : 'text-amber-400'}>
-                      {org.status}
-                    </span>
-                  </td>
-                  <td className="p-3.5 font-mono tabular-nums">
-                    <div>{org.subscription?.plan_name || 'Standard'}</div>
-                    <div className="text-[10px] text-text-secondary">
-                      {org.active_license_count} / {org.subscription?.purchased_licenses ?? 1} seats
-                    </div>
-                  </td>
-                  <td className="p-3.5 font-mono tabular-nums">
-                    {org.subscription
-                      ? `${org.subscription.org_ai_credits_used.toLocaleString()} / ${org.subscription.org_ai_credit_pool.toLocaleString()}`
-                      : '—'}
-                  </td>
-                  <td className="p-3.5 font-mono tabular-nums">
-                    {org.subscription
-                      ? `${org.subscription.org_rpm_limit} / ${org.subscription.org_rpd_limit}`
-                      : '—'}
-                  </td>
-                  <td className="p-3.5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openEditOrg(org)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-text-secondary hover:text-accent hover:border-accent/40 cursor-pointer"
-                    >
-                      <Edit size={13} />
-                      <span>Entitlements</span>
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+      {/* Centralized Workspace & Entitlements Info Banner */}
+      <div className="p-6 rounded-2xl border border-border bg-bg-surface/50 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-accent/10 border border-accent/25 text-accent flex items-center justify-center shrink-0">
+            <Building2 size={20} />
+          </div>
+          <div>
+            <h4 className="text-sm font-bold text-text-primary">
+              Organization Workspaces &amp; Member Entitlements
+            </h4>
+            <p className="text-xs text-text-secondary mt-0.5">
+              Organization workspaces, seat allocations, rate limits, and member roles are centrally managed in the User Role Management console.
+            </p>
+          </div>
+        </div>
+        {onNavigateToUserRoles && (
+          <button
+            type="button"
+            onClick={onNavigateToUserRoles}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-black text-xs font-extrabold hover:opacity-90 cursor-pointer shrink-0"
+          >
+            <span>Manage Workspaces &amp; Roles</span>
+            <ChevronRight size={14} />
+          </button>
+        )}
       </div>
 
       {/* CREATE ENTERPRISE ORG MODAL */}
@@ -802,7 +712,7 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
                     AI Pool
@@ -844,34 +754,6 @@ export const ConsoleEnterpriseOrgsPanel: React.FC = () => {
                     value={editForm.org_rpd_limit}
                     onChange={(e) =>
                       setEditForm((p) => ({ ...p, org_rpd_limit: Number(e.target.value || 0) }))
-                    }
-                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
-                    IN-TPM
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={editForm.org_in_tpm_limit}
-                    onChange={(e) =>
-                      setEditForm((p) => ({ ...p, org_in_tpm_limit: Number(e.target.value || 0) }))
-                    }
-                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
-                    OUT-TPM
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={editForm.org_out_tpm_limit}
-                    onChange={(e) =>
-                      setEditForm((p) => ({ ...p, org_out_tpm_limit: Number(e.target.value || 0) }))
                     }
                     className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
                   />
