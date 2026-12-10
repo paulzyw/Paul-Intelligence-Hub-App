@@ -502,9 +502,10 @@ export const RevenueIntelligenceInsightsSection: React.FC<
                   <code className="font-mono">supabase/functions/pipeline-assessment/index.ts</code> from this workspace and redeploy it to the active Supabase project.
                 </p>
               )}
-              {(errorMsg.includes('503') || errorMsg.includes('UNAVAILABLE')) && (
+              {(errorMsg.includes('503') || errorMsg.includes('UNAVAILABLE')) &&
+                !errorMsg.includes('Retry Analysis') && (
                 <p className="text-[11px] text-amber-400 mt-1">
-                  Gemini reported temporary high demand (503). Wait a few seconds and click Retry Analysis — if your Edge Function has the latest update deployed, it automatically fails over across fallback Gemini models.
+                  Gemini reported temporary high demand (503). Wait a few seconds and click Retry Analysis.
                 </p>
               )}
             </div>

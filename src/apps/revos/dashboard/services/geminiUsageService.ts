@@ -90,6 +90,14 @@ export interface GeminiUsageSnapshot {
   organizationName?: string | null;
   orgAiCreditPool?: number | null;
   orgAiCreditsUsed?: number | null;
+  gtmosCampaignsUsed: number;
+  gtmosCampaignsEntitled: number;
+  leadsUsed: number;
+  leadsEntitled: number;
+  pipelineOpportunitiesUsed: number;
+  pipelineOpportunitiesEntitled: number;
+  veBusinessCaseUsed: number | null;
+  veBusinessCaseEntitled: number;
 }
 
 function computeMonthlyCreditsFromUsage(
@@ -179,7 +187,15 @@ export function createEmptyGeminiUsageSnapshot(
       inputTokensToday: 0,
       outputTokensToday: 0
     })),
-    telemetryReady
+    telemetryReady,
+    gtmosCampaignsUsed: 0,
+    gtmosCampaignsEntitled: 10,
+    leadsUsed: 0,
+    leadsEntitled: 50,
+    pipelineOpportunitiesUsed: 0,
+    pipelineOpportunitiesEntitled: 25,
+    veBusinessCaseUsed: null,
+    veBusinessCaseEntitled: 10
   };
 }
 
@@ -235,7 +251,7 @@ export async function fetchMyGeminiUsageSnapshot(
         supabase
           .from('revos_profiles')
           .select(
-            'is_active, expiration_date, organization_type, org_id, rpm_limit, rpd_limit, ai_credit_monthly_limit'
+            'is_active, expiration_date, organization_type, org_id, rpm_limit, rpd_limit, ai_credit_monthly_limit, gtmos_campaigns_quantity, leads_quantity, pipeline_opportunities_quantity, ve_business_case_quantity, gtmos_campaigns_quantity_used, leads_quantity_used, pipeline_opportunities_quantity_used, ve_business_case_quantity_used'
           )
           .eq('id', userId)
           .maybeSingle(),
@@ -256,7 +272,7 @@ export async function fetchMyGeminiUsageSnapshot(
           ? supabase
               .from('organization_subscriptions')
               .select(
-                'org_rpm_limit, org_rpd_limit, org_ai_credit_pool, org_ai_credits_used, input_token_per_month, output_token_per_month, ai_credit_reset_month, expires_at, status'
+                'org_rpm_limit, org_rpd_limit, org_ai_credit_pool, org_ai_credits_used, input_token_per_month, output_token_per_month, ai_credit_reset_month, gtmos_campaigns_quantity, leads_quantity, pipeline_opportunities_quantity, ve_business_case_quantity, gtmos_campaigns_quantity_used, leads_quantity_used, pipeline_opportunities_quantity_used, ve_business_case_quantity_used, expires_at, status'
               )
               .eq('organization_id', initialOrgId)
               .maybeSingle()
@@ -296,7 +312,7 @@ export async function fetchMyGeminiUsageSnapshot(
         supabase
           .from('organization_subscriptions')
           .select(
-            'org_rpm_limit, org_rpd_limit, org_ai_credit_pool, org_ai_credits_used, input_token_per_month, output_token_per_month, ai_credit_reset_month, expires_at, status'
+            'org_rpm_limit, org_rpd_limit, org_ai_credit_pool, org_ai_credits_used, input_token_per_month, output_token_per_month, ai_credit_reset_month, gtmos_campaigns_quantity, leads_quantity, pipeline_opportunities_quantity, ve_business_case_quantity, gtmos_campaigns_quantity_used, leads_quantity_used, pipeline_opportunities_quantity_used, ve_business_case_quantity_used, expires_at, status'
           )
           .eq('organization_id', resolvedOrgId)
           .maybeSingle(),
@@ -361,6 +377,60 @@ export async function fetchMyGeminiUsageSnapshot(
             ? Number(orgSub.org_ai_credit_pool)
             : DEFAULT_GEMINI_LIMITS.aiCreditMonthlyLimit
     );
+
+    const gtmosCampaignsEntitled = Math.max(
+      0,
+      Number(
+        isEnterpriseOrg
+          ? orgSub?.gtmos_campaigns_quantity ?? rp?.gtmos_campaigns_quantity ?? 10
+          : rp?.gtmos_campaigns_quantity ?? orgSub?.gtmos_campaigns_quantity ?? 10
+      )
+    );
+    const leadsEntitled = Math.max(
+      0,
+      Number(
+        isEnterpriseOrg
+          ? orgSub?.leads_quantity ?? rp?.leads_quantity ?? 50
+          : rp?.leads_quantity ?? orgSub?.leads_quantity ?? 50
+      )
+    );
+    const pipelineOpportunitiesEntitled = Math.max(
+      0,
+      Number(
+        isEnterpriseOrg
+          ? orgSub?.pipeline_opportunities_quantity ?? rp?.pipeline_opportunities_quantity ?? 25
+          : rp?.pipeline_opportunities_quantity ?? orgSub?.pipeline_opportunities_quantity ?? 25
+      )
+    );
+    const veBusinessCaseEntitled = Math.max(
+      0,
+      Number(
+        isEnterpriseOrg
+          ? orgSub?.ve_business_case_quantity ?? rp?.ve_business_case_quantity ?? 10
+          : rp?.ve_business_case_quantity ?? orgSub?.ve_business_case_quantity ?? 10
+      )
+    );
+
+    const gtmosCampaignsUsed = Math.max(
+      0,
+      Number(orgSub?.gtmos_campaigns_quantity_used ?? rp?.gtmos_campaigns_quantity_used ?? 0)
+    );
+    const leadsUsed = Math.max(
+      0,
+      Number(orgSub?.leads_quantity_used ?? rp?.leads_quantity_used ?? 0)
+    );
+    const pipelineOpportunitiesUsed = Math.max(
+      0,
+      Number(
+        orgSub?.pipeline_opportunities_quantity_used ??
+          rp?.pipeline_opportunities_quantity_used ??
+          0
+      )
+    );
+    const rawVeUsed =
+      orgSub?.ve_business_case_quantity_used ?? rp?.ve_business_case_quantity_used ?? null;
+    const veBusinessCaseUsed =
+      rawVeUsed !== null && rawVeUsed !== undefined ? Math.max(0, Number(rawVeUsed)) : null;
 
     const organizationType: 'Personal' | 'Enterprise' = isEnterpriseOrg ? 'Enterprise' : 'Personal';
     const rawExp = isEnterpriseOrg ? orgSub?.expires_at || rp?.expiration_date : rp?.expiration_date;
@@ -479,7 +549,15 @@ export async function fetchMyGeminiUsageSnapshot(
       organizationId: resolvedOrgId || null,
       organizationName: orgRecord?.name || null,
       orgAiCreditPool: isEnterpriseOrg && orgSub ? Number(orgSub.org_ai_credit_pool || 0) : null,
-      orgAiCreditsUsed: isEnterpriseOrg && orgSub ? aiCreditsConsumed : null
+      orgAiCreditsUsed: isEnterpriseOrg && orgSub ? aiCreditsConsumed : null,
+      gtmosCampaignsUsed,
+      gtmosCampaignsEntitled,
+      leadsUsed,
+      leadsEntitled,
+      pipelineOpportunitiesUsed,
+      pipelineOpportunitiesEntitled,
+      veBusinessCaseUsed,
+      veBusinessCaseEntitled
     };
   } catch {
     return createEmptyGeminiUsageSnapshot(userId, now, undefined, false);

@@ -190,7 +190,6 @@ export function RevOSConsole() {
   const [isActive, setIsActive] = useState(true);
   const [accountStatus, setAccountStatus] = useState<RevosAccountStatus>('active');
   const [entitlementOverrides, setEntitlementOverrides] = useState<Record<string, boolean>>({});
-  const [quota, setQuota] = useState(100);
   const [rpmLimit, setRpmLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpmLimit);
   const [rpdLimit, setRpdLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpdLimit);
   const [organizationType, setOrganizationType] = useState<'Personal' | 'Enterprise'>('Personal');
@@ -438,7 +437,6 @@ export function RevOSConsole() {
         organization_type: organizationType,
         organization_name: organizationName.trim() || undefined,
         is_active: isActive,
-        api_usage_quota: Math.max(1, Math.round(Number(quota) || 100)),
         rpm_limit: Math.max(0, Math.round(rpmLimit)),
         rpd_limit: Math.max(0, Math.round(rpdLimit)),
         expiration_date: expirationDate ? expirationDate : null,
@@ -465,7 +463,6 @@ export function RevOSConsole() {
       setOrganizationName('');
       setRole('free_user');
       setIsActive(true);
-      setQuota(100);
       setRpmLimit(DEFAULT_GEMINI_LIMITS.rpmLimit);
       setRpdLimit(DEFAULT_GEMINI_LIMITS.rpdLimit);
       setOrganizationType('Personal');
@@ -541,7 +538,6 @@ export function RevOSConsole() {
       }
     }
     setEntitlementOverrides(initialOverrides);
-    setQuota(targetUser.api_usage_quota);
     setRpmLimit(targetUser.rpm_limit ?? DEFAULT_GEMINI_LIMITS.rpmLimit);
     setRpdLimit(targetUser.rpd_limit ?? DEFAULT_GEMINI_LIMITS.rpdLimit);
     const resolvedOrgType = targetUser.organization_type === 'Enterprise' ? 'Enterprise' : 'Personal';
@@ -628,7 +624,6 @@ export function RevOSConsole() {
           role,
           is_active: accountStatus === 'active' ? isActive : false,
           account_status: isActive ? accountStatus : 'suspended',
-          api_usage_quota: Math.max(1, Math.round(Number(quota) || 100)),
           rpm_limit: normalizedRpm,
           rpd_limit: normalizedRpd,
           ai_credit_monthly_limit: normalizedAiCreditMonthly,
@@ -1218,7 +1213,6 @@ export function RevOSConsole() {
                         setOrganizationName('');
                         setRole('free_user');
                         setIsActive(true);
-                        setQuota(100);
                         setRpmLimit(DEFAULT_GEMINI_LIMITS.rpmLimit);
                         setRpdLimit(DEFAULT_GEMINI_LIMITS.rpdLimit);
                         setOrganizationType('Personal');
@@ -1290,7 +1284,6 @@ export function RevOSConsole() {
                                 role: 'enterprise_user',
                                 is_active: org.status === 'active',
                                 account_status: (org.status === 'active' ? 'active' : 'suspended') as RevosAccountStatus,
-                                api_usage_quota: 1000,
                                 rpm_limit: org.subscription?.org_rpm_limit ?? DEFAULT_GEMINI_LIMITS.rpmLimit,
                                 rpd_limit: org.subscription?.org_rpd_limit ?? DEFAULT_GEMINI_LIMITS.rpdLimit,
                                 ai_credit_monthly_limit: org.subscription?.org_ai_credit_pool ?? 1000,
@@ -1554,7 +1547,6 @@ export function RevOSConsole() {
                                                   <tr className="bg-bg-primary/70 border-b border-border text-[9.5px] uppercase font-black text-text-secondary tracking-wider">
                                                     <th className="p-3 pl-4 whitespace-nowrap">Member Identity</th>
                                                     <th className="p-3 whitespace-nowrap">Authorized Role</th>
-                                                    <th className="p-3 whitespace-nowrap">Personal Quota</th>
                                                     <th className="p-3 whitespace-nowrap">Personal RPM</th>
                                                     <th className="p-3 whitespace-nowrap">Personal RPD</th>
                                                     <th className="p-3 whitespace-nowrap">Expiration Date</th>
@@ -1599,9 +1591,6 @@ export function RevOSConsole() {
                                                           <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] border font-bold uppercase tracking-wider ${roleDetails.colorClass}`}>
                                                             {roleDetails.label}
                                                           </span>
-                                                        </td>
-                                                        <td className="p-3 font-mono text-[11px] text-text-secondary whitespace-nowrap">
-                                                          <span className="text-text-primary font-bold">{u.api_usage_quota}</span> calls/mo
                                                         </td>
                                                         <td className="p-3 font-mono text-[11px] text-text-primary font-bold tabular-nums whitespace-nowrap">
                                                           {u.rpm_limit.toLocaleString()}
@@ -2060,33 +2049,17 @@ export function RevOSConsole() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                <div>
-                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Compute Token Quota</label>
+              <div className="pt-2">
+                <span className="text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1 block">Functional Status</span>
+                <label className="flex items-center gap-2 mt-1 cursor-pointer">
                   <input 
-                    type="number" 
-                    required
-                    min={1}
-                    max={1000000}
-                    value={quota}
-                    onChange={(e) => setQuota(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:border-accent"
+                    type="checkbox"
+                    checked={isActive}
+                    onChange={(e) => setIsActive(e.target.checked)}
+                    className="w-4 h-4 rounded border-border text-accent focus:ring-accent bg-bg-primary"
                   />
-                  <span className="text-[9px] text-text-secondary mt-1 block">API limit per calendar cycle</span>
-                </div>
-                
-                <div className="flex flex-col justify-center pl-2">
-                  <span className="text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Functional Status</span>
-                  <label className="flex items-center gap-2 mt-1 cursor-pointer">
-                    <input 
-                      type="checkbox"
-                      checked={isActive}
-                      onChange={(e) => setIsActive(e.target.checked)}
-                      className="w-4 h-4 rounded border-border text-accent focus:ring-accent bg-bg-primary"
-                    />
-                    <span className="text-xs text-text-primary font-bold">RevOS License Active</span>
-                  </label>
-                </div>
+                  <span className="text-xs text-text-primary font-bold">RevOS License Active</span>
+                </label>
               </div>
 
               <div className="flex justify-end gap-3 pt-4 border-t border-border mt-6">
@@ -2118,153 +2091,117 @@ export function RevOSConsole() {
       {/* ======================================= */}
       {isEditModalOpen && selectedUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in">
-          
-          <div className="bg-bg-surface border border-border w-full max-w-lg rounded-2xl shadow-2xl p-6 relative max-h-[90vh] overflow-y-auto animate-zoom-in">
-            <div className="absolute top-0 inset-x-0 h-1.5 bg-accent" />
+          <div className="bg-bg-surface border border-border w-full max-w-[666px] max-h-[calc(100vh-2rem)] rounded-2xl shadow-2xl relative flex flex-col overflow-hidden animate-zoom-in">
+            <div className="h-1.5 bg-accent w-full shrink-0" />
 
-            <div className="flex justify-between items-center mb-6">
+            <div className="flex justify-between items-center px-5 py-3 border-b border-border/60 shrink-0">
               <div className="flex items-center gap-2">
-                <Edit size={20} className="text-accent" />
-                <h3 className="text-base sm:text-lg font-black uppercase tracking-wider">Configure Authority Level</h3>
+                <Edit size={18} className="text-accent" />
+                <h3 className="text-sm sm:text-base font-black uppercase tracking-wider">Configure Authority Level</h3>
               </div>
-              <button 
+              <button
+                type="button"
                 onClick={() => setIsEditModalOpen(false)}
-                className="text-text-secondary hover:text-white font-bold p-1 rounded-lg"
+                className="text-text-secondary hover:text-white font-bold p-1 rounded-lg cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleEditUserSubmit} className="space-y-4">
-              
-              <div>
-                <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Profile Email</label>
-                <input 
-                  type="text" 
-                  disabled
-                  value={selectedUser.email}
-                  className="w-full px-3 py-2 border border-border/85 rounded-xl bg-bg-surface opacity-60 text-xs sm:text-sm font-mono text-text-secondary cursor-not-allowed"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Identity Full Name</label>
-                <input 
-                  type="text" 
-                  required
-                  placeholder="e.g. Sarah Jenkins"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary focus:outline-none focus:border-accent"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">System Role Authority</label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary focus:outline-none focus:border-accent capitalize"
-                >
-                  {Object.entries(ROLE_CONFIG).map(([key, config]) => (
-                    <option key={key} value={key}>{config.label}</option>
-                  ))}
-                </select>
-                <p className="text-[10px] text-text-secondary mt-1.5 italic">
-                  {ROLE_CONFIG[role]?.description}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Organization</label>
-                  <select
-                    value={organizationType}
-                    onChange={(e) => setOrganizationType(e.target.value === 'Enterprise' ? 'Enterprise' : 'Personal')}
-                    className="w-full px-3 py-2.5 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary focus:outline-none focus:border-accent"
-                  >
-                    <option value="Personal">Personal</option>
-                    <option value="Enterprise">Enterprise</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Expiration Date</label>
-                  <div className="flex items-center gap-1.5">
+            <form onSubmit={handleEditUserSubmit} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar-vertical px-5 py-3.5 space-y-3">
+                {/* Identity Row */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Profile Email</label>
                     <input
-                      type="date"
-                      value={expirationDate}
-                      onChange={(e) => setExpirationDate(e.target.value)}
-                      className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:border-accent"
+                      type="text"
+                      disabled
+                      value={selectedUser.email}
+                      className="w-full px-2.5 py-1.5 border border-border/85 rounded-lg bg-bg-surface opacity-60 text-xs font-mono text-text-secondary cursor-not-allowed"
                     />
-                    {expirationDate && (
-                      <button
-                        type="button"
-                        onClick={() => setExpirationDate('')}
-                        className="px-2 py-2 border border-border rounded-xl text-[10px] font-bold text-text-secondary hover:text-text-primary"
-                        title="Clear expiration date"
-                      >
-                        Clear
-                      </button>
-                    )}
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Identity Full Name</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Sarah Jenkins"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent"
+                    />
                   </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPM</label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    max={1000000}
-                    value={rpmLimit}
-                    onChange={(e) => setRpmLimit(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPD</label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    max={10000000}
-                    value={rpdLimit}
-                    onChange={(e) => setRpdLimit(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
-                  />
-                </div>
-              </div>
+                {/* Role, Organization & Expiration Row */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                  <div className="sm:col-span-5">
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">System Role Authority</label>
+                    <select
+                      value={role}
+                      onChange={(e) => setRole(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent capitalize"
+                    >
+                      {Object.entries(ROLE_CONFIG).map(([key, config]) => (
+                        <option key={key} value={key}>{config.label}</option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-text-secondary mt-1 italic leading-tight">
+                      {ROLE_CONFIG[role]?.description}
+                    </p>
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                <div>
-                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Compute Token Quota</label>
-                  <input 
-                    type="number" 
-                    required
-                    min={1}
-                    max={1000000}
-                    value={quota}
-                    onChange={(e) => setQuota(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:border-accent"
-                  />
-                  <span className="text-[9px] text-text-secondary mt-1 block">API usage limit calls</span>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Organization</label>
+                    <select
+                      value={organizationType}
+                      onChange={(e) => setOrganizationType(e.target.value === 'Enterprise' ? 'Enterprise' : 'Personal')}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent"
+                    >
+                      <option value="Personal">Personal</option>
+                      <option value="Enterprise">Enterprise</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Expiration Date</label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={expirationDate}
+                        onChange={(e) => setExpirationDate(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                      {expirationDate && (
+                        <button
+                          type="button"
+                          onClick={() => setExpirationDate('')}
+                          className="px-2 py-1.5 border border-border rounded-lg text-[10px] font-bold text-text-secondary hover:text-text-primary cursor-pointer shrink-0"
+                          title="Clear expiration date"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                
-                <div className="flex flex-col justify-center pl-2">
-                  <span className="text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Account Status & License</span>
-                  <div className="flex items-center gap-3 mt-1">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input 
+
+                {/* Compact Account Status & License Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-border/60 bg-bg-primary/40">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-[10px] uppercase tracking-wider font-extrabold text-text-secondary">
+                      Account Status &amp; License
+                    </span>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
                         type="checkbox"
                         checked={isActive}
                         onChange={(e) => {
                           setIsActive(e.target.checked);
                           setAccountStatus(e.target.checked ? 'active' : 'suspended');
                         }}
-                        className="w-4 h-4 rounded border-border text-accent focus:ring-accent bg-bg-primary"
+                        className="w-3.5 h-3.5 rounded border-border text-accent focus:ring-accent bg-bg-primary"
                       />
                       <span className="text-xs text-text-primary font-bold">RevOS License Active</span>
                     </label>
@@ -2282,56 +2219,80 @@ export function RevOSConsole() {
                       <option value="expired">Expired</option>
                     </select>
                   </div>
-                  <span className={`text-[10px] mt-1 font-mono ${accountStatus === 'active' && isRevOSAccountActive(isActive, expirationDate || null) ? 'text-green-400' : 'text-red-400'}`}>
+                  <span className={`text-[10px] font-mono font-bold ${accountStatus === 'active' && isRevOSAccountActive(isActive, expirationDate || null) ? 'text-green-400' : 'text-red-400'}`}>
                     Effective: {accountStatus === 'suspended' ? 'Suspended' : isRevOSAccountActive(isActive, expirationDate || null) ? 'Active' : isActive && !isWithinExpirationDate(expirationDate || null) ? 'Expired (outside Expiration Date)' : 'Restricted'}
                   </span>
                 </div>
-              </div>
 
-              {/* Monthly AI Credit, Engine Quantities & Data Retention Section */}
-              <div className="pt-3 border-t border-border/60 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">
-                      AI Credit (Monthly)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={0}
-                      step="any"
-                      value={aiCreditMonthly}
-                      onChange={(e) => setAiCreditMonthly(Math.max(0, Number(e.target.value)))}
-                      className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:border-accent"
-                    />
-                    <span className="text-[9px] text-text-secondary mt-1 block">
-                      {organizationType === 'Enterprise'
-                        ? 'Monthly Enterprise Pool (AI Credits Pool/mo)'
-                        : 'Monthly Personal Allowance (AI Credits/mo)'}
-                    </span>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">
-                      Data Retention (Days after Expiration)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      max={3650}
-                      value={dataRetentionDays}
-                      onChange={(e) =>
-                        setDataRetentionDays(Math.min(3650, Math.max(1, Number(e.target.value) || 7)))
-                      }
-                      className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:border-accent"
-                    />
-                    <span className="text-[9px] text-text-secondary mt-1 block">
-                      Retention window in days after Expiration Date
-                    </span>
+                {/* RPM, RPD, AI Credit (Monthly) & Data Retention */}
+                <div className="pt-2.5 border-t border-border/60">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPM</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        max={1000000}
+                        value={rpmLimit}
+                        onChange={(e) => setRpmLimit(Math.max(0, Number(e.target.value)))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPD</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        max={10000000}
+                        value={rpdLimit}
+                        onChange={(e) => setRpdLimit(Math.max(0, Number(e.target.value)))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                        AI Credit (Monthly)
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        step="any"
+                        value={aiCreditMonthly}
+                        onChange={(e) => setAiCreditMonthly(Math.max(0, Number(e.target.value)))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                      <span className="text-[9px] text-text-secondary mt-0.5 block leading-tight">
+                        {organizationType === 'Enterprise'
+                          ? 'AI Credits Pool/mo'
+                          : 'Personal AI Credits/mo'}
+                      </span>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                        Data Retention (Days)
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        max={3650}
+                        value={dataRetentionDays}
+                        onChange={(e) =>
+                          setDataRetentionDays(Math.min(3650, Math.max(1, Number(e.target.value) || 7)))
+                        }
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                      <span className="text-[9px] text-text-secondary mt-0.5 block leading-tight">
+                        After Expiration Date
+                      </span>
+                    </div>
                   </div>
                 </div>
 
+                {/* Engine Quantities (4-column compact row) */}
                 {(() => {
                   const matchedEditOrg = organizationsList.find(
                     (o) =>
@@ -2361,9 +2322,9 @@ export function RevOSConsole() {
                     null;
 
                   return (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="pt-2.5 border-t border-border/60 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                       <div>
-                        <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                        <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary leading-tight min-h-[24px] flex items-end mb-1">
                           GTMOS Campaigns Quantity
                         </label>
                         <input
@@ -2375,14 +2336,14 @@ export function RevOSConsole() {
                           onChange={(e) =>
                             setGtmosCampaignsQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
                           }
-                          className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                          className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                         />
-                        <span className="text-[9px] text-text-secondary mt-1 block">
+                        <span className="text-[9px] text-text-secondary mt-0.5 block">
                           Used: <span className="font-mono font-bold text-text-primary">{gtmosUsed.toLocaleString()}</span>
                         </span>
                       </div>
                       <div>
-                        <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                        <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary leading-tight min-h-[24px] flex items-end mb-1">
                           Leads Quantity
                         </label>
                         <input
@@ -2394,14 +2355,14 @@ export function RevOSConsole() {
                           onChange={(e) =>
                             setLeadsQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
                           }
-                          className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                          className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                         />
-                        <span className="text-[9px] text-text-secondary mt-1 block">
+                        <span className="text-[9px] text-text-secondary mt-0.5 block">
                           Used: <span className="font-mono font-bold text-text-primary">{leadsUsed.toLocaleString()}</span>
                         </span>
                       </div>
                       <div>
-                        <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                        <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary leading-tight min-h-[24px] flex items-end mb-1">
                           Pipeline Opportunities Quantity
                         </label>
                         <input
@@ -2415,14 +2376,14 @@ export function RevOSConsole() {
                               Math.max(0, Math.round(Number(e.target.value) || 0))
                             )
                           }
-                          className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                          className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                         />
-                        <span className="text-[9px] text-text-secondary mt-1 block">
+                        <span className="text-[9px] text-text-secondary mt-0.5 block">
                           Used: <span className="font-mono font-bold text-text-primary">{pipelineUsed.toLocaleString()}</span>
                         </span>
                       </div>
                       <div>
-                        <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                        <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary leading-tight min-h-[24px] flex items-end mb-1">
                           VE-Business Case Quantity
                         </label>
                         <input
@@ -2434,9 +2395,9 @@ export function RevOSConsole() {
                           onChange={(e) =>
                             setVeBusinessCaseQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
                           }
-                          className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                          className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                         />
-                        <span className="text-[9px] text-text-secondary mt-1 block">
+                        <span className="text-[9px] text-text-secondary mt-0.5 block">
                           Used:{' '}
                           {veUsed !== null && veUsed !== undefined ? (
                             <span className="font-mono font-bold text-text-primary">{Number(veUsed).toLocaleString()}</span>
@@ -2446,211 +2407,208 @@ export function RevOSConsole() {
                     </div>
                   );
                 })()}
-              </div>
 
-              {/* Seats Entitlement & Allocation Section */}
-              <div className="pt-3 border-t border-border/60 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <Ticket size={14} className="text-accent" />
-                    <span className="text-xs uppercase tracking-wider font-extrabold text-text-secondary">
-                      Seats
-                    </span>
+                {/* Seats Entitlement & Allocation Section */}
+                <div className="pt-2.5 border-t border-border/60 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Ticket size={13} className="text-accent" />
+                      <span className="text-[10px] uppercase tracking-wider font-extrabold text-text-secondary">
+                        Seats
+                      </span>
+                    </div>
+                    {organizationType === 'Personal' ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                        <CheckCircle2 size={10} />
+                        <span>1 / 1 Seat Allocated to Self</span>
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-mono font-bold text-text-primary">
+                        {editActiveSeatsCount} / {editPurchasedSeats} Seats Allocated
+                      </span>
+                    )}
                   </div>
+
                   {organizationType === 'Personal' ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
-                      <CheckCircle2 size={11} />
-                      <span>1 / 1 Seat Allocated to Self</span>
-                    </span>
+                    <div className="p-2.5 rounded-xl border border-border/70 bg-bg-primary/50 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-text-secondary font-medium">
+                          Entitled Seats: <span className="font-mono font-bold text-text-primary">1 Seat (Fixed)</span>
+                        </span>
+                        <span className="font-bold text-emerald-400 text-[11px]">
+                          Allocated to {selectedUser.full_name || selectedUser.email}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-text-secondary leading-tight">
+                        Personal accounts are entitled to 1 seat automatically allocated to the user themselves.
+                      </p>
+                    </div>
+                  ) : (isEnterpriseAdminRole(role) ||
+                      selectedUser.membership_role === 'owner' ||
+                      selectedUser.membership_role === 'admin') ? (
+                    <div className="p-2.5 rounded-xl border border-border/70 bg-bg-primary/50 space-y-2">
+                      {editSeatError && (
+                        <div className="p-2 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-[11px] flex items-center gap-1.5">
+                          <AlertCircle size={13} className="shrink-0" />
+                          <span>{editSeatError}</span>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                        <div className="sm:col-span-4">
+                          <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                            Entitled Seats (Capacity)
+                          </label>
+                          <input
+                            type="number"
+                            min={Math.max(1, editActiveSeatsCount)}
+                            max={100000}
+                            disabled={!editSeatOrgId}
+                            value={editPurchasedSeats}
+                            onChange={(e) =>
+                              setEditPurchasedSeats(
+                                Math.max(1, Math.round(Number(e.target.value) || 1))
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-surface text-xs font-mono text-text-primary focus:outline-none focus:border-accent disabled:opacity-50"
+                          />
+                        </div>
+                        <div className="sm:col-span-8 text-[11px] text-text-secondary leading-tight">
+                          <div className="font-bold text-text-primary">Admin Seat Authority</div>
+                          <div>
+                            Allocate or revoke workspace seats for {selectedUser.organization_name || 'this Enterprise workspace'}.
+                          </div>
+                        </div>
+                      </div>
+
+                      {editSeatOrgId ? (
+                        editSeatsLoading ? (
+                          <div className="py-2 flex items-center justify-center gap-2 text-xs text-text-secondary">
+                            <Loader2 size={13} className="animate-spin text-accent" />
+                            <span>Loading workspace member seats...</span>
+                          </div>
+                        ) : editSeatMembers.length === 0 ? (
+                          <div className="py-1.5 text-center text-[11px] text-text-secondary">
+                            No members found in this Enterprise workspace yet.
+                          </div>
+                        ) : (
+                          <div className="max-h-32 overflow-y-auto custom-scrollbar-vertical divide-y divide-border/40 rounded-lg border border-border/60 bg-bg-surface">
+                            {editSeatMembers.map((m) => {
+                              const hasSeat = m.license_allocation?.status === 'active';
+                              const isBusy = editSeatBusyId === m.id;
+                              return (
+                                <div
+                                  key={m.id}
+                                  className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-text-primary truncate flex items-center gap-1.5">
+                                      <span>{m.full_name || m.email || 'Member'}</span>
+                                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-bg-primary border border-border text-text-secondary">
+                                        {m.membership_role}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10px] text-text-secondary truncate">
+                                      {m.email}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleToggleEditModalSeat(m)}
+                                    className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition-all cursor-pointer shrink-0 disabled:opacity-50 ${
+                                      hasSeat
+                                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30'
+                                        : 'border-accent/40 bg-accent/10 text-accent hover:bg-accent hover:text-black'
+                                    }`}
+                                  >
+                                    {isBusy ? (
+                                      <Loader2 size={12} className="animate-spin" />
+                                    ) : hasSeat ? (
+                                      'Revoke Seat'
+                                    ) : (
+                                      'Allocate Seat'
+                                    )}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )
+                      ) : (
+                        <div className="text-[10.5px] text-amber-400">
+                          Link or provision an Enterprise organization workspace to allocate member seats.
+                        </div>
+                      )}
+                    </div>
                   ) : (
-                    <span className="text-[11px] font-mono font-bold text-text-primary">
-                      {editActiveSeatsCount} / {editPurchasedSeats} Seats Allocated
-                    </span>
+                    <div className="p-2.5 rounded-xl border border-border/70 bg-bg-primary/50 space-y-1">
+                      {(() => {
+                        const selfSeat = editSeatMembers.find((m) => m.user_id === selectedUser.id);
+                        const selfAllocated = selfSeat?.license_allocation?.status === 'active';
+                        return (
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-text-secondary font-medium">Member Seat Status</span>
+                            <span className={`font-bold ${selfAllocated ? 'text-emerald-400' : 'text-amber-400'}`}>
+                              {editSeatsLoading
+                                ? 'Checking...'
+                                : selfAllocated
+                                  ? 'Seat Allocated'
+                                  : 'Unallocated'}
+                            </span>
+                          </div>
+                        );
+                      })()}
+                      <p className="text-[10px] text-text-secondary leading-tight">
+                        Seat allocation authority is only available for Enterprise users with an admin Authorized Role (Enterprise User, RevOS Admin, or Super Admin).
+                      </p>
+                    </div>
                   )}
                 </div>
 
-                {organizationType === 'Personal' ? (
-                  <div className="p-3 rounded-xl border border-border/70 bg-bg-primary/50 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-text-secondary font-medium">Entitled Seats</span>
-                      <span className="font-mono font-bold text-text-primary">1 Seat (Fixed)</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-text-secondary font-medium">Allocation Status</span>
-                      <span className="font-bold text-emerald-400">
-                        Automatically allocated to {selectedUser.full_name || selectedUser.email}
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-text-secondary pt-1 border-t border-border/40">
-                      Personal accounts are entitled to 1 seat automatically allocated to the user themselves. Seat allocation controls are not applicable for Personal accounts.
-                    </p>
-                  </div>
-                ) : (isEnterpriseAdminRole(role) ||
-                    selectedUser.membership_role === 'owner' ||
-                    selectedUser.membership_role === 'admin') ? (
-                  <div className="p-3 rounded-xl border border-border/70 bg-bg-primary/50 space-y-3">
-                    {editSeatError && (
-                      <div className="p-2 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-[11px] flex items-center gap-1.5">
-                        <AlertCircle size={13} className="shrink-0" />
-                        <span>{editSeatError}</span>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                      <div>
-                        <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
-                          Entitled Seats (Capacity)
-                        </label>
+                {/* Feature Entitlements (3-column compact grid) */}
+                <div className="pt-2.5 border-t border-border/60">
+                  <span className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1.5">Feature Entitlements</span>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {REVOS_FEATURE_OPTIONS.map((feat) => (
+                      <label key={feat.key} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border/60 bg-bg-primary/50 cursor-pointer hover:border-accent/40">
                         <input
-                          type="number"
-                          min={Math.max(1, editActiveSeatsCount)}
-                          max={100000}
-                          disabled={!editSeatOrgId}
-                          value={editPurchasedSeats}
+                          type="checkbox"
+                          checked={entitlementOverrides[feat.key] !== false}
                           onChange={(e) =>
-                            setEditPurchasedSeats(
-                              Math.max(1, Math.round(Number(e.target.value) || 1))
-                            )
+                            setEntitlementOverrides((prev) => ({
+                              ...prev,
+                              [feat.key]: e.target.checked
+                            }))
                           }
-                          className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-surface text-xs font-mono text-text-primary focus:outline-none focus:border-accent disabled:opacity-50"
+                          className="w-3.5 h-3.5 rounded border-border text-accent focus:ring-accent bg-bg-primary"
                         />
-                      </div>
-                      <div className="text-[11px] text-text-secondary">
-                        <div className="font-bold text-text-primary">Admin Seat Authority</div>
-                        <div>
-                          Allocate or revoke workspace seats for {selectedUser.organization_name || 'this Enterprise workspace'}.
-                        </div>
-                      </div>
-                    </div>
-
-                    {editSeatOrgId ? (
-                      editSeatsLoading ? (
-                        <div className="py-3 flex items-center justify-center gap-2 text-xs text-text-secondary">
-                          <Loader2 size={14} className="animate-spin text-accent" />
-                          <span>Loading workspace member seats...</span>
-                        </div>
-                      ) : editSeatMembers.length === 0 ? (
-                        <div className="py-2 text-center text-[11px] text-text-secondary">
-                          No members found in this Enterprise workspace yet.
-                        </div>
-                      ) : (
-                        <div className="max-h-40 overflow-y-auto divide-y divide-border/40 rounded-lg border border-border/60 bg-bg-surface">
-                          {editSeatMembers.map((m) => {
-                            const hasSeat = m.license_allocation?.status === 'active';
-                            const isBusy = editSeatBusyId === m.id;
-                            return (
-                              <div
-                                key={m.id}
-                                className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                              >
-                                <div className="min-w-0">
-                                  <div className="font-bold text-text-primary truncate flex items-center gap-1.5">
-                                    <span>{m.full_name || m.email || 'Member'}</span>
-                                    <span className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-bg-primary border border-border text-text-secondary">
-                                      {m.membership_role}
-                                    </span>
-                                  </div>
-                                  <div className="text-[10px] text-text-secondary truncate">
-                                    {m.email}
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleToggleEditModalSeat(m)}
-                                  className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition-all cursor-pointer shrink-0 disabled:opacity-50 ${
-                                    hasSeat
-                                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/30'
-                                      : 'border-accent/40 bg-accent/10 text-accent hover:bg-accent hover:text-black'
-                                  }`}
-                                >
-                                  {isBusy ? (
-                                    <Loader2 size={12} className="animate-spin" />
-                                  ) : hasSeat ? (
-                                    'Revoke Seat'
-                                  ) : (
-                                    'Allocate Seat'
-                                  )}
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )
-                    ) : (
-                      <div className="text-[10.5px] text-amber-400">
-                        Link or provision an Enterprise organization workspace to allocate member seats.
-                      </div>
-                    )}
+                        <span className="text-[11px] font-medium text-text-primary">{feat.label}</span>
+                      </label>
+                    ))}
                   </div>
-                ) : (
-                  <div className="p-3 rounded-xl border border-border/70 bg-bg-primary/50 space-y-1.5">
-                    {(() => {
-                      const selfSeat = editSeatMembers.find((m) => m.user_id === selectedUser.id);
-                      const selfAllocated = selfSeat?.license_allocation?.status === 'active';
-                      return (
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-text-secondary font-medium">Member Seat Status</span>
-                          <span className={`font-bold ${selfAllocated ? 'text-emerald-400' : 'text-amber-400'}`}>
-                            {editSeatsLoading
-                              ? 'Checking...'
-                              : selfAllocated
-                                ? 'Seat Allocated'
-                                : 'Unallocated'}
-                          </span>
-                        </div>
-                      );
-                    })()}
-                    <p className="text-[10px] text-text-secondary pt-1 border-t border-border/40">
-                      Seat allocation authority is only available for Enterprise users with an admin Authorized Role (Enterprise User, RevOS Admin, or Super Admin).
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="pt-2 border-t border-border/60">
-                <span className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-2">Feature Entitlements</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {REVOS_FEATURE_OPTIONS.map((feat) => (
-                    <label key={feat.key} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border/60 bg-bg-primary/50 cursor-pointer hover:border-accent/40">
-                      <input
-                        type="checkbox"
-                        checked={entitlementOverrides[feat.key] !== false}
-                        onChange={(e) =>
-                          setEntitlementOverrides((prev) => ({
-                            ...prev,
-                            [feat.key]: e.target.checked
-                          }))
-                        }
-                        className="w-3.5 h-3.5 rounded border-border text-accent focus:ring-accent bg-bg-primary"
-                      />
-                      <span className="text-[11px] font-medium text-text-primary">{feat.label}</span>
-                    </label>
-                  ))}
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-border mt-6">
+              <div className="flex justify-end gap-2.5 px-5 py-3 border-t border-border/60 bg-bg-surface shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 py-2 border border-border rounded-xl text-xs sm:text-sm text-text-primary hover:bg-bg-primary transition-colors font-medium"
+                  className="px-4 py-1.5 border border-border rounded-xl text-xs sm:text-sm text-text-primary hover:bg-bg-primary transition-colors font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={actionLoading}
-                  className="px-5 py-2 bg-accent text-black font-extrabold text-xs sm:text-sm rounded-xl hover:bg-accent/90 transition-colors flex items-center gap-2 disabled:opacity-50"
+                  className="px-5 py-1.5 bg-accent text-black font-extrabold text-xs sm:text-sm rounded-xl hover:bg-accent/90 transition-colors flex items-center gap-2 disabled:opacity-50 cursor-pointer"
                 >
-                  {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                  {actionLoading ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
                   <span>Save Authorities</span>
                 </button>
               </div>
-
             </form>
           </div>
-
         </div>
       )}
 

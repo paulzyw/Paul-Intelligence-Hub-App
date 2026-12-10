@@ -6761,57 +6761,136 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
       const highQualityCount = dbEvidence.filter((e: any) => e.evidence_quality === 'HIGH').length;
       const lowQualityCount = dbEvidence.filter((e: any) => e.evidence_quality === 'LOW').length;
 
-      const prioritizedEvidenceRefs = dbEvidence.slice(0, 35).map((e: any) => ({
-        evidence_id: e.evidence_instance_id || e.evidence_object_id,
-        evidence_object_id: e.evidence_object_id,
-        opportunity_id: pipeToOppId[e.pipeline_id] || e.pipeline_id,
-        source_type: e.source_type,
-        verification_status: e.verification_status,
-        evidence_quality: e.evidence_quality,
-        evidence_confidence: e.evidence_confidence,
-        customer_confirmed: Boolean(e.customer_confirmed),
-        freshness_days: e.freshness_days ?? 0,
-        evidence_summary: String(e.evidence_statement || '').slice(0, 120)
-      }));
+      const sortedDbEvidence = [...dbEvidence].sort((a: any, b: any) => {
+        const aScore = (a.customer_confirmed ? 4 : 0) + (a.verification_status === 'VERIFIED' ? 2 : 0) + (a.evidence_quality === 'HIGH' ? 1 : 0);
+        const bScore = (b.customer_confirmed ? 4 : 0) + (b.verification_status === 'VERIFIED' ? 2 : 0) + (b.evidence_quality === 'HIGH' ? 1 : 0);
+        return bScore - aScore;
+      });
 
-      const swotSummary = dbSwot.slice(0, 35).map((s: any) => ({
+      const prioritizedEvidenceRefs = sortedDbEvidence.slice(0, 15).map((e: any) => {
+        const evId = e.evidence_instance_id || e.evidence_object_id;
+        return {
+          evidence_id: evId,
+          opportunity_id: pipeToOppId[e.pipeline_id] || e.pipeline_id,
+          verification_status: e.verification_status,
+          evidence_quality: e.evidence_quality,
+          customer_confirmed: Boolean(e.customer_confirmed),
+          evidence_summary: String(e.evidence_statement || '').replace(/\s+/g, ' ').trim().slice(0, 100)
+        };
+      });
+
+      const swotSummary = dbSwot.slice(0, 15).map((s: any) => ({
         swot_factor_id: s.factor_id,
         opportunity_id: pipeToOppId[s.pipeline_id] || s.pipeline_id,
-        factor_name: s.factor_name,
+        factor_name: String(s.factor_name || '').replace(/\s+/g, ' ').trim().slice(0, 100),
         factor_type: s.factor_type,
         priority_level: s.priority_level
       }));
 
-      const strategySummary = dbStrategies.slice(0, 35).map((st: any) => ({
+      const strategySummary = dbStrategies.slice(0, 15).map((st: any) => ({
         strategy_id: st.strategy_id,
         opportunity_id: pipeToOppId[st.pipeline_id] || st.pipeline_id,
         strategy_type: st.strategy_type,
-        strategic_objective: String(st.strategic_objective || st.tows_category || '').slice(0, 140),
+        strategic_objective: String(st.strategic_objective || st.tows_category || '').replace(/\s+/g, ' ').trim().slice(0, 110),
         priority: st.priority,
         strategy_status: st.strategy_status
       }));
 
-      // Omit redundant reference_index lookup maps & compact secondary deals beyond top 15 so prompt stays fast and bounded
+      // Omit redundant lookup maps & strip internal IDs/prose bloat so prompt payload remains bounded at any portfolio scale
       const { reference_index: _refIdx, ...contextForPrompt } = clientContext;
       const compactedOpportunities = Array.isArray(contextForPrompt.opportunities)
-        ? contextForPrompt.opportunities.map((opp: any, idx: number) => {
-            if (idx < 15) return opp;
+        ? contextForPrompt.opportunities.slice(0, 28).map((opp: any, idx: number) => {
+            const {
+              dashboard_item_id: _dashId,
+              pipeline_id: _pipeId,
+              assessment_id: _assessId,
+              configuration_version: _cfgVer,
+              rules_version: _rulesVer,
+              confidence_adjusted_winability: _confWin,
+              ...oppCore
+            } = opp;
+
+            const rawPadf = Array.isArray(opp.padf_dimensions) ? opp.padf_dimensions : [];
+            const compactPadf = rawPadf.map((d: any) => {
+              const base = {
+                code: d.dimension_code,
+                score: d.score,
+                state: d.assessment_state
+              };
+              if (idx >= 8) return base;
+              const weaknesses = Array.isArray(d.weaknesses) ? d.weaknesses.slice(0, 2) : [];
+              const strengths = Array.isArray(d.strengths) ? d.strengths.slice(0, 1) : [];
+              const gaps = Array.isArray(d.evidence_gaps) ? d.evidence_gaps.slice(0, 1) : [];
+              return {
+                ...base,
+                ...(d.short_interpretation ? { note: String(d.short_interpretation).slice(0, 110) } : {}),
+                ...(weaknesses.length > 0 ? { weaknesses } : {}),
+                ...(strengths.length > 0 ? { strengths } : {}),
+                ...(gaps.length > 0 ? { gaps } : {})
+              };
+            });
+
             return {
-              ...opp,
-              padf_dimensions: Array.isArray(opp.padf_dimensions)
-                ? opp.padf_dimensions.map((d: any) => ({
-                    dimension_code: d.dimension_code,
-                    score: d.score,
-                    assessment_state: d.assessment_state
-                  }))
-                : []
+              ...oppCore,
+              padf_dimensions: compactPadf
             };
+          })
+        : [];
+
+      const compactedRisks = Array.isArray(clientContext.risk_intelligence?.risks)
+        ? clientContext.risk_intelligence.risks.slice(0, 20).map((r: any) => {
+            const { pipeline_id: _pid, likelihood: _lh, impact: _im, ...rest } = r;
+            return {
+              ...rest,
+              risk_description: String(r.risk_description || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+              ...(r.mitigation_strategy
+                ? { mitigation_strategy: String(r.mitigation_strategy).replace(/\s+/g, ' ').trim().slice(0, 100) }
+                : {})
+            };
+          })
+        : [];
+
+      const compactedActions = Array.isArray(clientContext.actions_summary)
+        ? clientContext.actions_summary.slice(0, 15).map((a: any) => {
+            const { pipeline_id: _pid, ...rest } = a;
+            return {
+              ...rest,
+              action_description: String(a.action_description || '').replace(/\s+/g, ' ').trim().slice(0, 110)
+            };
+          })
+        : [];
+
+      const compactedTransitions = Array.isArray(clientContext.historical_intelligence?.snapshot_transitions)
+        ? clientContext.historical_intelligence.snapshot_transitions.slice(0, 15).map((t: any) => {
+            const {
+              pipeline_id: _pid,
+              rules_version: _rv,
+              configuration_version: _cv,
+              ...rest
+            } = t;
+            return rest;
           })
         : [];
 
       const enrichedPortfolioContext = {
         ...contextForPrompt,
         opportunities: compactedOpportunities,
+        ...(clientContext.risk_intelligence
+          ? {
+              risk_intelligence: {
+                ...clientContext.risk_intelligence,
+                risks: compactedRisks
+              }
+            }
+          : {}),
+        ...(clientContext.historical_intelligence
+          ? {
+              historical_intelligence: {
+                ...clientContext.historical_intelligence,
+                snapshot_transitions: compactedTransitions
+              }
+            }
+          : {}),
         evidence_intelligence: {
           total_evidence_records: dbEvidence.length,
           verified_or_confirmed_count: verifiedEvidenceCount,
@@ -6827,22 +6906,22 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
         },
         winning_strategy_and_actions: {
           strategies: strategySummary,
-          actions: Array.isArray(clientContext.actions_summary) ? clientContext.actions_summary.slice(0, 40) : []
+          actions: compactedActions
         }
       };
 
-      // Build authoritative server-side ID Whitelist so zero hallucinated IDs survive
+      // Build authoritative server-side ID Whitelist across full scoped datasets so zero valid IDs are dropped
       const validOppIds = new Set<string>(clientContext.reference_index?.valid_opportunity_ids || []);
       const validPadfDims = new Set<string>(['PA1', 'PA2', 'PA3', 'PA4', 'PA5', 'PA6', 'PA7', 'PA8']);
       const validEvidenceIds = new Set<string>();
-      prioritizedEvidenceRefs.forEach((e: any) => {
-        if (e.evidence_id) validEvidenceIds.add(String(e.evidence_id));
+      dbEvidence.forEach((e: any) => {
+        if (e.evidence_instance_id) validEvidenceIds.add(String(e.evidence_instance_id));
         if (e.evidence_object_id) validEvidenceIds.add(String(e.evidence_object_id));
       });
       const validRiskIds = new Set<string>(clientContext.reference_index?.valid_risk_ids || []);
       const validActionIds = new Set<string>(clientContext.reference_index?.valid_action_ids || []);
-      const validStrategyIds = new Set<string>(strategySummary.map((s: any) => String(s.strategy_id)));
-      const validSwotIds = new Set<string>(swotSummary.map((s: any) => String(s.swot_factor_id)));
+      const validStrategyIds = new Set<string>(dbStrategies.map((s: any) => String(s.strategy_id)));
+      const validSwotIds = new Set<string>(dbSwot.map((s: any) => String(s.factor_id)));
       const validSnapshotIds = new Set<string>(clientContext.reference_index?.valid_snapshot_ids || []);
 
       // Note: Do NOT use nullable: true (not supported across all Gemini Schema validators) and keep required lists concise
@@ -7023,28 +7102,79 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
 
       const serializedContext = JSON.stringify(enrichedPortfolioContext);
       const userPrompt = `Analyze the following PORTFOLIO_INTELLIGENCE_CONTEXT JSON payload strictly according to System Prompt v1.0 and Reasoning Strategy Specification v1.0.
-Return valid JSON only (up to 4 high-signal items per insight category). Only reference identifiers actually present in PORTFOLIO_INTELLIGENCE_CONTEXT.
-
-TARGET JSON STRUCTURE:
-${jsonTemplateHint}
+Return valid JSON only (up to 3 concise high-signal items per insight category; keep each narrative field to 1-2 crisp sentences). Only reference identifiers actually present in PORTFOLIO_INTELLIGENCE_CONTEXT.
 
 PORTFOLIO_INTELLIGENCE_CONTEXT:
 ${serializedContext}`;
 
-      const attemptPlan: Array<{ model: string; useSchema: boolean; includeTemp: boolean; timeoutMs: number }> = [
-        { model: REVENUE_INTELLIGENCE_MODEL_ID, useSchema: true, includeTemp: true, timeoutMs: 22000 },
-        { model: 'gemini-2.5-flash', useSchema: true, includeTemp: true, timeoutMs: 25000 },
-        { model: 'gemini-4-hydrogen', useSchema: true, includeTemp: false, timeoutMs: 25000 },
-        { model: 'gemini-2.5-flash', useSchema: false, includeTemp: true, timeoutMs: 22000 }
+      const optionalFallbackModel = getEnv('GEMINI_FALLBACK_MODEL').trim();
+      const attemptPlan: Array<{
+        model: string;
+        useSchema: boolean;
+        includeTemp: boolean;
+        disableThinking: boolean;
+        delayBeforeMs: number;
+        timeoutMs: number;
+      }> = [
+        {
+          model: REVENUE_INTELLIGENCE_MODEL_ID,
+          useSchema: true,
+          includeTemp: true,
+          disableThinking: true,
+          delayBeforeMs: 0,
+          timeoutMs: 25000
+        },
+        {
+          model: REVENUE_INTELLIGENCE_MODEL_ID,
+          useSchema: false,
+          includeTemp: true,
+          disableThinking: true,
+          delayBeforeMs: 2500,
+          timeoutMs: 19000
+        }
       ];
+
+      if (optionalFallbackModel && optionalFallbackModel !== REVENUE_INTELLIGENCE_MODEL_ID) {
+        const lowerFallback = optionalFallbackModel.toLowerCase();
+        const isGemini4 = lowerFallback.startsWith('gemini-4');
+        attemptPlan.push({
+          model: optionalFallbackModel,
+          useSchema: true,
+          includeTemp: !isGemini4,
+          disableThinking: false,
+          delayBeforeMs: 1200,
+          timeoutMs: 19000
+        });
+      }
+
+      // Enforce per-account quota & license entitlement strictly ONCE before the retry loop
+      await enforceGeminiQuotaAccess(
+        supabase,
+        effectiveUserId,
+        'pipeline-assessment',
+        'generate-portfolio-revenue-intelligence',
+        scopeHash || effectiveUserId,
+        requestedOrgId || caller?.orgId || null
+      );
 
       let parsedJson: any = null;
       let usedModel = REVENUE_INTELLIGENCE_MODEL_ID;
       let lastErrorMsg = '';
+      let saw503 = false;
+      let sawTimeout = false;
+      let saw429 = false;
       const attemptErrors: string[] = [];
+
+      const waitWithJitter = async (baseMs: number) => {
+        if (baseMs <= 0) return;
+        const jitter = Math.floor(Math.random() * 250);
+        await new Promise((resolve) => setTimeout(resolve, baseMs + jitter));
+      };
 
       for (let i = 0; i < attemptPlan.length; i++) {
         const plan = attemptPlan[i];
+        await waitWithJitter(plan.delayBeforeMs);
+
         const controller = new AbortController();
         const timeoutHandle = setTimeout(() => {
           controller.abort();
@@ -7055,7 +7185,7 @@ ${serializedContext}`;
 
         try {
           const genConfig: Record<string, any> = {
-            maxOutputTokens: 12288,
+            maxOutputTokens: 5120,
             systemInstruction: REVENUE_INTELLIGENCE_SYSTEM_PROMPT_V1,
             responseMimeType: "application/json",
             abortSignal: controller.signal,
@@ -7069,22 +7199,16 @@ ${serializedContext}`;
           if (plan.includeTemp) {
             genConfig.temperature = 0.15;
           }
+          if (plan.disableThinking) {
+            genConfig.thinkingConfig = { thinkingBudget: 0 };
+          }
           if (plan.useSchema) {
             genConfig.responseSchema = revenueIntelResponseSchema;
           }
 
           const promptContent = plan.useSchema
             ? userPrompt
-            : `Previous attempt failed (${lastErrorMsg}). Return ONLY a valid JSON object matching the exact TARGET JSON STRUCTURE below without any Markdown or code fences.\n\nTARGET JSON STRUCTURE:\n${jsonTemplateHint}\n\nPORTFOLIO_INTELLIGENCE_CONTEXT:\n${serializedContext}`;
-
-          await enforceGeminiQuotaAccess(
-            supabase,
-            effectiveUserId,
-            'pipeline-assessment',
-            'generate-portfolio-revenue-intelligence',
-            scopeHash || effectiveUserId,
-            requestedOrgId || caller?.orgId || null
-          );
+            : `Previous attempt failed (${lastErrorMsg}). Return ONLY a valid JSON object matching the exact TARGET JSON STRUCTURE below without any Markdown or code fences (up to 3 concise high-signal items per category).\n\nTARGET JSON STRUCTURE:\n${jsonTemplateHint}\n\nPORTFOLIO_INTELLIGENCE_CONTEXT:\n${serializedContext}`;
 
           const genResp = await Promise.race([
             ai.models.generateContent({
@@ -7128,13 +7252,26 @@ ${serializedContext}`;
           }
           const msg = String(attemptErr?.message || attemptErr || '');
           const lowerMsg = msg.toLowerCase();
+          const isRateLimit = lowerMsg.includes('429') || lowerMsg.includes('resource_exhausted');
+          const isUnavailable = lowerMsg.includes('503') || lowerMsg.includes('unavailable') || lowerMsg.includes('high demand');
+          const isTimeout = lowerMsg.includes('504') || lowerMsg.includes('deadline_exceeded') || lowerMsg.includes('timeout') || lowerMsg.includes('timed out') || lowerMsg.includes('abort');
+          const isPermanentModelError =
+            lowerMsg.includes('404') ||
+            lowerMsg.includes('no longer available') ||
+            lowerMsg.includes('not_found') ||
+            lowerMsg.includes('401') ||
+            lowerMsg.includes('403');
+
+          if (isUnavailable) saw503 = true;
+          if (isTimeout) sawTimeout = true;
+          if (isRateLimit) saw429 = true;
+
           if (!geminiCallCompleted) {
-            const reqStatus =
-              lowerMsg.includes('429') || lowerMsg.includes('resource_exhausted')
-                ? 'rate_limited_429'
-                : lowerMsg.includes('timeout') || lowerMsg.includes('timed out') || lowerMsg.includes('abort')
-                  ? 'timeout'
-                  : 'upstream_error';
+            const reqStatus = isRateLimit
+              ? 'rate_limited_429'
+              : isTimeout
+                ? 'timeout'
+                : 'upstream_error';
             await recordGeminiUsageEvent(supabase, {
               userId: effectiveUserId,
               orgId: requestedOrgId || caller?.orgId || null,
@@ -7143,6 +7280,7 @@ ${serializedContext}`;
               model: plan.model,
               traceId: scopeHash || effectiveUserId,
               requestStatus: reqStatus,
+              countsTowardQuota: false,
               httpStatus: reqStatus === 'rate_limited_429' ? 429 : reqStatus === 'timeout' ? 504 : 502,
               usage: attemptErr?.usageMetadata,
               latencyMs: Date.now() - callStart
@@ -7151,6 +7289,12 @@ ${serializedContext}`;
           lastErrorMsg = msg;
           attemptErrors.push(`${plan.model}: ${lastErrorMsg.slice(0, 180)}`);
           console.warn(`Revenue Intelligence Gemini attempt ${i + 1} (${plan.model}, schema=${plan.useSchema}) failed:`, lastErrorMsg);
+
+          // Fail fast on permanent non-retryable auth/permission/missing-model errors when no different model remains
+          const nextPlan = attemptPlan[i + 1];
+          if (isPermanentModelError && (!nextPlan || nextPlan.model === plan.model)) {
+            break;
+          }
         } finally {
           clearTimeout(timeoutHandle);
           if (raceTimeoutHandle !== undefined) {
@@ -7160,8 +7304,25 @@ ${serializedContext}`;
       }
 
       if (!parsedJson) {
-        throw new Error(
-          `Revenue Intelligence Gemini reasoning failed across models (${attemptErrors.join(' | ') || lastErrorMsg})`
+        const failureStatus = saw503 ? 503 : sawTimeout ? 504 : saw429 ? 429 : 502;
+        const cleanReason = saw503
+          ? 'Gemini reported temporary high demand (503 UNAVAILABLE) while generating Revenue Intelligence. Wait a few seconds and click Retry Analysis.'
+          : sawTimeout
+            ? 'Gemini reasoning timed out (504 DEADLINE_EXCEEDED) while generating Revenue Intelligence. Click Retry Analysis to try again.'
+            : saw429
+              ? 'Upstream Gemini rate limit reached (429). Please wait briefly and click Retry Analysis.'
+              : `Revenue Intelligence Gemini reasoning failed (${lastErrorMsg.slice(0, 180) || 'upstream error'}).`;
+
+        return new Response(
+          JSON.stringify({
+            error: cleanReason,
+            code: saw503 ? 'GEMINI_UNAVAILABLE_503' : sawTimeout ? 'GEMINI_TIMEOUT_504' : 'GEMINI_UPSTREAM_ERROR',
+            attempts: attemptErrors
+          }),
+          {
+            status: failureStatus,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          }
         );
       }
 

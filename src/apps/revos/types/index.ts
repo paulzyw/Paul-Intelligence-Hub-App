@@ -30,7 +30,6 @@ export interface RevOSProfile {
   org_id: string | null;
   role: RevOSRole;
   is_active: boolean;
-  api_usage_quota: number;
   rpm_limit?: number;
   rpd_limit?: number;
   organization_type?: RevOSOrganizationType;

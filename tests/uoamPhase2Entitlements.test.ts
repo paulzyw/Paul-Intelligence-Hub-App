@@ -946,7 +946,6 @@ test('Monthly AI credit formula, PST calendar reset, valid_days, and entitlement
       full_name: 'Personal User Updated',
       role: 'paid_user',
       is_active: true,
-      api_usage_quota: 200,
       rpm_limit: 20,
       rpd_limit: 2000,
       ai_credit_monthly_limit: 500,
@@ -1117,3 +1116,35 @@ test('Migration 20261216_remove_in_out_tpm.sql drops IN-TPM/OUT-TPM fields clean
   assert.doesNotMatch(consoleSrc, /OUT-TPM/);
   assert.match(consoleSrc, /colSpan=\{12\}/);
 });
+
+test('Migration 20261217_remove_api_usage_quota.sql drops api_usage_quota and Configure Authority Level modal uses wider centered compact scrollable layout', () => {
+  const migrationSql = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261217_remove_api_usage_quota.sql'),
+    'utf8'
+  );
+  assert.match(migrationSql, /ALTER TABLE public\.revos_profiles[\s\S]*DROP COLUMN IF EXISTS api_usage_quota;/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.prevent_client_privilege_escalation/);
+  assert.match(migrationSql, /CREATE OR REPLACE FUNCTION public\.handle_new_user/);
+  const sqlWithoutComments = migrationSql
+    .split('-- 3. DROP api_usage_quota')[0]
+    .replace(/--.*$/gm, '');
+  assert.doesNotMatch(sqlWithoutComments, /api_usage_quota/);
+
+  const consoleSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/RevOSConsole.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(consoleSrc, /Compute Token Quota/);
+  assert.doesNotMatch(consoleSrc, /API usage limit calls/);
+  assert.doesNotMatch(consoleSrc, /api_usage_quota/);
+  assert.match(consoleSrc, /max-w-\[666px\]/);
+  assert.match(consoleSrc, /max-h-\[calc\(100vh-2rem\)\]/);
+  assert.match(consoleSrc, /overflow-y-auto custom-scrollbar-vertical/);
+
+  const edgeSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/functions/revos-auth-admin/index.ts'),
+    'utf8'
+  );
+  assert.doesNotMatch(edgeSrc, /api_usage_quota/);
+});
+

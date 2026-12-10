@@ -58,7 +58,6 @@ export interface BackendSessionContext {
     role: string;
     is_active: boolean;
     account_status?: RevosAccountStatus;
-    api_usage_quota: number;
     rpm_limit: number;
     rpd_limit: number;
     ai_credit_monthly_limit?: number;
@@ -97,7 +96,6 @@ export interface BackendAdminIdentity {
   role: string;
   is_active: boolean;
   account_status?: RevosAccountStatus;
-  api_usage_quota: number;
   rpm_limit: number;
   rpd_limit: number;
   ai_credit_monthly_limit?: number;
@@ -223,7 +221,6 @@ export const provisionIdentityBackend = async (params: {
   organization_name?: string;
   org_id?: string | null;
   is_active: boolean;
-  api_usage_quota: number;
   rpm_limit: number;
   rpd_limit: number;
   ai_credit_monthly_limit?: number;
@@ -245,7 +242,6 @@ export const inviteEnterpriseUserBackend = async (params: {
   organization_name?: string;
   org_id?: string | null;
   is_active: boolean;
-  api_usage_quota: number;
   rpm_limit: number;
   rpd_limit: number;
   ai_credit_monthly_limit?: number;
@@ -269,7 +265,6 @@ export const updateIdentityBackend = async (params: {
   role: string;
   is_active: boolean;
   account_status?: RevosAccountStatus;
-  api_usage_quota: number;
   rpm_limit: number;
   rpd_limit: number;
   ai_credit_monthly_limit?: number;

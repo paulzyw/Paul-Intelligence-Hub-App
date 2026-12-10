@@ -50,12 +50,6 @@ import {
   OngoingListSkeleton
 } from './components/DashboardSkeleton';
 import { SqlOpportunityQuickModal } from './components/SqlOpportunityQuickModal';
-import { GeminiUsageTelemetryBar } from './components/GeminiUsageTelemetryBar';
-import {
-  GeminiUsageSnapshot,
-  createEmptyGeminiUsageSnapshot,
-  fetchMyGeminiUsageSnapshot
-} from './services/geminiUsageService';
 
 function formatRelativeTime(isoString?: string): string {
   if (!isoString) return 'Recently';
@@ -158,32 +152,12 @@ export const RevOSDashboardPage: React.FC = () => {
   const [createMenuOpen, setCreateMenuOpen] = useState<boolean>(false);
   const [sqlModalOpen, setSqlModalOpen] = useState<boolean>(false);
   const [showAllActivities, setShowAllActivities] = useState<boolean>(false);
-  const [geminiUsage, setGeminiUsage] = useState<GeminiUsageSnapshot>(() =>
-    createEmptyGeminiUsageSnapshot(profile?.id ?? null)
-  );
-  const [geminiUsageLoading, setGeminiUsageLoading] = useState<boolean>(true);
 
   const createMenuRef = useRef<HTMLDivElement>(null);
   const visibilityCtxRef = useRef<RevOSVisibilityContext | null>(null);
   const visibilityScopeRef = useRef<RevOSVisibilityScope>(visibilityScope);
   visibilityCtxRef.current = visibilityCtx;
   visibilityScopeRef.current = visibilityScope;
-
-  const loadGeminiUsage = useCallback(
-    async (explicitUserId?: string | null) => {
-      try {
-        const nextUsage = await fetchMyGeminiUsageSnapshot(
-          explicitUserId === undefined ? profile?.id ?? null : explicitUserId,
-          new Date(),
-          org?.id ?? null
-        );
-        setGeminiUsage(nextUsage);
-      } finally {
-        setGeminiUsageLoading(false);
-      }
-    },
-    [profile?.id, org?.id]
-  );
 
   const resolveCurrentScopeAndContext = useCallback(
     async (overrideScope?: RevOSVisibilityScope, overrideCtx?: RevOSVisibilityContext | null) => {
@@ -233,17 +207,17 @@ export const RevOSDashboardPage: React.FC = () => {
           overrideScope,
           overrideCtx
         );
-        const [next] = await Promise.all([
-          fetchRevOSDashboardSnapshot({ scope: effectiveScope, visibilityCtx: ctx }),
-          loadGeminiUsage()
-        ]);
+        const next = await fetchRevOSDashboardSnapshot({
+          scope: effectiveScope,
+          visibilityCtx: ctx
+        });
         setSnapshot(next);
       } finally {
         setLoading(false);
         setIsRefreshing(false);
       }
     },
-    [loadGeminiUsage, resolveCurrentScopeAndContext]
+    [resolveCurrentScopeAndContext]
   );
 
   useEffect(() => {
@@ -273,13 +247,11 @@ export const RevOSDashboardPage: React.FC = () => {
 
     bootstrapScopeAndLoad();
 
-    const unsubUser = subscribeRevOSUserChange((nextUserId) => {
+    const unsubUser = subscribeRevOSUserChange(() => {
       setSnapshot(null);
       setVisibilityCtx(null);
       visibilityCtxRef.current = null;
       setLoading(true);
-      setGeminiUsage(createEmptyGeminiUsageSnapshot(nextUserId));
-      setGeminiUsageLoading(true);
       loadDashboard(false, undefined, null);
     });
 
@@ -288,7 +260,6 @@ export const RevOSDashboardPage: React.FC = () => {
       setVisibilityCtx(null);
       visibilityCtxRef.current = null;
       setLoading(true);
-      setGeminiUsageLoading(true);
       loadDashboard(false, undefined, null);
     });
 
@@ -299,15 +270,6 @@ export const RevOSDashboardPage: React.FC = () => {
     const handleFocus = () => {
       loadDashboard(true);
     };
-
-    const usagePollTimer =
-      typeof window !== 'undefined'
-        ? window.setInterval(() => {
-            if (document.visibilityState === 'visible') {
-              loadGeminiUsage();
-            }
-          }, 20000)
-        : undefined;
 
     if (typeof window !== 'undefined') {
       window.addEventListener('gtmos_projects_updated', handleWorkspaceUpdate);
@@ -324,9 +286,6 @@ export const RevOSDashboardPage: React.FC = () => {
       active = false;
       unsubUser();
       unsubOrg();
-      if (usagePollTimer !== undefined && typeof window !== 'undefined') {
-        window.clearInterval(usagePollTimer);
-      }
       if (typeof window !== 'undefined') {
         window.removeEventListener('gtmos_projects_updated', handleWorkspaceUpdate);
         window.removeEventListener('pipeline_portfolio_updated', handleWorkspaceUpdate);
@@ -461,8 +420,6 @@ export const RevOSDashboardPage: React.FC = () => {
         </div>
 
         <div className="flex flex-col lg:items-end gap-2.5 shrink-0">
-          <GeminiUsageTelemetryBar usage={geminiUsage} loading={geminiUsageLoading} />
-
           <div className="flex flex-wrap items-center gap-2.5">
             {org?.org_type === 'Enterprise' && visibilityCtx && visibilityCtx.allowedScopes.length > 1 && (
               <div className="flex items-center gap-2 bg-bg-surface border border-border rounded-xl px-3 py-2 shadow-sm">

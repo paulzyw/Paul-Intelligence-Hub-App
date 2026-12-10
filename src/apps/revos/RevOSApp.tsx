@@ -20,6 +20,7 @@ import { cn } from '../../lib/utils';
 import { RevOSProvider, useRevOS } from './context/RevOSContext';
 import { GeminiQuotaNoticeToast } from './components/GeminiQuotaNoticeToast';
 import { OrgSwitcherBar } from './components/OrgSwitcherBar';
+import { FloatingUsageMonitor } from './dashboard/components/FloatingUsageMonitor';
 
 function lazyWithRetry<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
@@ -500,6 +501,7 @@ export function RevOSApp() {
   return (
     <RevOSProvider>
       <GeminiQuotaNoticeToast />
+      <FloatingUsageMonitor />
       <div className="max-w-7xl mx-auto px-1.5 sm:px-6 lg:px-8 w-full my-3 sm:my-8 md:my-10">
         <div className="rounded-2xl sm:rounded-3xl border border-border bg-bg-surface overflow-hidden shadow-2xl relative w-full">
           <div className="absolute inset-0 bg-gradient-to-tr from-accent/5 via-transparent to-blue-500/5 pointer-events-none" />

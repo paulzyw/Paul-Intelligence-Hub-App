@@ -7,7 +7,7 @@ import { getActiveRevOSOrganizationId, resolveAuthenticatedRevOSUserId } from '.
 export const REVENUE_INTELLIGENCE_PROMPT_VERSION = '1.0';
 export const REVENUE_INTELLIGENCE_SPEC_VERSION = '1.0';
 export const REVENUE_INTELLIGENCE_RULES_VERSION = 'v1.1';
-export const REVENUE_INTELLIGENCE_DATA_PREP_VERSION = '1.0';
+export const REVENUE_INTELLIGENCE_DATA_PREP_VERSION = '2.0';
 export const REVENUE_INTELLIGENCE_MODEL_ID = 'gemini-3.1-flash-lite';
 
 export interface RevenueIntelligenceFilterSummary {
@@ -306,6 +306,18 @@ export interface PortfolioIntelligenceContext {
     weak_count: number;
     critical_count: number;
     affected_weak_or_critical_opportunity_ids: string[];
+  }>;
+  recurring_weakness_signals?: Array<{
+    dimension_code: string;
+    weakness_theme: string;
+    occurrence_count: number;
+    affected_opportunity_ids: string[];
+  }>;
+  stage_winability_summary?: Array<{
+    pipeline_stage: string;
+    deal_count: number;
+    avg_risk_adjusted_winability: number | null;
+    weak_or_critical_count: number;
   }>;
   opportunities: PortfolioIntelligenceOpportunityItem[];
   risk_intelligence: {
@@ -609,6 +621,26 @@ export function buildScopeDescription(filters: RevenueIntelligenceFilterSummary)
   return parts.join(' · ');
 }
 
+function truncateSignalText(raw: unknown, maxLen: number): string {
+  const clean = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  return clean.length > maxLen ? `${clean.slice(0, maxLen - 3)}...` : clean;
+}
+
+const RISK_SEVERITY_WEIGHT: Record<string, number> = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1
+};
+
+const ACTION_PRIORITY_WEIGHT: Record<string, number> = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1
+};
+
 /**
  * Builds the authoritative, normalized, currency-safe PORTFOLIO_INTELLIGENCE_CONTEXT object.
  * Never alters authoritative assessment scores, classifications, or missing values.
@@ -695,6 +727,14 @@ export function buildPortfolioIntelligenceContext(params: {
   let oppWithPadfCount = 0;
   const oppsWithRisks = new Set<string>();
   const oppsWithActions = new Set<string>();
+  const weaknessClusterMap = new Map<
+    string,
+    { dimension_code: string; weakness_theme: string; oppIds: Set<string> }
+  >();
+  const stageStatsMap = new Map<
+    string,
+    { deal_count: number; winValues: number[]; weak_or_critical_count: number }
+  >();
 
   const opportunityEntries: PortfolioIntelligenceOpportunityItem[] = scopedItems.map((item) => {
     const oppId = getOpportunityIdentifier(item);
@@ -754,6 +794,18 @@ export function buildPortfolioIntelligenceContext(params: {
     const riskAdjWin =
       typeof assess?.risk_adjusted_winability === 'number' ? assess.risk_adjusted_winability : null;
 
+    const stgAgg = stageStatsMap.get(stg) || {
+      deal_count: 0,
+      winValues: [],
+      weak_or_critical_count: 0
+    };
+    stgAgg.deal_count += 1;
+    if (riskAdjWin !== null) {
+      stgAgg.winValues.push(riskAdjWin);
+      if (riskAdjWin < 55) stgAgg.weak_or_critical_count += 1;
+    }
+    stageStatsMap.set(stg, stgAgg);
+
     if (baseWin !== null) baseWinValues.push(baseWin);
     if (riskAdjWin !== null) {
       riskAdjWinValues.push(riskAdjWin);
@@ -769,7 +821,7 @@ export function buildPortfolioIntelligenceContext(params: {
       unassessedWinCount += 1;
     }
 
-    // Build PADF per-opportunity records from authoritative db results + raw narratives
+    // Build compact PADF per-opportunity records from authoritative db results + raw narratives
     const padfRows: any[] = Array.isArray(assess?.padf_results) ? assess.padf_results : [];
     const aiNarratives: any[] = Array.isArray(assess?.raw_reasoning_output?.padf_dimension_narratives)
       ? assess.raw_reasoning_output.padf_dimension_narratives
@@ -820,24 +872,49 @@ export function buildPortfolioIntelligenceContext(params: {
         }
       }
 
+      const rawStrengths: string[] = Array.isArray(aiNarr?.strengths)
+        ? aiNarr.strengths
+        : Array.isArray(dbRow?.key_strengths)
+          ? dbRow.key_strengths
+          : [];
+      const rawWeaknesses: string[] = Array.isArray(aiNarr?.weaknesses)
+        ? aiNarr.weaknesses
+        : Array.isArray(dbRow?.key_weaknesses)
+          ? dbRow.key_weaknesses
+          : [];
+      const rawGaps: string[] = Array.isArray(aiNarr?.evidence_gaps) ? aiNarr.evidence_gaps : [];
+
+      const isWeakOrCritical = score === null || score < 60;
+      rawWeaknesses.slice(0, 3).forEach((w) => {
+        const label = truncateSignalText(w, 100);
+        if (!label) return;
+        const clusterKey = `${dim.shortCode}::${label.toLowerCase().replace(/[^a-z0-9 ]+/g, '').slice(0, 64)}`;
+        const existingCluster = weaknessClusterMap.get(clusterKey) || {
+          dimension_code: dim.shortCode,
+          weakness_theme: label,
+          oppIds: new Set<string>()
+        };
+        existingCluster.oppIds.add(oppId);
+        weaknessClusterMap.set(clusterKey, existingCluster);
+      });
+
+      const rawSummary = aiNarr?.short_interpretation || aiNarr?.summary || dbRow?.assessment_summary || null;
+
       return {
         dimension_code: dim.shortCode,
         dimension_name: dim.name,
         score,
         assessment_state: state,
-        short_interpretation:
-          aiNarr?.short_interpretation || aiNarr?.summary || dbRow?.assessment_summary || null,
-        strengths: Array.isArray(aiNarr?.strengths)
-          ? aiNarr.strengths.slice(0, 3)
-          : Array.isArray(dbRow?.key_strengths)
-            ? dbRow.key_strengths.slice(0, 3)
-            : [],
-        weaknesses: Array.isArray(aiNarr?.weaknesses)
-          ? aiNarr.weaknesses.slice(0, 3)
-          : Array.isArray(dbRow?.key_weaknesses)
-            ? dbRow.key_weaknesses.slice(0, 3)
-            : [],
-        evidence_gaps: Array.isArray(aiNarr?.evidence_gaps) ? aiNarr.evidence_gaps.slice(0, 2) : []
+        short_interpretation: isWeakOrCritical && rawSummary ? truncateSignalText(rawSummary, 110) : null,
+        strengths: !isWeakOrCritical
+          ? rawStrengths.slice(0, 1).map((s) => truncateSignalText(s, 95)).filter(Boolean)
+          : [],
+        weaknesses: isWeakOrCritical
+          ? rawWeaknesses.slice(0, 2).map((w) => truncateSignalText(w, 110)).filter(Boolean)
+          : [],
+        evidence_gaps: isWeakOrCritical
+          ? rawGaps.slice(0, 1).map((g) => truncateSignalText(g, 95)).filter(Boolean)
+          : []
       };
     });
 
@@ -888,14 +965,32 @@ export function buildPortfolioIntelligenceContext(params: {
     };
   });
 
-  // Sort opportunities in bounded context: highest value & risk-exposed deals first so large portfolios stay focused
-  const sortedOpps = [...opportunityEntries].sort((a, b) => {
-    const aPriority = a.deal_value * (a.risk_adjusted_winability !== null && a.risk_adjusted_winability < 55 ? 2 : 1);
-    const bPriority = b.deal_value * (b.risk_adjusted_winability !== null && b.risk_adjusted_winability < 55 ? 2 : 1);
-    return bPriority - aPriority;
-  });
+  // Sort opportunities in bounded context: highest value & risk-exposed deals first; keep prose strictly on top 8 deals
+  const sortedOpps = [...opportunityEntries]
+    .sort((a, b) => {
+      const aPriority = a.deal_value * (a.risk_adjusted_winability !== null && a.risk_adjusted_winability < 55 ? 2 : 1);
+      const bPriority = b.deal_value * (b.risk_adjusted_winability !== null && b.risk_adjusted_winability < 55 ? 2 : 1);
+      return bPriority - aPriority;
+    })
+    .slice(0, 28)
+    .map((opp, idx) => {
+      if (idx < 8) return opp;
+      return {
+        ...opp,
+        padf_dimensions: opp.padf_dimensions.map((d) => ({
+          dimension_code: d.dimension_code,
+          dimension_name: d.dimension_name,
+          score: d.score,
+          assessment_state: d.assessment_state,
+          short_interpretation: null,
+          strengths: [],
+          weaknesses: [],
+          evidence_gaps: []
+        }))
+      };
+    });
 
-  // Risk Intelligence rollups
+  // Risk Intelligence rollups & severity-prioritized top 20 risks
   const riskSeverityCounts: Record<string, number> = {};
   const riskCatMap = new Map<string, { category: string; count: number; critical_or_high: number }>();
   scopedRisks.forEach((r) => {
@@ -908,7 +1003,13 @@ export function buildPortfolioIntelligenceContext(params: {
     riskCatMap.set(cat, existing);
   });
 
-  const formattedRisks = scopedRisks.slice(0, 60).map((r) => ({
+  const sortedRisks = [...scopedRisks].sort(
+    (a, b) =>
+      (RISK_SEVERITY_WEIGHT[String(b.severity || 'MEDIUM').toUpperCase()] || 0) -
+      (RISK_SEVERITY_WEIGHT[String(a.severity || 'MEDIUM').toUpperCase()] || 0)
+  );
+
+  const formattedRisks = sortedRisks.slice(0, 20).map((r) => ({
     risk_id: r.risk_id || r.risk_instance_id,
     risk_instance_id: r.risk_instance_id,
     opportunity_id: pipeIdToOppId.get(r.pipeline_id) || r.pipeline_id,
@@ -918,18 +1019,24 @@ export function buildPortfolioIntelligenceContext(params: {
     likelihood: r.likelihood || null,
     impact: r.impact || null,
     risk_status: r.risk_status,
-    risk_description: String(r.risk_description || '').slice(0, 260),
-    mitigation_strategy: r.mitigation_strategy ? String(r.mitigation_strategy).slice(0, 220) : null,
-    triggering_evidence_ids: Array.isArray(r.triggering_evidence) ? r.triggering_evidence : []
+    risk_description: truncateSignalText(r.risk_description, 120),
+    mitigation_strategy: r.mitigation_strategy ? truncateSignalText(r.mitigation_strategy, 100) : null,
+    triggering_evidence_ids: Array.isArray(r.triggering_evidence) ? r.triggering_evidence.slice(0, 4) : []
   }));
 
-  const formattedActions = scopedActions.slice(0, 60).map((a) => ({
+  const sortedActions = [...scopedActions].sort(
+    (a, b) =>
+      (ACTION_PRIORITY_WEIGHT[String(b.priority || 'MEDIUM').toUpperCase()] || 0) -
+      (ACTION_PRIORITY_WEIGHT[String(a.priority || 'MEDIUM').toUpperCase()] || 0)
+  );
+
+  const formattedActions = sortedActions.slice(0, 15).map((a) => ({
     action_id: a.action_id,
     opportunity_id: pipeIdToOppId.get(a.pipeline_id) || a.pipeline_id,
     pipeline_id: a.pipeline_id,
     priority: a.priority || 'MEDIUM',
     action_status: a.action_status,
-    action_description: String(a.action_description || '').slice(0, 240),
+    action_description: truncateSignalText(a.action_description, 110),
     action_owner: a.action_owner || null
   }));
 
@@ -988,6 +1095,32 @@ export function buildPortfolioIntelligenceContext(params: {
   const currencies = Array.from(currencyMap.keys());
   const avg = (arr: number[]) =>
     arr.length > 0 ? Math.round(arr.reduce((s, v) => s + v, 0) / arr.length) : null;
+
+  const recurringWeaknessSignals = Array.from(weaknessClusterMap.values())
+    .map((cluster) => ({
+      dimension_code: cluster.dimension_code,
+      weakness_theme: cluster.weakness_theme,
+      occurrence_count: cluster.oppIds.size,
+      affected_opportunity_ids: Array.from(cluster.oppIds).slice(0, 12)
+    }))
+    .sort((a, b) => b.occurrence_count - a.occurrence_count)
+    .slice(0, 12);
+
+  const stageWinabilitySummary = Array.from(stageStatsMap.entries()).map(
+    ([pipeline_stage, stats]) => ({
+      pipeline_stage,
+      deal_count: stats.deal_count,
+      avg_risk_adjusted_winability: avg(stats.winValues),
+      weak_or_critical_count: stats.weak_or_critical_count
+    })
+  );
+
+  const recentTransitions = [...transitions]
+    .sort(
+      (a, b) =>
+        new Date(b.snapshot_timestamp).getTime() - new Date(a.snapshot_timestamp).getTime()
+    )
+    .slice(0, 15);
 
   return {
     schema_version: '1.0',
@@ -1050,10 +1183,11 @@ export function buildPortfolioIntelligenceContext(params: {
       moderate_count: s.moderate_count,
       weak_count: s.weak_count,
       critical_count: s.critical_count,
-      affected_weak_or_critical_opportunity_ids: Array.from(new Set(s.weakOrCriticalIds))
+      affected_weak_or_critical_opportunity_ids: Array.from(new Set(s.weakOrCriticalIds)).slice(0, 20)
     })),
-    // Bound detailed per-opportunity records cleanly to top 35 priority opportunities for predictable token budget
-    opportunities: sortedOpps.slice(0, 35),
+    recurring_weakness_signals: recurringWeaknessSignals,
+    stage_winability_summary: stageWinabilitySummary,
+    opportunities: sortedOpps,
     risk_intelligence: {
       total_active_or_mitigating_risks: scopedRisks.length,
       severity_distribution: riskSeverityCounts,
@@ -1067,17 +1201,23 @@ export function buildPortfolioIntelligenceContext(params: {
         transitions.length > 0
           ? `${transitions.length} version-compatible historical snapshot transition(s) available.`
           : 'No version-compatible multi-snapshot transitions are available in the selected scope; do not fabricate historical trends.',
-      snapshot_transitions: transitions.slice(0, 40)
+      snapshot_transitions: recentTransitions
     },
     reference_index: {
       opportunity_id_to_item_id: opportunityIdToItemId,
       opportunity_id_to_label: opportunityIdToLabel,
       valid_opportunity_ids: opportunityEntries.map((o) => o.opportunity_id),
       valid_padf_dimensions: CANONICAL_PADF_DIMS.map((d) => d.shortCode),
-      valid_risk_ids: formattedRisks.flatMap((r) => [r.risk_id, r.risk_instance_id]),
-      valid_action_ids: formattedActions.map((a) => a.action_id),
-      valid_snapshot_ids: transitions.flatMap((t) =>
-        t.previous_snapshot_id ? [t.snapshot_id, t.previous_snapshot_id] : [t.snapshot_id]
+      valid_risk_ids: Array.from(
+        new Set(scopedRisks.flatMap((r) => [r.risk_id || r.risk_instance_id, r.risk_instance_id]))
+      ),
+      valid_action_ids: Array.from(new Set(scopedActions.map((a) => a.action_id))),
+      valid_snapshot_ids: Array.from(
+        new Set(
+          transitions.flatMap((t) =>
+            t.previous_snapshot_id ? [t.snapshot_id, t.previous_snapshot_id] : [t.snapshot_id]
+          )
+        )
       )
     }
   };

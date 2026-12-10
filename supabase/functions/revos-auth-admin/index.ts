@@ -57,7 +57,6 @@ const DEFAULT_ROLE_FEATURES: Record<string, string[]> = {
 const DEFAULT_LIMITS = {
   rpm_limit: 15,
   rpd_limit: 1500,
-  api_usage_quota: 100,
   ai_credit_monthly_limit: 100,
   gtmos_campaigns_quantity: 10,
   leads_quantity: 50,
@@ -684,7 +683,6 @@ const ensureBackendProvisionedUser = async (
     organizationName?: string;
     isActive?: boolean;
     accountStatus?: "active" | "suspended" | "expired" | "terminated";
-    apiUsageQuota?: number;
     rpmLimit?: number;
     rpdLimit?: number;
     expirationDate?: string | null;
@@ -806,12 +804,6 @@ const ensureBackendProvisionedUser = async (
         role: effectiveRole,
         is_active: params.isActive !== undefined ? params.isActive : true,
         account_status: params.accountStatus || "active",
-        api_usage_quota:
-          params.apiUsageQuota !== undefined
-            ? params.apiUsageQuota
-            : effectiveRole === "super_admin"
-              ? 5000
-              : DEFAULT_LIMITS.api_usage_quota,
         rpm_limit: params.rpmLimit ?? DEFAULT_LIMITS.rpm_limit,
         rpd_limit: params.rpdLimit ?? DEFAULT_LIMITS.rpd_limit,
         organization_type: orgType,
@@ -2014,7 +2006,6 @@ serve(async (req: Request) => {
           role,
           is_active: rp ? rp.is_active !== false : true,
           account_status: rp?.account_status || "active",
-          api_usage_quota: rp?.api_usage_quota ?? DEFAULT_LIMITS.api_usage_quota,
           rpm_limit: rp?.rpm_limit ?? DEFAULT_LIMITS.rpm_limit,
           rpd_limit: rp?.rpd_limit ?? DEFAULT_LIMITS.rpd_limit,
           ai_credit_monthly_limit: aiCreditMonthlyLimit,
@@ -2104,7 +2095,6 @@ serve(async (req: Request) => {
       const organizationName = String(body?.organization_name || "").trim();
       const orgId = body?.org_id ? String(body.org_id).trim() : null;
       const isActive = body?.is_active !== false;
-      const quota = Math.max(1, Math.round(Number(body?.api_usage_quota ?? 100) || 100));
       const rpmLimit = Math.max(0, Math.round(Number(body?.rpm_limit ?? DEFAULT_LIMITS.rpm_limit) || 0));
       const rpdLimit = Math.max(0, Math.round(Number(body?.rpd_limit ?? DEFAULT_LIMITS.rpd_limit) || 0));
       const aiCreditMonthlyLimit = Math.max(
@@ -2197,7 +2187,6 @@ serve(async (req: Request) => {
         organizationName: organizationName || (orgType === "Enterprise" ? `${fullName || email.split("@")[0]} Enterprise` : undefined),
         isActive,
         accountStatus: isActive ? "active" : "suspended",
-        apiUsageQuota: quota,
         rpmLimit,
         rpdLimit,
         expirationDate,
@@ -2215,7 +2204,6 @@ serve(async (req: Request) => {
           role: requestedRole,
           is_active: isActive,
           account_status: isActive ? "active" : "suspended",
-          api_usage_quota: quota,
           rpm_limit: rpmLimit,
           rpd_limit: rpdLimit,
           ai_credit_monthly_limit: aiCreditMonthlyLimit,
@@ -2293,7 +2281,6 @@ serve(async (req: Request) => {
         : isActive
           ? "active"
           : "suspended";
-      const quota = Math.max(1, Math.round(Number(body?.api_usage_quota ?? 100) || 100));
       const rpmLimit = Math.max(0, Math.round(Number(body?.rpm_limit ?? DEFAULT_LIMITS.rpm_limit) || 0));
       const rpdLimit = Math.max(0, Math.round(Number(body?.rpd_limit ?? DEFAULT_LIMITS.rpd_limit) || 0));
       const orgType: "Personal" | "Enterprise" =
@@ -2407,7 +2394,6 @@ serve(async (req: Request) => {
           is_active: isActive,
           account_status: requestedStatus,
           suspended_at: requestedStatus === "suspended" ? new Date().toISOString() : null,
-          api_usage_quota: quota,
           rpm_limit: rpmLimit,
           rpd_limit: rpdLimit,
           ai_credit_monthly_limit: aiCreditMonthlyLimit,

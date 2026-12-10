@@ -300,8 +300,9 @@ export function getMonthlyAiCreditResetInfo(
 export function formatAiCreditCount(credits: number): string {
   const n = Math.max(0, Number(credits || 0));
   if (!Number.isFinite(n) || n === 0) return '0';
-  return Number(n.toFixed(4)).toLocaleString('en-US', {
-    maximumFractionDigits: 4
+  const rounded = Math.round((n + Number.EPSILON) * 10) / 10;
+  return rounded.toLocaleString('en-US', {
+    maximumFractionDigits: 1
   });
 }
 

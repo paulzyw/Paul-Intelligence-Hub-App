@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import * as esbuild from 'esbuild';
 import {
+  createEmptyGeminiUsageSnapshot,
   formatAiCreditCount,
   formatCompactTokenCount,
   getCurrentGoogleAiStudioDayStart,
@@ -25,6 +26,10 @@ import {
   subscribeGeminiQuotaNotice
 } from '../src/apps/revos/services/geminiQuotaNotice';
 import { getRevOSRoleDisplayLabel } from '../src/lib/roleLabels';
+import {
+  buildPortfolioIntelligenceContext,
+  REVENUE_INTELLIGENCE_DATA_PREP_VERSION
+} from '../src/apps/revos/pipeline/services/revenueIntelligenceService';
 
 type Row = Record<string, any>;
 
@@ -34,6 +39,7 @@ function createEdgeMeteringHarness(
     db?: Record<string, Row[]>;
     authUsers?: Record<string, { id: string; email: string }>;
     geminiImpl?: (params: any) => Promise<any>;
+    env?: Record<string, string>;
   } = {}
 ) {
   const source = fs.readFileSync(path.resolve(process.cwd(), edgeFileRelPath), 'utf8');
@@ -71,6 +77,7 @@ function createEdgeMeteringHarness(
     pipeline_actions: [],
     pipeline_evidence: [],
     pipeline_assessment_snapshots: [],
+    pipeline_revenue_intelligence_reports: [],
     ri_analysis_runs: [],
     ri_actions: [],
     ri_action_outcomes: [],
@@ -218,7 +225,8 @@ function createEdgeMeteringHarness(
     SUPABASE_URL: 'https://test-project.supabase.co',
     SUPABASE_ANON_KEY: 'test-anon-key',
     SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
-    GEMINI_API_KEY: 'test-gemini-key'
+    GEMINI_API_KEY: 'test-gemini-key',
+    ...(options.env || {})
   };
 
   const customRequire = (id: string) => {
@@ -970,21 +978,60 @@ test('getMonthlyAiCreditResetInfo computes 24:00 month-end PST reset instant and
   assert.equal(leapInfo.ptMonthResetLabel, '24:00 Feb 29 PST');
   assert.equal(leapInfo.daysUntilReset, 2);
 
-  // Formatting integer & decimal AI credit amounts
+  // Formatting integer & decimal AI credit amounts (1 decimal place, normal rounding)
   assert.equal(formatAiCreditCount(0), '0');
+  assert.equal(formatAiCreditCount(1.5725), '1.6');
+  assert.equal(formatAiCreditCount(1.55), '1.6');
+  assert.equal(formatAiCreditCount(1.54), '1.5');
   assert.equal(formatAiCreditCount(12.5), '12.5');
   assert.equal(formatAiCreditCount(1000), '1,000');
 
-  // Telemetry Bar UI omits In/m & Out/m and renders AI Credit/mo + monthly PST reset
-  const telemetryBarSrc = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/apps/revos/dashboard/components/GeminiUsageTelemetryBar.tsx'),
+  // Empty usage snapshot defaults expose all 4 engine quantity fields (veBusinessCaseUsed nullable)
+  const emptySnapshot = createEmptyGeminiUsageSnapshot('user-1', dec9Pst, 'America/Los_Angeles');
+  assert.equal(emptySnapshot.gtmosCampaignsUsed, 0);
+  assert.equal(emptySnapshot.gtmosCampaignsEntitled, 10);
+  assert.equal(emptySnapshot.leadsUsed, 0);
+  assert.equal(emptySnapshot.leadsEntitled, 50);
+  assert.equal(emptySnapshot.pipelineOpportunitiesUsed, 0);
+  assert.equal(emptySnapshot.pipelineOpportunitiesEntitled, 25);
+  assert.equal(emptySnapshot.veBusinessCaseUsed, null);
+  assert.equal(emptySnapshot.veBusinessCaseEntitled, 10);
+
+  // FloatingUsageMonitor starts closed, exposes Monitor trigger + Close controls,
+  // supports light & dark theme, and renders all 6 required monitoring sections
+  const monitorSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/dashboard/components/FloatingUsageMonitor.tsx'),
     'utf8'
   );
-  assert.doesNotMatch(telemetryBarSrc, />In\/m</);
-  assert.doesNotMatch(telemetryBarSrc, />Out\/m</);
-  assert.match(telemetryBarSrc, /AI Credit\/mo/);
-  assert.match(telemetryBarSrc, /usage\.ptMonthResetLabel/);
-  assert.match(telemetryBarSrc, /usage\.monthlyDaysLabel/);
+  assert.match(monitorSrc, /useState\(false\)/);
+  assert.match(monitorSrc, /<Monitor size=/);
+  assert.match(monitorSrc, /aria-label="Close usage monitoring"/);
+  assert.match(monitorSrc, /!isLoading && !error && Boolean\(profile\?\.id\)/);
+  assert.match(monitorSrc, /dark:/);
+  assert.match(monitorSrc, /AI Credit\/Mo/);
+  assert.match(monitorSrc, /ptMonthResetLabel/);
+  assert.match(monitorSrc, /monthlyDaysLabel/);
+  assert.match(monitorSrc, />\s*RPM\s*</);
+  assert.match(monitorSrc, />\s*RPD\s*</);
+  assert.match(monitorSrc, /localResetTimeLabel/);
+  assert.match(monitorSrc, /GTMOS Campaigns/);
+  assert.match(monitorSrc, /label:\s*'Leads'/);
+  assert.match(monitorSrc, /Pipeline Opportunities/);
+  assert.match(monitorSrc, /VE Business Cases/);
+
+  // RevOSApp mounts FloatingUsageMonitor across /product/revos and subroutes;
+  // RevOSDashboardPage no longer renders the always-open inline telemetry bar
+  const revosAppSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/RevOSApp.tsx'),
+    'utf8'
+  );
+  assert.match(revosAppSrc, /<FloatingUsageMonitor \/>/);
+
+  const dashboardSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/dashboard/RevOSDashboardPage.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(dashboardSrc, /GeminiUsageTelemetryBar/);
 });
 
 test('getRevOSRoleDisplayLabel maps all 7 RevOS roles to exact Dashboard and Logout toolkit display labels', () => {
@@ -995,4 +1042,361 @@ test('getRevOSRoleDisplayLabel maps all 7 RevOS roles to exact Dashboard and Log
   assert.equal(getRevOSRoleDisplayLabel('strategic_partner'), 'VIP');
   assert.equal(getRevOSRoleDisplayLabel('revos_admin'), 'RevOS Admin');
   assert.equal(getRevOSRoleDisplayLabel('super_admin'), 'Super Admin');
+});
+
+test('buildPortfolioIntelligenceContext enforces v2.0 fixed-budget caps, deterministic cross-deal aggregation, and full reference_index preservation', () => {
+  const scopedItems: any[] = [];
+  const riskRows: any[] = [];
+  const actionRows: any[] = [];
+  const assessments: any[] = [];
+  const snapshots: any[] = [];
+
+  for (let i = 1; i <= 32; i++) {
+    const oppId = `OPP-${String(i).padStart(2, '0')}`;
+    const pipeId = `PIPE-${String(i).padStart(2, '0')}`;
+    const assessId = `ASMT-${String(i).padStart(2, '0')}`;
+    const isWeak = i <= 10;
+
+    scopedItems.push({
+      id: `card-${i}`,
+      opportunity_name: `Deal ${i}`,
+      company_name: `Customer ${i}`,
+      industry: 'Enterprise Software',
+      revenue_motion: 'Digital Solution Selling',
+      pipeline_stage: i % 2 === 0 ? 'Negotiation' : 'Discovery',
+      opportunity_stage: 'SQL',
+      estimated_value: i * 10000,
+      pipeline_opp: {
+        pipeline_id: pipeId,
+        opportunity_id: oppId,
+        currency: 'USD',
+        lifecycle_status: 'ACTIVE',
+        latest_assessment: {
+          assessment_id: assessId,
+          assessment_status: 'COMPLETED',
+          pipeline_health: isWeak ? 'AT_RISK' : 'HEALTHY',
+          base_winability: isWeak ? 50 : 80,
+          risk_adjusted_winability: isWeak ? 42 : 76,
+          padf_results: [
+            {
+              dimension_id: 'PA1',
+              dimension_score: isWeak ? 40 : 85,
+              key_strengths: ['Strong executive alignment'],
+              key_weaknesses: isWeak ? ['Procurement timeline unclear and unconfirmed'] : [],
+              assessment_summary: 'Dimension summary note '.repeat(10)
+            }
+          ]
+        }
+      }
+    });
+
+    assessments.push({ assessment_id: assessId, pipeline_id: pipeId, assessment_status: 'COMPLETED' });
+    snapshots.push(
+      {
+        snapshot_id: `SNAP-A-${i}`,
+        pipeline_id: pipeId,
+        snapshot_timestamp: '2026-11-01T00:00:00Z',
+        full_snapshot_payload: { assessment: { risk_adjusted_winability: 50, pipeline_health: 'AT_RISK' } }
+      },
+      {
+        snapshot_id: `SNAP-B-${i}`,
+        pipeline_id: pipeId,
+        snapshot_timestamp: '2026-11-15T00:00:00Z',
+        full_snapshot_payload: { assessment: { risk_adjusted_winability: 42, pipeline_health: 'AT_RISK' } }
+      }
+    );
+  }
+
+  for (let i = 1; i <= 25; i++) {
+    riskRows.push({
+      risk_instance_id: `RISK-${i}`,
+      pipeline_id: `PIPE-${String(((i - 1) % 32) + 1).padStart(2, '0')}`,
+      assessment_id: `ASMT-${String(((i - 1) % 32) + 1).padStart(2, '0')}`,
+      severity: i <= 6 ? 'CRITICAL' : i <= 15 ? 'HIGH' : 'LOW',
+      risk_status: 'ACTIVE',
+      risk_category: 'Procurement',
+      risk_description: `Detailed risk description ${i} `.repeat(10),
+      mitigation_strategy: `Mitigation plan ${i} `.repeat(10)
+    });
+  }
+
+  for (let i = 1; i <= 20; i++) {
+    actionRows.push({
+      action_id: `ACT-${i}`,
+      pipeline_id: `PIPE-${String(((i - 1) % 32) + 1).padStart(2, '0')}`,
+      action_status: 'PENDING',
+      priority: i <= 5 ? 'CRITICAL' : 'MEDIUM',
+      action_description: `Action step ${i} `.repeat(10)
+    });
+  }
+
+  const ctx = buildPortfolioIntelligenceContext({
+    scopedItems,
+    riskRows,
+    actionRows,
+    assessments,
+    snapshots,
+    filters: {
+      scopeFilter: 'ALL',
+      industry: 'ALL',
+      revenueMotion: 'ALL',
+      opportunityOwner: 'ALL',
+      pipelineStage: 'ALL',
+      opportunityStage: 'ALL'
+    }
+  });
+
+  assert.equal(ctx.data_prep_version, REVENUE_INTELLIGENCE_DATA_PREP_VERSION);
+  assert.equal(ctx.data_prep_version, '2.0');
+
+  // Fixed-budget caps applied to prompt arrays
+  assert.equal(ctx.opportunities.length, 28);
+  assert.equal(ctx.risk_intelligence.risks.length, 20);
+  assert.equal(ctx.actions_summary.length, 15);
+  assert.equal(ctx.historical_intelligence.snapshot_transitions.length, 15);
+
+  // Only top 8 priority deals preserve PADF prose; deals 9-28 are score-only
+  const topDealPa1 = ctx.opportunities[0].padf_dimensions.find((d) => d.dimension_code === 'PA1')!;
+  const ninthDealPa1 = ctx.opportunities[8].padf_dimensions.find((d) => d.dimension_code === 'PA1')!;
+  const hasAnyProseTop8 = ctx.opportunities
+    .slice(0, 8)
+    .some((o) =>
+      o.padf_dimensions.some(
+        (d) => Boolean(d.short_interpretation) || d.weaknesses.length > 0 || d.strengths.length > 0
+      )
+    );
+  assert.equal(hasAnyProseTop8, true);
+  assert.equal(ninthDealPa1.short_interpretation, null);
+  assert.deepEqual(ninthDealPa1.weaknesses, []);
+  assert.deepEqual(ninthDealPa1.strengths, []);
+  assert.ok(topDealPa1.score !== undefined);
+
+  // Deterministic portfolio rollups capture full 32-deal cohort
+  assert.ok((ctx.recurring_weakness_signals || []).length > 0);
+  assert.equal(ctx.recurring_weakness_signals![0].occurrence_count, 10);
+  assert.equal((ctx.stage_winability_summary || []).length, 2);
+
+  // Authoritative reference_index retains ALL 32 deals, 25 risks, 20 actions, 64 snapshots
+  assert.equal(ctx.reference_index.valid_opportunity_ids.length, 32);
+  assert.equal(ctx.reference_index.valid_risk_ids.length, 25);
+  assert.equal(ctx.reference_index.valid_action_ids.length, 20);
+  assert.equal(ctx.reference_index.valid_snapshot_ids.length, 64);
+});
+
+test('pipeline-assessment generate-revenue-intelligence uses strict gemini-3.1-flash-lite + schema-free retry without charging RPM on failures', async () => {
+  const userId = 'user-ri-opt';
+  const calls: any[] = [];
+  const harness = createEdgeMeteringHarness('supabase/functions/pipeline-assessment/index.ts', {
+    authUsers: {
+      'hdr.payload.ri': { id: userId, email: 'ri@example.com' }
+    },
+    db: {
+      revos_profiles: [
+        {
+          id: userId,
+          is_active: true,
+          expiration_date: null,
+          rpm_limit: 1,
+          rpd_limit: 50
+        }
+      ],
+      pipeline_opportunities: [
+        {
+          id: 'pipe-opt-1',
+          pipeline_id: 'pipe-opt-1',
+          opportunity_id: 'OPP-1',
+          created_by: userId,
+          customer_name: 'Acme Co',
+          opportunity_name: 'Acme Enterprise'
+        }
+      ]
+    },
+    geminiImpl: async (params: any) => {
+      calls.push(params);
+      if (calls.length === 1) {
+        throw new Error('503 UNAVAILABLE high demand');
+      }
+      return {
+        text: JSON.stringify({
+          schema_version: '1.0',
+          analysis_status: 'ready',
+          analysis_context: {
+            analysis_timestamp: '2026-12-10T00:00:00Z',
+            portfolio_scope: 'All',
+            included_opportunity_count: 1,
+            assessed_opportunity_count: 1,
+            assessment_coverage_note: '1/1'
+          },
+          executive_summary: {
+            headline: 'Procurement focus',
+            summary: 'One deal requires procurement close plan.',
+            most_important_finding: 'Missing close plan.',
+            main_vulnerability: 'Procurement delay.',
+            improvement_opportunity: 'Add mutual close plan.',
+            management_focus: 'Confirm legal date.'
+          },
+          key_pipeline_findings: [],
+          recurring_pipeline_weaknesses: [],
+          emerging_pipeline_risks: [],
+          pipeline_improvement_opportunities: [],
+          strategic_management_recommendations: [],
+          data_quality_and_limitations: [],
+          overall_analysis_limitations: []
+        }),
+        usageMetadata: {
+          promptTokenCount: 950,
+          candidatesTokenCount: 220,
+          thoughtsTokenCount: 0,
+          totalTokenCount: 1170
+        }
+      };
+    }
+  });
+
+  const ctx = buildPortfolioIntelligenceContext({
+    scopedItems: [
+      {
+        id: 'card-opt-1',
+        opportunity_name: 'Acme Enterprise',
+        company_name: 'Acme Co',
+        industry: 'Software',
+        revenue_motion: 'Enterprise',
+        pipeline_stage: 'Negotiation',
+        opportunity_stage: 'SQL',
+        estimated_value: 100000,
+        pipeline_opp: {
+          pipeline_id: 'pipe-opt-1',
+          opportunity_id: 'OPP-1',
+          currency: 'USD',
+          lifecycle_status: 'ACTIVE',
+          latest_assessment: {
+            assessment_id: 'asmt-opt-1',
+            assessment_status: 'COMPLETED',
+            pipeline_health: 'AT_RISK',
+            base_winability: 70,
+            risk_adjusted_winability: 62,
+            padf_results: [{ dimension_id: 'PA1', dimension_score: 55 }]
+          }
+        }
+      } as any
+    ],
+    riskRows: [],
+    actionRows: [],
+    assessments: [{ assessment_id: 'asmt-opt-1', pipeline_id: 'pipe-opt-1', assessment_status: 'COMPLETED' }],
+    snapshots: [],
+    filters: {
+      scopeFilter: 'ALL',
+      industry: 'ALL',
+      revenueMotion: 'ALL',
+      opportunityOwner: 'ALL',
+      pipelineStage: 'ALL',
+      opportunityStage: 'ALL'
+    }
+  });
+
+  const res = await harness.handler(
+    new Request('https://test/functions/v1/pipeline-assessment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer hdr.payload.ri'
+      },
+      body: JSON.stringify({
+        action: 'generate-revenue-intelligence',
+        force_refresh: true,
+        scope_hash: 'scope-opt-1',
+        portfolio_context: ctx
+      })
+    })
+  );
+
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.status, 'success');
+  assert.equal(body.model_identifier, 'gemini-3.1-flash-lite');
+
+  // Attempt 1: strict gemini-3.1-flash-lite with responseSchema, no duplicate TARGET JSON STRUCTURE, maxOutputTokens 5120, thinkingBudget 0
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].model, 'gemini-3.1-flash-lite');
+  assert.ok(calls[0].config.responseSchema);
+  assert.equal(calls[0].config.maxOutputTokens, 5120);
+  assert.equal(calls[0].config.thinkingConfig?.thinkingBudget, 0);
+  assert.equal(String(calls[0].contents).includes('TARGET JSON STRUCTURE:'), false);
+
+  // Attempt 2 (schema-free retry) succeeded even with rpm_limit === 1
+  assert.equal(calls[1].model, 'gemini-3.1-flash-lite');
+  assert.equal(calls[1].config.responseSchema, undefined);
+  assert.equal(String(calls[1].contents).includes('TARGET JSON STRUCTURE:'), true);
+
+  // Failed attempt logged with counts_toward_quota: false; only successful call charged to quota
+  assert.equal(harness.db.gemini_usage_logs.length, 2);
+  assert.equal(harness.db.gemini_usage_logs[0].request_status, 'upstream_error');
+  assert.equal(harness.db.gemini_usage_logs[0].counts_toward_quota, false);
+  assert.equal(harness.db.gemini_usage_logs[1].request_status, 'success');
+  assert.notEqual(harness.db.gemini_usage_logs[1].counts_toward_quota, false);
+
+  // Subsequent new user request IS blocked by RPM=1 because of the 1 successful call
+  const resBlocked = await harness.handler(
+    new Request('https://test/functions/v1/pipeline-assessment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer hdr.payload.ri'
+      },
+      body: JSON.stringify({
+        action: 'generate-revenue-intelligence',
+        force_refresh: true,
+        scope_hash: 'scope-opt-2',
+        portfolio_context: ctx
+      })
+    })
+  );
+  assert.equal(resBlocked.status, 429);
+
+  // Clean failure with optional GEMINI_FALLBACK_MODEL returns 503 JSON without calling deprecated gemini-2.5-flash or hardcoded preview models
+  const failCalls: string[] = [];
+  const failConfigs: any[] = [];
+  const failHarness = createEdgeMeteringHarness('supabase/functions/pipeline-assessment/index.ts', {
+    authUsers: {
+      'hdr.payload.ri2': { id: userId, email: 'ri@example.com' }
+    },
+    env: {
+      GEMINI_FALLBACK_MODEL: 'gemini-3.5-flash-lite'
+    },
+    db: {
+      revos_profiles: [
+        { id: userId, is_active: true, expiration_date: null, rpm_limit: 15, rpd_limit: 500 }
+      ]
+    },
+    geminiImpl: async (params: any) => {
+      failCalls.push(params.model);
+      failConfigs.push(params.config);
+      throw new Error('{"error":{"code":503,"message":"UNAVAILABLE"}}');
+    }
+  });
+
+  const res503 = await failHarness.handler(
+    new Request('https://test/functions/v1/pipeline-assessment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer hdr.payload.ri2'
+      },
+      body: JSON.stringify({
+        action: 'generate-revenue-intelligence',
+        force_refresh: true,
+        scope_hash: 'scope-opt-fail',
+        portfolio_context: ctx
+      })
+    })
+  );
+  assert.equal(res503.status, 503);
+  const body503 = await res503.json();
+  assert.equal(body503.code, 'GEMINI_UNAVAILABLE_503');
+  assert.deepEqual(failCalls, [
+    'gemini-3.1-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemini-3.5-flash-lite'
+  ]);
+  assert.equal(failConfigs[2]?.thinkingConfig, undefined);
 });
