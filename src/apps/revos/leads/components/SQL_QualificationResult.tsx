@@ -24,6 +24,7 @@ import {
   Calendar
 } from 'lucide-react';
 import { PromotionDataService } from '../services/promotionDataService';
+import { FeatureGate } from '../../components/FeatureGate';
 
 export interface SQLQualificationResultData {
   qualification_summary: {
@@ -323,26 +324,28 @@ export const SQLQualificationResult: React.FC<SQLQualificationResultProps> = ({
 
       {/* Detailed Question-Level AI Signal Audits */}
       <div className="bg-bg-surface border border-border/40 rounded-2xl overflow-hidden shadow-sm">
-        <div 
-          className="p-6 flex items-center justify-between cursor-pointer hover:bg-bg-primary/30 transition-colors"
-          onClick={() => setIsAuditsExpanded(!isAuditsExpanded)}
-        >
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Zap className="w-4 h-4 text-accent" />
-              <h3 className="text-sm font-black text-text-primary uppercase tracking-tight">
-                Detailed Question-Level AI Signal Audits
-              </h3>
+        <FeatureGate featureId="LEAD-002" block>
+          <div 
+            className="p-6 flex items-center justify-between cursor-pointer hover:bg-bg-primary/30 transition-colors"
+            onClick={() => setIsAuditsExpanded(!isAuditsExpanded)}
+          >
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <Zap className="w-4 h-4 text-accent" />
+                <h3 className="text-sm font-black text-text-primary uppercase tracking-tight">
+                  Detailed Question-Level AI Signal Audits
+                </h3>
+              </div>
+              <p className="text-xs text-text-secondary">
+                A comprehensive evaluation of user findings comparing semantic evidence directly against Expected Positive/Negative Indicators.
+              </p>
             </div>
-            <p className="text-xs text-text-secondary">
-              A comprehensive evaluation of user findings comparing semantic evidence directly against Expected Positive/Negative Indicators.
-            </p>
+            <button className="flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[10px] font-bold uppercase tracking-wider text-text-secondary hover:text-text-primary hover:bg-bg-primary transition-all">
+              {isAuditsExpanded ? 'Fold Section' : 'Unfold Section'}
+              {isAuditsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
           </div>
-          <button className="flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[10px] font-bold uppercase tracking-wider text-text-secondary hover:text-text-primary hover:bg-bg-primary transition-all">
-            {isAuditsExpanded ? 'Fold Section' : 'Unfold Section'}
-            {isAuditsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
-        </div>
+        </FeatureGate>
 
         <AnimatePresence>
           {isAuditsExpanded && (

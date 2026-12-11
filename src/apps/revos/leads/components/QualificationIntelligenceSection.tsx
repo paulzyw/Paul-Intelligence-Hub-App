@@ -29,6 +29,7 @@ import {
 } from '../services/qualificationIntelligenceService';
 import { SQLDataService } from '../services/sqlDataService';
 import { OpportunityDataService } from '../services/opportunityDataService';
+import { FeatureGate } from '../../components/FeatureGate';
 
 interface QualificationIntelligenceSectionProps {
   campaigns: MQLCampaign[];
@@ -273,27 +274,29 @@ export const QualificationIntelligenceSection: React.FC<QualificationIntelligenc
                 </button>
               )}
 
-              <button
-                onClick={handleGenerate}
-                disabled={loading}
-                className={`px-4 py-2 rounded-xl font-bold text-xs tracking-tight transition-all duration-200 flex items-center gap-2 shadow-sm cursor-pointer select-none font-sans ${
-                  loading
-                    ? 'bg-accent/40 text-white cursor-wait'
-                    : 'bg-accent hover:bg-accent/90 active:scale-[0.98] text-white hover:shadow-md hover:shadow-accent/20'
-                }`}
-              >
-                {loading ? (
-                  <>
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                    <span>Synthesizing Insights...</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>{savedRecord ? 'Regenerate Insights' : 'Generate Insights'}</span>
-                  </>
-                )}
-              </button>
+              <FeatureGate featureId="LEAD-004">
+                <button
+                  onClick={handleGenerate}
+                  disabled={loading}
+                  className={`px-4 py-2 rounded-xl font-bold text-xs tracking-tight transition-all duration-200 flex items-center gap-2 shadow-sm cursor-pointer select-none font-sans ${
+                    loading
+                      ? 'bg-accent/40 text-white cursor-wait'
+                      : 'bg-accent hover:bg-accent/90 active:scale-[0.98] text-white hover:shadow-md hover:shadow-accent/20'
+                  }`}
+                >
+                  {loading ? (
+                    <>
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                      <span>Synthesizing Insights...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>{savedRecord ? 'Regenerate Insights' : 'Generate Insights'}</span>
+                    </>
+                  )}
+                </button>
+              </FeatureGate>
             </div>
           </div>
         </div>
@@ -350,13 +353,15 @@ export const QualificationIntelligenceSection: React.FC<QualificationIntelligenc
               <strong>Scope Mismatch Detected:</strong> Current filters target <strong>"{currentScope.campaign_name}"</strong>, but the insights below reflect <strong>"{savedRecord.scope_campaign_name}"</strong> ({formatTimestamp(savedRecord.generated_at)}). Regeneration is recommended.
             </span>
           </div>
-          <button
-            onClick={handleGenerate}
-            disabled={loading}
-            className="px-3 py-1 rounded-lg bg-amber-500 text-white font-bold text-[11px] hover:bg-amber-600 transition-colors shrink-0 cursor-pointer"
-          >
-            Update Insights
-          </button>
+          <FeatureGate featureId="LEAD-004">
+            <button
+              onClick={handleGenerate}
+              disabled={loading}
+              className="px-3 py-1 rounded-lg bg-amber-500 text-white font-bold text-[11px] hover:bg-amber-600 transition-colors shrink-0 cursor-pointer"
+            >
+              Update Insights
+            </button>
+          </FeatureGate>
         </div>
       )}
 
@@ -367,12 +372,14 @@ export const QualificationIntelligenceSection: React.FC<QualificationIntelligenc
             <AlertTriangle className="h-4 w-4 shrink-0 text-red-500" />
             <span>{error}</span>
           </div>
-          <button 
-            onClick={handleGenerate} 
-            className="font-bold underline cursor-pointer text-xs hover:text-red-700"
-          >
-            Retry Analysis
-          </button>
+          <FeatureGate featureId="LEAD-004">
+            <button 
+              onClick={handleGenerate} 
+              className="font-bold underline cursor-pointer text-xs hover:text-red-700"
+            >
+              Retry Analysis
+            </button>
+          </FeatureGate>
         </div>
       )}
 
@@ -403,13 +410,15 @@ export const QualificationIntelligenceSection: React.FC<QualificationIntelligenc
             <p className="text-xs text-text-secondary mt-1.5 max-w-lg mx-auto leading-relaxed">
               Click <strong>"Generate Insights"</strong> to trigger the Gemini reasoning engine. The analysis will synthesize all assessed records across MQL, SQL, and Opportunity Qualification modules under scope <strong>"{currentScope.campaign_name}"</strong>.
             </p>
-            <button
-              onClick={handleGenerate}
-              className="mt-4 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent/90 text-white font-bold text-xs shadow-sm hover:shadow-accent/20 transition-all cursor-pointer inline-flex items-center gap-2"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Generate Executive Insights</span>
-            </button>
+            <FeatureGate featureId="LEAD-004">
+              <button
+                onClick={handleGenerate}
+                className="mt-4 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent/90 text-white font-bold text-xs shadow-sm hover:shadow-accent/20 transition-all cursor-pointer inline-flex items-center gap-2"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Generate Executive Insights</span>
+              </button>
+            </FeatureGate>
           </div>
         )}
 

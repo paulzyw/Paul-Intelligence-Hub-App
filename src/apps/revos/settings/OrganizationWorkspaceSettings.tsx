@@ -89,7 +89,8 @@ const ENGINE_LABELS: Record<string, string> = {
   gtmos: 'GTMOS Engine',
   lead_qualification: 'Lead Qualification',
   pipeline_assessment: 'Pipeline Assessment',
-  revenue_intelligence: 'Revenue Intelligence'
+  revenue_intelligence: 'Revenue Intelligence',
+  value_engineering: 'Value Engineering'
 };
 
 export const OrganizationWorkspaceSettings: React.FC = () => {

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { PipelineAssessmentSnapshot } from '../../types/pipeline';
 import { PipelineCardItem } from './PipelineCard';
+import { FeatureGate } from '../../components/FeatureGate';
 import {
   buildPortfolioIntelligenceContext,
   buildScopeDescription,
@@ -467,24 +468,26 @@ export const RevenueIntelligenceInsightsSection: React.FC<
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => handleGenerate(Boolean(report))}
-            disabled={generating || dashboardLoading || isEmptyPortfolio}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-accent text-black text-xs font-black hover:bg-accent-hover transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {generating ? (
-              <>
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                <span>Analyzing Portfolio...</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{report ? 'Regenerate Insights' : 'Generate Insights'}</span>
-              </>
-            )}
-          </button>
+          <FeatureGate featureId="PIPE-005">
+            <button
+              type="button"
+              onClick={() => handleGenerate(Boolean(report))}
+              disabled={generating || dashboardLoading || isEmptyPortfolio}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-accent text-black text-xs font-black hover:bg-accent-hover transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {generating ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  <span>Analyzing Portfolio...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{report ? 'Regenerate Insights' : 'Generate Insights'}</span>
+                </>
+              )}
+            </button>
+          </FeatureGate>
         </div>
       </div>
 
@@ -510,14 +513,16 @@ export const RevenueIntelligenceInsightsSection: React.FC<
               )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => handleGenerate(true)}
-            disabled={generating}
-            className="px-3 py-1.5 rounded-lg border border-red-500/40 bg-bg-surface text-text-primary text-[11px] font-bold hover:border-red-400 transition-colors shrink-0 cursor-pointer"
-          >
-            Retry Analysis
-          </button>
+          <FeatureGate featureId="PIPE-005">
+            <button
+              type="button"
+              onClick={() => handleGenerate(true)}
+              disabled={generating}
+              className="px-3 py-1.5 rounded-lg border border-red-500/40 bg-bg-surface text-text-primary text-[11px] font-bold hover:border-red-400 transition-colors shrink-0 cursor-pointer"
+            >
+              Retry Analysis
+            </button>
+          </FeatureGate>
         </div>
       )}
 
@@ -547,14 +552,16 @@ export const RevenueIntelligenceInsightsSection: React.FC<
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => handleGenerate(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-400 hover:bg-amber-500/30 text-[11px] font-bold shrink-0 cursor-pointer"
-          >
-            <RefreshCw className="h-3 w-3" />
-            Regenerate for Current Scope
-          </button>
+          <FeatureGate featureId="PIPE-005">
+            <button
+              type="button"
+              onClick={() => handleGenerate(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-400 hover:bg-amber-500/30 text-[11px] font-bold shrink-0 cursor-pointer"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Regenerate for Current Scope
+            </button>
+          </FeatureGate>
         </div>
       )}
 
@@ -617,14 +624,16 @@ export const RevenueIntelligenceInsightsSection: React.FC<
               opportunities ({scopeDescription}). Generated insights can be saved to Supabase for instant review on subsequent visits.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => handleGenerate(false)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-accent text-black text-xs font-black hover:bg-accent-hover transition-colors shrink-0 cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Generate Revenue Intelligence</span>
-          </button>
+          <FeatureGate featureId="PIPE-005">
+            <button
+              type="button"
+              onClick={() => handleGenerate(false)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-accent text-black text-xs font-black hover:bg-accent-hover transition-colors shrink-0 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Generate Revenue Intelligence</span>
+            </button>
+          </FeatureGate>
         </div>
       ) : (
         <div className="space-y-5">

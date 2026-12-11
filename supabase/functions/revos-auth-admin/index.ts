@@ -31,28 +31,144 @@ const VALID_REVOS_ROLES = new Set([
   "super_admin"
 ]);
 
-const DEFAULT_ROLE_FEATURES: Record<string, string[]> = {
-  guest: [],
-  free_user: ["gtmos", "lead_qualification", "pipeline_assessment", "revenue_intelligence"],
-  paid_user: ["gtmos", "lead_qualification", "pipeline_assessment", "revenue_intelligence"],
-  super_paid_user: ["gtmos", "lead_qualification", "pipeline_assessment", "revenue_intelligence"],
-  enterprise_user: ["gtmos", "lead_qualification", "pipeline_assessment", "revenue_intelligence"],
-  strategic_partner: ["gtmos", "lead_qualification", "pipeline_assessment", "revenue_intelligence"],
-  revos_admin: [
-    "gtmos",
-    "lead_qualification",
-    "pipeline_assessment",
-    "revenue_intelligence",
-    "governance_console"
-  ],
-  super_admin: [
-    "gtmos",
-    "lead_qualification",
-    "pipeline_assessment",
-    "revenue_intelligence",
-    "governance_console"
-  ]
+const CANONICAL_FEATURE_CATALOG = [
+  // Functional Engines (1-3)
+  { id: 'GTMOS-000', feature_key: 'gtmos', feature_name: 'GTMOS Engine', category: 'Functional Engine', display_order: 1 },
+  { id: 'LEAD-000', feature_key: 'lead_qualification', feature_name: 'Lead Qualification Engine', category: 'Functional Engine', display_order: 2 },
+  { id: 'PIPE-000', feature_key: 'pipeline_assessment', feature_name: 'Pipeline Assessment Engine', category: 'Functional Engine', display_order: 3 },
+
+  // Advanced Engines (4, 28)
+  { id: 'REV-000', feature_key: 'revenue_intelligence', feature_name: 'Revenue Intelligence Engine', category: 'Advanced Engine', display_order: 4 },
+  { id: 'T-VE-000', feature_key: 'value_engineering', feature_name: 'Value Engineering', category: 'Advanced Engine', display_order: 28 },
+
+  // Advanced Features - GTMOS (5-18)
+  { id: 'GTMOS-001', feature_key: 'gtmos.ai_auto_enrich', feature_name: 'AI Auto-Enrich Category', category: 'Advanced Feature', display_order: 5 },
+  { id: 'GTMOS-002', feature_key: 'gtmos.generate_target_accounts', feature_name: 'Generate Target Accounts', category: 'Advanced Feature', display_order: 6 },
+  { id: 'GTMOS-003', feature_key: 'gtmos.regenerate_icp', feature_name: 'Dynamically Regenerate ICP', category: 'Advanced Feature', display_order: 7 },
+  { id: 'GTMOS-004', feature_key: 'gtmos.regenerate_persona', feature_name: 'Dynamically Regenerate Persona', category: 'Advanced Feature', display_order: 8 },
+  { id: 'GTMOS-005', feature_key: 'gtmos.regenerate_value_proposition', feature_name: 'Dynamically Regenerate Value Proposition', category: 'Advanced Feature', display_order: 9 },
+  { id: 'GTMOS-006', feature_key: 'gtmos.generate_messaging', feature_name: 'Dynamically Generate Messaging', category: 'Advanced Feature', display_order: 10 },
+  { id: 'GTMOS-007', feature_key: 'gtmos.generate_sales_channel', feature_name: 'Dynamically Generate Sales & Channel Strategy', category: 'Advanced Feature', display_order: 11 },
+  { id: 'GTMOS-008', feature_key: 'gtmos.generate_marketing_strategy', feature_name: 'Dynamically Generate Marketing Strategy', category: 'Advanced Feature', display_order: 12 },
+  { id: 'GTMOS-009', feature_key: 'gtmos.generate_enablement_plan', feature_name: 'Dynamically Generate Enablement Plan', category: 'Advanced Feature', display_order: 13 },
+  { id: 'GTMOS-010', feature_key: 'gtmos.generate_sales_pitch', feature_name: 'Dynamically Generate Sales Pitch', category: 'Advanced Feature', display_order: 14 },
+  { id: 'GTMOS-011', feature_key: 'gtmos.simulation', feature_name: 'GTM Simulation', category: 'Advanced Feature', display_order: 15 },
+  { id: 'GTMOS-012', feature_key: 'gtmos.advisor', feature_name: 'AI Advisor for Market Penetration', category: 'Advanced Feature', display_order: 16 },
+  { id: 'GTMOS-013', feature_key: 'gtmos.executive_dashboard', feature_name: 'Executive Dashboard', category: 'Advanced Feature', display_order: 17 },
+  { id: 'GTMOS-014', feature_key: 'gtmos.report', feature_name: 'GTM Report', category: 'Advanced Feature', display_order: 18 },
+
+  // Advanced Features - Lead Qualification (19-22)
+  { id: 'LEAD-001', feature_key: 'lead.mql_signal_audits', feature_name: 'MQL Detailed Question-Level AI Signal Audits', category: 'Advanced Feature', display_order: 19 },
+  { id: 'LEAD-002', feature_key: 'lead.sql_signal_audits', feature_name: 'SQL Detailed Question-Level AI Signal Audits', category: 'Advanced Feature', display_order: 20 },
+  { id: 'LEAD-003', feature_key: 'lead.oq_signal_audits', feature_name: 'OQ Detailed Question-Level AI Signal Audits', category: 'Advanced Feature', display_order: 21 },
+  { id: 'LEAD-004', feature_key: 'lead.executive_insights', feature_name: 'Qualification Intelligence - Executive Insights', category: 'Advanced Feature', display_order: 22 },
+
+  // Advanced Features - Pipeline Assessment (23-27)
+  { id: 'PIPE-001', feature_key: 'pipe.swot', feature_name: 'SWOT Intelligence', category: 'Advanced Feature', display_order: 23 },
+  { id: 'PIPE-002', feature_key: 'pipe.tows_actions', feature_name: 'TOWS & Actions', category: 'Advanced Feature', display_order: 24 },
+  { id: 'PIPE-003', feature_key: 'pipe.winning_strategy', feature_name: 'Winning Strategy', category: 'Advanced Feature', display_order: 25 },
+  { id: 'PIPE-004', feature_key: 'pipe.signal_audits', feature_name: 'Detailed Question-Level AI Signal Audits', category: 'Advanced Feature', display_order: 26 },
+  { id: 'PIPE-005', feature_key: 'pipe.revenue_intelligence_insights', feature_name: 'Revenue Intelligence Insights', category: 'Advanced Feature', display_order: 27 },
+
+  // Platform Admin (29-30)
+  { id: 'PA-001', feature_key: 'platform.admin_panel', feature_name: 'Admin Panel', category: 'Platform Admin', display_order: 29 },
+  { id: 'PA-002', feature_key: 'platform.revos_console', feature_name: 'RevOS Console', category: 'Platform Admin', display_order: 30 }
+];
+
+const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
+  free_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': false,
+    'GTMOS-001': false, 'GTMOS-002': false, 'GTMOS-003': false, 'GTMOS-004': false,
+    'GTMOS-005': false, 'GTMOS-006': false, 'GTMOS-007': false, 'GTMOS-008': false,
+    'GTMOS-009': false, 'GTMOS-010': false, 'GTMOS-011': false, 'GTMOS-012': false,
+    'GTMOS-013': false, 'GTMOS-014': false,
+    'LEAD-001': false, 'LEAD-002': false, 'LEAD-003': false, 'LEAD-004': false,
+    'PIPE-001': false, 'PIPE-002': false, 'PIPE-003': false, 'PIPE-004': false, 'PIPE-005': false,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  paid_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': false,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': false, 'GTMOS-012': false,
+    'GTMOS-013': false, 'GTMOS-014': false,
+    'LEAD-001': false, 'LEAD-002': false, 'LEAD-003': false, 'LEAD-004': false,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': false, 'PIPE-004': false, 'PIPE-005': false,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  super_paid_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  enterprise_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  strategic_partner: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  revos_admin: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': true, 'PA-002': false
+  },
+  super_admin: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': true, 'PA-002': true
+  }
 };
+
+const buildDefaultRoleFeatures = (): Record<string, string[]> => {
+  const map: Record<string, string[]> = { guest: [] };
+  for (const role of Object.keys(CANONICAL_ROLE_FEATURE_MATRIX)) {
+    const list: string[] = [];
+    const roleCells = CANONICAL_ROLE_FEATURE_MATRIX[role] || {};
+    for (const feat of CANONICAL_FEATURE_CATALOG) {
+      if (roleCells[feat.id]) {
+        list.push(feat.id);
+        list.push(feat.feature_key);
+      }
+    }
+    // Also add governance_console alias if super_admin / revos_admin
+    if (role === 'super_admin' || role === 'revos_admin') {
+      list.push('governance_console');
+    }
+    map[role] = Array.from(new Set(list));
+  }
+  return map;
+};
+
+const DEFAULT_ROLE_FEATURES: Record<string, string[]> = buildDefaultRoleFeatures();
 
 const DEFAULT_LIMITS = {
   rpm_limit: 15,
@@ -479,7 +595,8 @@ const ENGINE_FEATURE_KEYS = [
   "gtmos",
   "lead_qualification",
   "pipeline_assessment",
-  "revenue_intelligence"
+  "revenue_intelligence",
+  "value_engineering"
 ] as const;
 
 const isEngineFeatureKey = (key: string): boolean =>
@@ -1055,24 +1172,80 @@ const verifyUserAccessBackend = async (
     };
   }
 
-  const baseFeatures = new Set<string>(DEFAULT_ROLE_FEATURES[role] || DEFAULT_ROLE_FEATURES.free_user);
+  let baseFeatures = new Set<string>(DEFAULT_ROLE_FEATURES[role] || DEFAULT_ROLE_FEATURES.free_user);
+  const catalogByLowerAny = new Map<string, any>();
+  for (const f of CANONICAL_FEATURE_CATALOG) {
+    catalogByLowerAny.set(f.id.toLowerCase(), f);
+    catalogByLowerAny.set(f.feature_key.toLowerCase(), f);
+  }
+
+  try {
+    const { data: dbRoleFeatures } = await adminSupabase
+      .from("role_feature_matrix")
+      .select("feature_id, is_enabled")
+      .eq("role", role);
+    if (Array.isArray(dbRoleFeatures) && dbRoleFeatures.length > 0) {
+      const dynamicFeatures = new Set<string>();
+      for (const rfm of dbRoleFeatures) {
+        if (rfm.is_enabled) {
+          const cat = catalogByLowerAny.get(String(rfm.feature_id || "").toLowerCase());
+          dynamicFeatures.add(cat ? cat.id : rfm.feature_id);
+          if (cat?.feature_key) dynamicFeatures.add(cat.feature_key);
+        }
+      }
+      if (role === "super_admin") {
+        dynamicFeatures.add("governance_console");
+      }
+      baseFeatures = dynamicFeatures;
+    }
+  } catch {
+    // fallback to canonical matrix
+  }
+
   for (const disabledEng of disabledOrgEngines) {
     baseFeatures.delete(disabledEng);
+    for (const item of CANONICAL_FEATURE_CATALOG) {
+      if (item.feature_key === disabledEng) {
+        baseFeatures.delete(item.id);
+      }
+    }
   }
+
   for (const row of overrides || []) {
     const cleanFeat = String(row.feature_key || "")
       .replace(/^feature\./, "")
       .trim();
     if (!cleanFeat) continue;
-    if (row.is_enabled && !disabledOrgEngines.has(cleanFeat)) {
-      baseFeatures.add(cleanFeat);
+
+    const catItem = catalogByLowerAny.get(cleanFeat.toLowerCase());
+    const relatedKeys = [cleanFeat];
+    if (catItem) {
+      relatedKeys.push(catItem.id, catItem.feature_key);
+    }
+
+    if (row.is_enabled) {
+      for (const k of relatedKeys) {
+        if (!disabledOrgEngines.has(k.toLowerCase())) baseFeatures.add(k);
+      }
     } else {
-      baseFeatures.delete(cleanFeat);
+      for (const k of relatedKeys) {
+        baseFeatures.delete(k);
+      }
     }
   }
 
   if (cleanKey) {
-    if (!baseFeatures.has(cleanKey)) {
+    const requestedCat = catalogByLowerAny.get(cleanKey);
+    const normalizedBase = new Set(Array.from(baseFeatures).map((f) => String(f).toLowerCase()));
+    const isAllowed =
+      normalizedBase.has(cleanKey) ||
+      Boolean(
+        requestedCat &&
+          (normalizedBase.has(requestedCat.id.toLowerCase()) ||
+            normalizedBase.has(requestedCat.feature_key.toLowerCase()))
+      );
+
+    if (!isAllowed) {
       return {
         authorized: false,
         http_status: 403,
@@ -1096,6 +1269,99 @@ const verifyUserAccessBackend = async (
     account_status: accountStatus,
     entitlements: Array.from(baseFeatures)
   };
+};
+
+const syncUserEntitlementOverrides = async (
+  adminSupabase: any,
+  targetUserId: string,
+  targetRole: string,
+  overridesMap: Record<string, any>,
+  actorUserId: string
+) => {
+  const normRole = sanitizeRole(targetRole, "free_user");
+  const canonicalRoleDefaults =
+    CANONICAL_ROLE_FEATURE_MATRIX[normRole] || CANONICAL_ROLE_FEATURE_MATRIX.free_user;
+
+  const activeRoleDefaults: Record<string, boolean> = { ...canonicalRoleDefaults };
+  try {
+    const { data: dbRoleFeatures } = await adminSupabase
+      .from("role_feature_matrix")
+      .select("feature_id, is_enabled")
+      .eq("role", normRole);
+    if (Array.isArray(dbRoleFeatures) && dbRoleFeatures.length > 0) {
+      for (const rfm of dbRoleFeatures) {
+        if (rfm?.feature_id) {
+          activeRoleDefaults[rfm.feature_id] = Boolean(rfm.is_enabled);
+        }
+      }
+    }
+  } catch {
+    // Fallback to canonical matrix defaults
+  }
+
+  const catalogByLowerAny = new Map<string, any>();
+  for (const f of CANONICAL_FEATURE_CATALOG) {
+    catalogByLowerAny.set(f.id.toLowerCase(), f);
+    catalogByLowerAny.set(f.feature_key.toLowerCase(), f);
+  }
+
+  const normalizedDesiredByCanonicalKey = new Map<string, { cat: any; enabled: boolean }>();
+  const customKeys: Array<{ key: string; enabled: boolean }> = [];
+
+  for (const [rawKey, rawVal] of Object.entries(overridesMap || {})) {
+    const clean = String(rawKey || "").replace(/^feature\./, "").trim();
+    if (!clean) continue;
+    const cat = catalogByLowerAny.get(clean.toLowerCase());
+    if (cat) {
+      // If both feature_id and feature_key are provided, prefer explicit boolean
+      normalizedDesiredByCanonicalKey.set(cat.id, { cat, enabled: Boolean(rawVal) });
+    } else {
+      customKeys.push({ key: clean, enabled: Boolean(rawVal) });
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+
+  for (const { cat, enabled } of normalizedDesiredByCanonicalKey.values()) {
+    const roleDefault = Boolean(activeRoleDefaults[cat.id] ?? false);
+    if (enabled === roleDefault) {
+      // Remove explicit overrides when aligned with the active role matrix so future matrix changes apply automatically
+      await adminSupabase
+        .from("user_entitlements")
+        .delete()
+        .eq("user_id", targetUserId)
+        .in("feature_key", [cat.id, cat.feature_key]);
+    } else {
+      await adminSupabase.from("user_entitlements").upsert(
+        {
+          user_id: targetUserId,
+          feature_key: cat.feature_key,
+          is_enabled: enabled,
+          granted_by: actorUserId,
+          updated_at: nowIso
+        },
+        { onConflict: "user_id,feature_key" }
+      );
+      await adminSupabase
+        .from("user_entitlements")
+        .delete()
+        .eq("user_id", targetUserId)
+        .eq("feature_key", cat.id);
+    }
+  }
+
+  for (const { key, enabled } of customKeys) {
+    await adminSupabase.from("user_entitlements").upsert(
+      {
+        user_id: targetUserId,
+        feature_key: key,
+        is_enabled: enabled,
+        granted_by: actorUserId,
+        updated_at: nowIso
+      },
+      { onConflict: "user_id,feature_key" }
+    );
+  }
 };
 
 const loadUserOrganizationContextPayload = async (
@@ -1126,7 +1392,8 @@ const loadUserOrganizationContextPayload = async (
     gtmos: true,
     lead_qualification: true,
     pipeline_assessment: true,
-    revenue_intelligence: true
+    revenue_intelligence: true,
+    value_engineering: true
   };
   let licenseAllocated = true;
 
@@ -2234,6 +2501,16 @@ serve(async (req: Request) => {
           .eq("organization_id", provisioned.orgId);
       }
 
+      if (body?.entitlement_overrides && typeof body.entitlement_overrides === "object") {
+        await syncUserEntitlementOverrides(
+          adminSupabase,
+          createdAuthUser.id,
+          requestedRole,
+          body.entitlement_overrides,
+          actorUser.id
+        );
+      }
+
       await recordAuthAudit(adminSupabase, {
         actorUserId: actorUser.id,
         targetUserId: createdAuthUser.id,
@@ -2415,18 +2692,13 @@ serve(async (req: Request) => {
       }
 
       if (body?.entitlement_overrides && typeof body.entitlement_overrides === "object") {
-        for (const [featKey, enabled] of Object.entries(body.entitlement_overrides)) {
-          await adminSupabase.from("user_entitlements").upsert(
-            {
-              user_id: targetId,
-              feature_key: String(featKey).trim(),
-              is_enabled: Boolean(enabled),
-              granted_by: actorUser.id,
-              updated_at: new Date().toISOString()
-            },
-            { onConflict: "user_id,feature_key" }
-          );
-        }
+        await syncUserEntitlementOverrides(
+          adminSupabase,
+          targetId,
+          nextRole,
+          body.entitlement_overrides,
+          actorUser.id
+        );
       }
 
       await recordAuthAudit(adminSupabase, {
@@ -2781,6 +3053,154 @@ serve(async (req: Request) => {
     }
 
     // -------------------------------------------------------------------------
+    // 4h. FEATURE ACCESS CONTROL MATRIX MANAGEMENT
+    // -------------------------------------------------------------------------
+    if (action === "get-feature-access-matrix") {
+      let catalog: any[] = CANONICAL_FEATURE_CATALOG;
+      let dbCatalogLoaded = false;
+      try {
+        const { data: dbCatalog } = await adminSupabase
+          .from("feature_catalog")
+          .select("*")
+          .order("display_order", { ascending: true });
+        if (Array.isArray(dbCatalog) && dbCatalog.length > 0) {
+          catalog = dbCatalog;
+          dbCatalogLoaded = true;
+        }
+      } catch {
+        // fallback to CANONICAL_FEATURE_CATALOG
+      }
+
+      let matrixMap: Record<string, Record<string, boolean>> = {};
+      let dbMatrixLoaded = false;
+      try {
+        const { data: dbMatrix } = await adminSupabase
+          .from("role_feature_matrix")
+          .select("role, feature_id, is_enabled");
+        if (Array.isArray(dbMatrix) && dbMatrix.length > 0) {
+          for (const row of dbMatrix) {
+            if (!matrixMap[row.feature_id]) matrixMap[row.feature_id] = {};
+            matrixMap[row.feature_id][row.role] = Boolean(row.is_enabled);
+          }
+          dbMatrixLoaded = true;
+        }
+      } catch {
+        // fallback
+      }
+
+      const rows = catalog.map((feat: any) => {
+        const roles: Record<string, boolean> = {};
+        for (const roleKey of Object.keys(CANONICAL_ROLE_FEATURE_MATRIX)) {
+          if (matrixMap[feat.id] && typeof matrixMap[feat.id][roleKey] === "boolean") {
+            roles[roleKey] = matrixMap[feat.id][roleKey];
+          } else {
+            roles[roleKey] = CANONICAL_ROLE_FEATURE_MATRIX[roleKey]?.[feat.id] ?? false;
+          }
+        }
+        return {
+          id: feat.id,
+          feature_key: feat.feature_key,
+          feature_name: feat.feature_name,
+          category: feat.category,
+          display_order: feat.display_order,
+          description: feat.description || "",
+          roles
+        };
+      });
+
+      return jsonResponse({
+        status: "ok",
+        features: rows,
+        source: dbMatrixLoaded && dbCatalogLoaded ? "database" : "canonical"
+      });
+    }
+
+    if (action === "update-feature-access-matrix") {
+      const updates = Array.isArray(body?.updates) ? body.updates : [];
+      if (updates.length === 0) {
+        return jsonResponse({ error: "No updates provided.", code: "VALIDATION_ERROR" }, 400);
+      }
+
+      const validRoles = new Set(Object.keys(CANONICAL_ROLE_FEATURE_MATRIX));
+      const validFeatureIds = new Set(CANONICAL_FEATURE_CATALOG.map(f => f.id));
+
+      const payload = [];
+      for (const item of updates) {
+        const role = String(item.role || "").trim().toLowerCase();
+        const featureId = String(item.feature_id || "").trim();
+        const isEnabled = Boolean(item.is_enabled);
+
+        if (!validRoles.has(role)) {
+          return jsonResponse({ error: `Invalid role: ${role}`, code: "INVALID_ROLE" }, 400);
+        }
+        if (!validFeatureIds.has(featureId)) {
+          return jsonResponse({ error: `Invalid feature_id: ${featureId}`, code: "INVALID_FEATURE" }, 400);
+        }
+
+        payload.push({
+          role,
+          feature_id: featureId,
+          is_enabled: isEnabled,
+          updated_at: new Date().toISOString()
+        });
+      }
+
+      const { error: upsertErr } = await adminSupabase
+        .from("role_feature_matrix")
+        .upsert(payload, { onConflict: "role,feature_id" });
+
+      if (upsertErr) {
+        return jsonResponse({ error: upsertErr.message }, 400);
+      }
+
+      await recordAuthAudit(adminSupabase, {
+        actorUserId: actorUser.id,
+        action: "update-feature-access-matrix",
+        details: { count: payload.length, samples: payload.slice(0, 5) }
+      });
+
+      return jsonResponse({ status: "ok", updated_count: payload.length });
+    }
+
+    if (action === "restore-canonical-feature-matrix") {
+      if (actorRole !== "super_admin") {
+        return jsonResponse(
+          { error: "Only Super Admin can restore the canonical feature access matrix.", code: "FORBIDDEN" },
+          403
+        );
+      }
+
+      const payload: any[] = [];
+      for (const feat of CANONICAL_FEATURE_CATALOG) {
+        for (const roleKey of Object.keys(CANONICAL_ROLE_FEATURE_MATRIX)) {
+          payload.push({
+            role: roleKey,
+            feature_id: feat.id,
+            is_enabled: CANONICAL_ROLE_FEATURE_MATRIX[roleKey]?.[feat.id] ?? false,
+            updated_at: new Date().toISOString()
+          });
+        }
+      }
+
+      const { error: resetErr } = await adminSupabase
+        .from("role_feature_matrix")
+        .upsert(payload, { onConflict: "role,feature_id" });
+
+      if (resetErr) {
+        return jsonResponse({ error: resetErr.message }, 400);
+      }
+
+      await recordAuthAudit(adminSupabase, {
+        actorUserId: actorUser.id,
+        action: "restore-canonical-feature-matrix",
+        details: { restored_count: payload.length }
+      });
+
+      return jsonResponse({ status: "ok", restored_count: payload.length });
+    }
+
+
+    // -------------------------------------------------------------------------
     // 4i. ENTERPRISE ORGANIZATION PROVISIONING & ENTITLEMENT MANAGEMENT
     //     (RevOS Console Enterprise Management — Strict Tenant Data Isolation)
     // -------------------------------------------------------------------------
@@ -2813,7 +3233,13 @@ serve(async (req: Request) => {
       const enabledEngines: Record<string, boolean> =
         body?.engine_entitlements && typeof body.engine_entitlements === "object"
           ? body.engine_entitlements
-          : { gtmos: true, lead_qualification: true, pipeline_assessment: true, revenue_intelligence: true };
+          : {
+              gtmos: true,
+              lead_qualification: true,
+              pipeline_assessment: true,
+              revenue_intelligence: true,
+              value_engineering: true
+            };
 
       // 1. Resolve or provision initial Enterprise Admin global Auth user
       const authListRes = await adminSupabase.auth.admin.listUsers({ perPage: 500 });

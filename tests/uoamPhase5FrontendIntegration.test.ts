@@ -143,16 +143,48 @@ test('Phase 5 RevOSApp & Console: Workspace Settings, OrgSwitcherBar, Entitlemen
   assert.match(revosAppSrc, /engineEntitlements\.lead_qualification/);
   assert.match(revosAppSrc, /engineEntitlements\.pipeline_assessment/);
   assert.match(revosAppSrc, /engineEntitlements\.revenue_intelligence/);
+  assert.match(revosAppSrc, /engineEntitlements\.value_engineering/);
   assert.doesNotMatch(revosAppSrc, /RevOSModulePlaceholder/);
 
   const consoleSrc = readWorkspaceFile('src/pages/RevOSConsole.tsx');
   assert.match(consoleSrc, /ConsoleEnterpriseOrgsPanel/);
   assert.match(consoleSrc, /ConsoleOrgLicensesPanel/);
-  assert.match(consoleSrc, /activeTab === 'orgs' && <ConsoleEnterpriseOrgsPanel \/>/);
+  assert.match(consoleSrc, /activeTab === 'orgs' &&[\s\S]*?<ConsoleEnterpriseOrgsPanel/);
   assert.match(consoleSrc, /activeTab === 'licenses' && <ConsoleOrgLicensesPanel \/>/);
   // Compliance tab remains on Hold; Users & Entitlements remain intact
   assert.match(consoleSrc, /title="GTM Compliance \(Hold\)"/);
   assert.match(consoleSrc, /AiCreditDefinitionSection/);
+});
+
+test('Value Engineering: sidebar ordering after Revenue Intelligence, entitlement controls, hierarchy visibility, and user/org cache isolation', () => {
+  const revosAppSrc = readWorkspaceFile('src/apps/revos/RevOSApp.tsx');
+  const riIdx = revosAppSrc.indexOf("{ name: 'Revenue Intelligence', path: 'revenue-intelligence'");
+  const veIdx = revosAppSrc.indexOf("{ name: 'Value Engineering', path: 'value-engineering'");
+  const settingsIdx = revosAppSrc.indexOf("{ name: 'Settings', path: 'settings'");
+  assert.ok(riIdx >= 0 && veIdx > riIdx && settingsIdx > veIdx, 'Value Engineering tab must appear immediately after Revenue Intelligence and before Settings');
+
+  const veSrc = readWorkspaceFile('src/apps/revos/value-engineering/ValueEngineeringModule.tsx');
+  assert.match(veSrc, /resolveAuthenticatedRevOSUser/);
+  assert.match(veSrc, /subscribeRevOSUserChange/);
+  assert.match(veSrc, /subscribeRevOSOrgChange/);
+  assert.match(veSrc, /loadRevOSVisibilityContext/);
+  assert.match(veSrc, /VISIBILITY_SCOPE_OPTIONS/);
+
+  const env = withMockWindow();
+  try {
+    const user1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const user2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    setActiveRevOSUserId(user1);
+    setScopedStorageItem('revos_value_engineering_scope', 'my', user1);
+    env.store.set('revos_value_engineering_legacy', 'stale');
+
+    assert.equal(getScopedStorageItem('revos_value_engineering_scope', user1), 'my');
+    setActiveRevOSUserId(user2);
+    assert.equal(env.store.has('revos_value_engineering_legacy'), false);
+    assert.equal(getScopedStorageItem('revos_value_engineering_scope', user1), null);
+  } finally {
+    env.cleanup();
+  }
 });
 
 test('Phase 5 Components & Module Integrations: Share/Reassign gates are strictly Enterprise + permission scoped', () => {

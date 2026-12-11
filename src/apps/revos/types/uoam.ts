@@ -45,7 +45,8 @@ export type EngineEntitlementKey =
   | 'gtmos'
   | 'lead_qualification'
   | 'pipeline_assessment'
-  | 'revenue_intelligence';
+  | 'revenue_intelligence'
+  | 'value_engineering';
 
 export type RecordShareResourceType =
   | 'gtmos_strategy'

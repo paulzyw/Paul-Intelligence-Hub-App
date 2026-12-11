@@ -1767,6 +1767,119 @@ const validateSourceCategoryForSummary = (
   };
 };
 
+const CANONICAL_FEATURE_CATALOG = [
+  { id: 'GTMOS-000', feature_key: 'gtmos', feature_name: 'GTMOS Engine' },
+  { id: 'LEAD-000', feature_key: 'lead_qualification', feature_name: 'Lead Qualification Engine' },
+  { id: 'PIPE-000', feature_key: 'pipeline_assessment', feature_name: 'Pipeline Assessment Engine' },
+  { id: 'REV-000', feature_key: 'revenue_intelligence', feature_name: 'Revenue Intelligence Engine' },
+  { id: 'T-VE-000', feature_key: 'value_engineering', feature_name: 'Value Engineering' },
+  { id: 'GTMOS-001', feature_key: 'gtmos.ai_auto_enrich', feature_name: 'AI Auto-Enrich Category' },
+  { id: 'GTMOS-002', feature_key: 'gtmos.generate_target_accounts', feature_name: 'Generate Target Accounts' },
+  { id: 'GTMOS-003', feature_key: 'gtmos.regenerate_icp', feature_name: 'Dynamically Regenerate ICP' },
+  { id: 'GTMOS-004', feature_key: 'gtmos.regenerate_persona', feature_name: 'Dynamically Regenerate Persona' },
+  { id: 'GTMOS-005', feature_key: 'gtmos.regenerate_value_proposition', feature_name: 'Dynamically Regenerate Value Proposition' },
+  { id: 'GTMOS-006', feature_key: 'gtmos.generate_messaging', feature_name: 'Dynamically Generate Messaging' },
+  { id: 'GTMOS-007', feature_key: 'gtmos.generate_sales_channel', feature_name: 'Dynamically Generate Sales & Channel Strategy' },
+  { id: 'GTMOS-008', feature_key: 'gtmos.generate_marketing_strategy', feature_name: 'Dynamically Generate Marketing Strategy' },
+  { id: 'GTMOS-009', feature_key: 'gtmos.generate_enablement_plan', feature_name: 'Dynamically Generate Enablement Plan' },
+  { id: 'GTMOS-010', feature_key: 'gtmos.generate_sales_pitch', feature_name: 'Dynamically Generate Sales Pitch' },
+  { id: 'GTMOS-011', feature_key: 'gtmos.simulation', feature_name: 'GTM Simulation' },
+  { id: 'GTMOS-012', feature_key: 'gtmos.advisor', feature_name: 'AI Advisor for Market Penetration' },
+  { id: 'GTMOS-013', feature_key: 'gtmos.executive_dashboard', feature_name: 'Executive Dashboard' },
+  { id: 'GTMOS-014', feature_key: 'gtmos.report', feature_name: 'GTM Report' },
+  { id: 'LEAD-001', feature_key: 'lead.mql_signal_audits', feature_name: 'MQL Detailed Question-Level AI Signal Audits' },
+  { id: 'LEAD-002', feature_key: 'lead.sql_signal_audits', feature_name: 'SQL Detailed Question-Level AI Signal Audits' },
+  { id: 'LEAD-003', feature_key: 'lead.oq_signal_audits', feature_name: 'OQ Detailed Question-Level AI Signal Audits' },
+  { id: 'LEAD-004', feature_key: 'lead.executive_insights', feature_name: 'Qualification Intelligence - Executive Insights' },
+  { id: 'PIPE-001', feature_key: 'pipe.swot', feature_name: 'SWOT Intelligence' },
+  { id: 'PIPE-002', feature_key: 'pipe.tows_actions', feature_name: 'TOWS & Actions' },
+  { id: 'PIPE-003', feature_key: 'pipe.winning_strategy', feature_name: 'Winning Strategy' },
+  { id: 'PIPE-004', feature_key: 'pipe.signal_audits', feature_name: 'Detailed Question-Level AI Signal Audits' },
+  { id: 'PIPE-005', feature_key: 'pipe.revenue_intelligence_insights', feature_name: 'Revenue Intelligence Insights' },
+  { id: 'PA-001', feature_key: 'platform.admin_panel', feature_name: 'Admin Panel' },
+  { id: 'PA-002', feature_key: 'platform.revos_console', feature_name: 'RevOS Console' }
+];
+
+const CANONICAL_CATALOG_LOOKUP = new Map<string, { id: string; feature_key: string; feature_name: string }>();
+for (const item of CANONICAL_FEATURE_CATALOG) {
+  CANONICAL_CATALOG_LOOKUP.set(item.id.toLowerCase(), item);
+  CANONICAL_CATALOG_LOOKUP.set(item.feature_key.toLowerCase(), item);
+  CANONICAL_CATALOG_LOOKUP.set(`feature.${item.feature_key}`.toLowerCase(), item);
+}
+
+const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
+  free_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': false,
+    'GTMOS-001': false, 'GTMOS-002': false, 'GTMOS-003': false, 'GTMOS-004': false,
+    'GTMOS-005': false, 'GTMOS-006': false, 'GTMOS-007': false, 'GTMOS-008': false,
+    'GTMOS-009': false, 'GTMOS-010': false, 'GTMOS-011': false, 'GTMOS-012': false,
+    'GTMOS-013': false, 'GTMOS-014': false,
+    'LEAD-001': false, 'LEAD-002': false, 'LEAD-003': false, 'LEAD-004': false,
+    'PIPE-001': false, 'PIPE-002': false, 'PIPE-003': false, 'PIPE-004': false, 'PIPE-005': false,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  paid_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': false,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': false, 'GTMOS-012': false,
+    'GTMOS-013': false, 'GTMOS-014': false,
+    'LEAD-001': false, 'LEAD-002': false, 'LEAD-003': false, 'LEAD-004': false,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': false, 'PIPE-004': false, 'PIPE-005': false,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  super_paid_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  enterprise_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  strategic_partner: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  revos_admin: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': true, 'PA-002': false
+  },
+  super_admin: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': true, 'PA-002': true
+  }
+};
+
 const verifyRevosAuthorizationChain = async (
   supabase: any,
   userId: string | null | undefined,
@@ -1778,6 +1891,11 @@ const verifyRevosAuthorizationChain = async (
     return { authorized: true, status: 200 };
   }
   const cleanRequestedOrgId = String(organizationId || '').trim() || null;
+  const cleanKey = String(featureKey || '').trim().toLowerCase();
+  const strippedKey = cleanKey.replace(/^feature\./, '');
+  const catItem = CANONICAL_CATALOG_LOOKUP.get(cleanKey) || CANONICAL_CATALOG_LOOKUP.get(strippedKey) || null;
+  const engineCheckKey = catItem?.feature_key || strippedKey;
+  const isEngineFeature = ['gtmos', 'lead_qualification', 'pipeline_assessment', 'revenue_intelligence', 'value_engineering'].includes(engineCheckKey);
 
   try {
     if (typeof supabase.rpc === 'function') {
@@ -1867,14 +1985,20 @@ const verifyRevosAuthorizationChain = async (
           .eq('organization_id', targetOrgId)
           .eq('user_id', uid)
           .maybeSingle(),
-        supabase.from('organization_subscriptions').select('status, expires_at').eq('organization_id', targetOrgId).maybeSingle(),
-        supabase
-          .from('organization_engine_entitlements')
-          .select('is_enabled')
-          .eq('organization_id', targetOrgId)
-          .eq('engine_key', featureKey)
-          .maybeSingle(),
-        supabase.from('membership_license_allocations').select('membership_id, status').eq('organization_id', targetOrgId)
+        isEngineFeature
+          ? supabase.from('organization_subscriptions').select('status, expires_at').eq('organization_id', targetOrgId).maybeSingle()
+          : Promise.resolve({ data: null }),
+        isEngineFeature
+          ? supabase
+              .from('organization_engine_entitlements')
+              .select('is_enabled')
+              .eq('organization_id', targetOrgId)
+              .eq('engine_key', engineCheckKey)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+        isEngineFeature
+          ? supabase.from('membership_license_allocations').select('membership_id, status').eq('organization_id', targetOrgId)
+          : Promise.resolve({ data: null })
       ]);
 
       if (cleanRequestedOrgId && (!org || !mem)) {
@@ -1893,7 +2017,7 @@ const verifyRevosAuthorizationChain = async (
           error: 'Forbidden: organization workspace is inactive.'
         };
       }
-      if (org && org.status === 'pending_setup') {
+      if (org && org.status === 'pending_setup' && isEngineFeature) {
         return {
           authorized: false,
           status: 403,
@@ -1910,6 +2034,7 @@ const verifyRevosAuthorizationChain = async (
         };
       }
       if (
+        isEngineFeature &&
         sub &&
         (['suspended', 'expired', 'canceled'].includes(String(sub.status || '')) ||
           (sub.expires_at && new Date(sub.expires_at).getTime() < Date.now()))
@@ -1921,16 +2046,16 @@ const verifyRevosAuthorizationChain = async (
           error: 'Forbidden: organization subscription is suspended or expired.'
         };
       }
-      if (engEnt && engEnt.is_enabled === false) {
+      if (isEngineFeature && engEnt && engEnt.is_enabled === false) {
         return {
           authorized: false,
           status: 403,
           code: 'ENGINE_ENTITLEMENT_DENIED',
-          error: `Forbidden: "${featureKey}" engine is disabled for this organization.`
+          error: `Forbidden: "${engineCheckKey}" engine is disabled for this organization.`
         };
       }
       const effectiveOrgType = String(org?.org_type || revosProf?.organization_type || 'Personal');
-      if (effectiveOrgType === 'Enterprise' && mem?.id) {
+      if (isEngineFeature && effectiveOrgType === 'Enterprise' && mem?.id) {
         const hasAnyTracking = Boolean(sub) || (Array.isArray(orgLicenses) && orgLicenses.length > 0);
         if (hasAnyTracking) {
           const hasActiveLicense =
@@ -1948,7 +2073,7 @@ const verifyRevosAuthorizationChain = async (
       }
     }
 
-    const resolvedRole = String(revosProf?.role || prof?.role || '').toLowerCase();
+    const resolvedRole = String(revosProf?.role || prof?.role || '').trim().toLowerCase();
     if (resolvedRole === 'guest') {
       return {
         authorized: false,
@@ -1958,19 +2083,64 @@ const verifyRevosAuthorizationChain = async (
       };
     }
 
-    if (Array.isArray(entRows)) {
-      const explicitEnt = entRows.find(
-        (e: any) => e.feature_key === featureKey || e.feature_key === `feature.${featureKey}`
-      );
-      if (explicitEnt && explicitEnt.is_enabled === false) {
-        return {
-          authorized: false,
-          status: 403,
-          code: 'FEATURE_ENTITLEMENT_DENIED',
-          error: `Forbidden: "${featureKey}" is disabled in your account entitlements.`
-        };
+    if (cleanKey) {
+      const candidateKeys = new Set<string>([cleanKey, strippedKey, `feature.${strippedKey}`]);
+      if (catItem) {
+        candidateKeys.add(catItem.id.toLowerCase());
+        candidateKeys.add(catItem.feature_key.toLowerCase());
+        candidateKeys.add(`feature.${catItem.feature_key}`.toLowerCase());
+      }
+
+      const explicitEnt = Array.isArray(entRows)
+        ? entRows.find((e: any) => candidateKeys.has(String(e?.feature_key || '').trim().toLowerCase()))
+        : null;
+
+      if (explicitEnt) {
+        if (explicitEnt.is_enabled === false) {
+          return {
+            authorized: false,
+            status: 403,
+            code: 'FEATURE_ENTITLEMENT_DENIED',
+            error: `Forbidden: "${catItem?.feature_name || featureKey}" is disabled in your account entitlements.`
+          };
+        }
+      } else if (resolvedRole && catItem) {
+        let matrixAllowed: boolean | null = null;
+        try {
+          const { data: matrixRows } = await supabase
+            .from('role_feature_matrix')
+            .select('feature_id, is_enabled')
+            .eq('role', resolvedRole);
+          if (Array.isArray(matrixRows) && matrixRows.length > 0) {
+            const matchedRow = matrixRows.find(
+              (r: any) => String(r?.feature_id || '').trim().toLowerCase() === catItem.id.toLowerCase()
+            );
+            if (matchedRow) {
+              matrixAllowed = Boolean(matchedRow.is_enabled);
+            }
+          }
+        } catch {
+          // Fallback to canonical matrix below
+        }
+
+        if (matrixAllowed === null) {
+          const roleDefaults = CANONICAL_ROLE_FEATURE_MATRIX[resolvedRole];
+          if (roleDefaults && catItem.id in roleDefaults) {
+            matrixAllowed = Boolean(roleDefaults[catItem.id]);
+          }
+        }
+
+        if (matrixAllowed === false) {
+          return {
+            authorized: false,
+            status: 403,
+            code: 'FEATURE_ENTITLEMENT_DENIED',
+            error: `Forbidden: Your assigned role ("${resolvedRole}") does not include entitlement for "${catItem.feature_name}".`
+          };
+        }
       }
     }
+
     return { authorized: true, status: 200, orgId: targetOrgId };
   } catch {
     // Non-fatal in isolated mock environments missing governance tables
@@ -6369,7 +6539,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
     // ACTION 7: GET SAVED REVENUE INTELLIGENCE REPORT
     // -----------------------------------------------------------------------
     if (action === 'get-saved-revenue-intelligence') {
-      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence', requestedOrgId);
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'pipeline_assessment', requestedOrgId);
       if (!caller.authorized) {
         return new Response(
           JSON.stringify({
@@ -6442,7 +6612,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
     // ACTION 8: SAVE REVENUE INTELLIGENCE REPORT TO SUPABASE
     // -----------------------------------------------------------------------
     if (action === 'save-revenue-intelligence') {
-      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence', requestedOrgId);
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'pipeline_assessment', requestedOrgId);
       if (!caller.authorized) {
         return new Response(
           JSON.stringify({
@@ -6454,6 +6624,22 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
             headers: { ...corsHeaders, 'Content-Type': 'application/json' }
           }
         );
+      }
+      if (!caller.isServiceRole && caller.userId) {
+        const pipeFeatAuth = await verifyRevosAuthorizationChain(supabase, caller.userId, 'PIPE-005', caller.orgId ?? requestedOrgId);
+        if (!pipeFeatAuth.authorized) {
+          return new Response(
+            JSON.stringify({
+              error: pipeFeatAuth.error || 'Forbidden',
+              code: pipeFeatAuth.code || 'FEATURE_ENTITLEMENT_DENIED',
+              feature_id: 'PIPE-005'
+            }),
+            {
+              status: pipeFeatAuth.status,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            }
+          );
+        }
       }
       const requestedUserId = String(body.user_id || '').trim();
       if (!caller.isServiceRole && requestedUserId && (requestedUserId === 'workspace_default' || requestedUserId !== caller.userId)) {
@@ -6560,7 +6746,7 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
     // ACTION 9: GENERATE PORTFOLIO REVENUE INTELLIGENCE INSIGHTS (GEMINI)
     // -----------------------------------------------------------------------
     if (action === 'generate-revenue-intelligence') {
-      const caller = await verifyAuthenticatedCaller(req, supabase, 'revenue_intelligence', requestedOrgId);
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'pipeline_assessment', requestedOrgId);
       if (!caller.authorized) {
         return new Response(
           JSON.stringify({
@@ -6572,6 +6758,22 @@ ${conciseEvidenceContext.map((ev: any) => `- [${ev.evidence_object_id}] ${ev.evi
             headers: { ...corsHeaders, 'Content-Type': 'application/json' }
           }
         );
+      }
+      if (!caller.isServiceRole && caller.userId) {
+        const pipeFeatAuth = await verifyRevosAuthorizationChain(supabase, caller.userId, 'PIPE-005', caller.orgId ?? requestedOrgId);
+        if (!pipeFeatAuth.authorized) {
+          return new Response(
+            JSON.stringify({
+              error: pipeFeatAuth.error || 'Forbidden',
+              code: pipeFeatAuth.code || 'FEATURE_ENTITLEMENT_DENIED',
+              feature_id: 'PIPE-005'
+            }),
+            {
+              status: pipeFeatAuth.status,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            }
+          );
+        }
       }
       const requestedUserId = String(body.user_id || '').trim();
       if (!caller.isServiceRole && requestedUserId && (requestedUserId === 'workspace_default' || requestedUserId !== caller.userId)) {

@@ -841,7 +841,7 @@ test('revenue-intelligence Edge Function rejects unauthenticated (401), guest/sp
     },
     db: {
       profiles: [
-        { id: userA, role: 'paid_user' },
+        { id: userA, role: 'super_paid_user' },
         { id: userB, role: 'super_admin' },
         { id: guestUser, role: 'guest' }
       ],
@@ -1056,7 +1056,7 @@ test('revenue-intelligence Edge Function full lifecycle: readiness, preview run,
       [jwtA]: { id: userA, email: 'a@example.com' }
     },
     db: {
-      profiles: [{ id: userA, role: 'paid_user' }],
+      profiles: [{ id: userA, role: 'super_paid_user' }],
       revos_gtmos_strategies: rich.gtmosStrategies.map((x) => ({ ...x, creator_id: userA })),
       mql_leads: rich.mqlLeads.map((x) => ({ ...x, created_by: userA })),
       mql_qualification_results: rich.mqlQualResults.map((x) => ({ ...x, created_by: userA })),
@@ -1388,7 +1388,7 @@ test('Canonical Pipeline Canvas & Lead Canvas telemetry excludes synthetic/unrea
       [jwtA]: { id: userA, email: 'a@example.com' }
     },
     db: {
-      profiles: [{ id: userA, role: 'paid_user' }],
+      profiles: [{ id: userA, role: 'super_paid_user' }],
       mql_leads: [
         ...raw.mqlLeads.map((x) => ({ ...x, created_by: userA })),
         { id: 'foreign-lead-b', company_name: 'Secret B', status: 'Opportunity', is_opportunity: true, created_by: userB }
@@ -1497,7 +1497,7 @@ test('GTMOS Nine-Pillar Architectural Coverage aligns strictly with the 9 GTMOS 
       [jwtA]: { id: userA, email: '9p@example.com' }
     },
     db: {
-      profiles: [{ id: userA, role: 'paid_user' }],
+      profiles: [{ id: userA, role: 'super_paid_user' }],
       revos_gtmos_strategies: raw.gtmosStrategies.map((s) => ({ ...s, creator_id: userA }))
     }
   });

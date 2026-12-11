@@ -19,7 +19,8 @@ import {
   XCircle,
   X,
   ShieldCheck,
-  Target
+  Target,
+  Lock
 } from 'lucide-react';
 import {
   PipelineOpportunity,
@@ -45,6 +46,7 @@ import { PipelineEvolutionTimeline, consolidateDailySnapshots } from './Pipeline
 import { PipelineAssessmentForm } from './PipelineAssessmentForm';
 import { PipelineGovernanceAuditPanel } from './PipelineGovernanceAuditPanel';
 import { WinningStrategyView } from './WinningStrategyView';
+import { FeatureGate, useFeatureAccess } from '../../components/FeatureGate';
 
 export type WorkspaceTabKey =
   | 'overview'
@@ -88,6 +90,9 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
   const [opportunity, setOpportunity] = useState<PipelineOpportunity>(initialOpp);
   const [inheritance, setInheritance] = useState<PipelineInheritance | null>(initialInheritance);
   const [activeTab, setActiveTab] = useState<WorkspaceTabKey>('overview');
+  const swotAccess = useFeatureAccess('PIPE-001');
+  const towsAccess = useFeatureAccess('PIPE-002');
+  const winningStrategyAccess = useFeatureAccess('PIPE-003');
   const [targetEvidenceDimension, setTargetEvidenceDimension] = useState<PADFDimensionId | undefined>(undefined);
   const [loadingData, setLoadingData] = useState(!initialResult?.assessment);
   const workspaceRootRef = useRef<HTMLDivElement>(null);
@@ -646,7 +651,7 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
         {workspaceTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.key;
-          return (
+          const tabButton = (
             <button
               key={tab.key}
               ref={(el) => {
@@ -664,6 +669,17 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
               <span>{tab.label}</span>
             </button>
           );
+
+          if (tab.key === 'swot') {
+            return <FeatureGate key={tab.key} featureId="PIPE-001" asInline>{tabButton}</FeatureGate>;
+          }
+          if (tab.key === 'tows') {
+            return <FeatureGate key={tab.key} featureId="PIPE-002" asInline>{tabButton}</FeatureGate>;
+          }
+          if (tab.key === 'winning_strategy') {
+            return <FeatureGate key={tab.key} featureId="PIPE-003" asInline>{tabButton}</FeatureGate>;
+          }
+          return tabButton;
         })}
       </div>
 
@@ -786,13 +802,21 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
           }}
         />
       ) : activeTab === 'swot' ? (
-        <SWOTIntelligenceBoard
-          swotResults={swotResults}
-          evidence={evidence}
-          evidenceRelationships={evidenceRelationships}
-          revenueMotionId={opportunity.revenue_motion_id}
-          industryId={opportunity.industry_id}
-        />
+        swotAccess.isAllowed ? (
+          <SWOTIntelligenceBoard
+            swotResults={swotResults}
+            evidence={evidence}
+            evidenceRelationships={evidenceRelationships}
+            revenueMotionId={opportunity.revenue_motion_id}
+            industryId={opportunity.industry_id}
+          />
+        ) : (
+          <div className="p-10 rounded-2xl border border-amber-500/30 bg-bg-surface text-center space-y-3 max-w-lg mx-auto my-6">
+            <Lock className="h-9 w-9 text-amber-400 mx-auto" />
+            <h3 className="text-base font-bold text-text-primary">SWOT Intelligence Restricted</h3>
+            <p className="text-xs text-text-secondary leading-relaxed">{swotAccess.tooltipMessage}</p>
+          </div>
+        )
       ) : activeTab === 'risks' ? (
         <RiskIntelligenceRegister
           risks={risks}
@@ -803,45 +827,61 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
           }
         />
       ) : activeTab === 'tows' ? (
-        <TOWSStrategyCanvas
-          strategies={strategies}
-          actions={actions}
-          onStrategyUpdated={(updated) =>
-            setStrategies((prev) =>
-              prev.map((s) =>
-                s.strategy_instance_id === updated.strategy_instance_id ? updated : s
+        towsAccess.isAllowed ? (
+          <TOWSStrategyCanvas
+            strategies={strategies}
+            actions={actions}
+            onStrategyUpdated={(updated) =>
+              setStrategies((prev) =>
+                prev.map((s) =>
+                  s.strategy_instance_id === updated.strategy_instance_id ? updated : s
+                )
               )
-            )
-          }
-          onActionUpdated={(updated) =>
-            setActions((prev) =>
-              prev.map((a) => (a.action_id === updated.action_id ? updated : a))
-            )
-          }
-        />
-      ) : activeTab === 'winning_strategy' ? (
-        <WinningStrategyView
-          opportunity={opportunity}
-          assessment={assessment}
-          padfResults={padfResults}
-          swotResults={swotResults}
-          risks={risks}
-          towsStrategies={strategies}
-          evidence={evidence}
-          onAssessmentUpdated={async (updatedAssessment) => {
-            setAssessment(updatedAssessment);
-            const snapList = await PipelineDataService.getAssessmentSnapshots(opportunity.pipeline_id);
-            setSnapshots(snapList);
-          }}
-          onTriggerReassessment={() => {
-            if (embedded && onTriggerReassessment) {
-              onTriggerReassessment();
-              return;
             }
-            setTargetEvidenceDimension(undefined);
-            setActiveTab('evidence');
-          }}
-        />
+            onActionUpdated={(updated) =>
+              setActions((prev) =>
+                prev.map((a) => (a.action_id === updated.action_id ? updated : a))
+              )
+            }
+          />
+        ) : (
+          <div className="p-10 rounded-2xl border border-amber-500/30 bg-bg-surface text-center space-y-3 max-w-lg mx-auto my-6">
+            <Lock className="h-9 w-9 text-amber-400 mx-auto" />
+            <h3 className="text-base font-bold text-text-primary">TOWS & Actions Restricted</h3>
+            <p className="text-xs text-text-secondary leading-relaxed">{towsAccess.tooltipMessage}</p>
+          </div>
+        )
+      ) : activeTab === 'winning_strategy' ? (
+        winningStrategyAccess.isAllowed ? (
+          <WinningStrategyView
+            opportunity={opportunity}
+            assessment={assessment}
+            padfResults={padfResults}
+            swotResults={swotResults}
+            risks={risks}
+            towsStrategies={strategies}
+            evidence={evidence}
+            onAssessmentUpdated={async (updatedAssessment) => {
+              setAssessment(updatedAssessment);
+              const snapList = await PipelineDataService.getAssessmentSnapshots(opportunity.pipeline_id);
+              setSnapshots(snapList);
+            }}
+            onTriggerReassessment={() => {
+              if (embedded && onTriggerReassessment) {
+                onTriggerReassessment();
+                return;
+              }
+              setTargetEvidenceDimension(undefined);
+              setActiveTab('evidence');
+            }}
+          />
+        ) : (
+          <div className="p-10 rounded-2xl border border-amber-500/30 bg-bg-surface text-center space-y-3 max-w-lg mx-auto my-6">
+            <Lock className="h-9 w-9 text-amber-400 mx-auto" />
+            <h3 className="text-base font-bold text-text-primary">Winning Strategy Restricted</h3>
+            <p className="text-xs text-text-secondary leading-relaxed">{winningStrategyAccess.tooltipMessage}</p>
+          </div>
+        )
       ) : (
         <PipelineEvolutionTimeline snapshots={snapshots} />
       )}

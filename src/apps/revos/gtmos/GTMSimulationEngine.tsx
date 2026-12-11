@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { GTMOSProject } from './types';
 import { supabase } from '../../../lib/supabase';
 import { getActiveRevOSOrganizationId } from '../utils/userIsolation';
+import { FeatureGate } from '../components/FeatureGate';
 import {
   Sparkles,
   Bot,
@@ -1169,14 +1170,16 @@ export const GTMSimulationEngine: React.FC<GTMSimulationEngineProps> = ({
             </h4>
           </div>
 
-          <button
-            onClick={fetchAIRecommendations}
-            disabled={isGeneratingAI}
-            className="px-5 py-3 bg-accent text-black font-extrabold text-xs rounded-xl hover:scale-105 active:scale-95 transition-all flex items-center gap-2 disabled:opacity-40 shrink-0 cursor-pointer"
-          >
-            {isGeneratingAI ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            Consult AI Advisor for {activeScenarioId.split(': ')[1]}
-          </button>
+          <FeatureGate featureId="GTMOS-012">
+            <button
+              onClick={fetchAIRecommendations}
+              disabled={isGeneratingAI}
+              className="px-5 py-3 bg-accent text-black font-extrabold text-xs rounded-xl hover:scale-105 active:scale-95 transition-all flex items-center gap-2 disabled:opacity-40 shrink-0 cursor-pointer"
+            >
+              {isGeneratingAI ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              Consult AI Advisor for {activeScenarioId.split(': ')[1]}
+            </button>
+          </FeatureGate>
         </div>
 
         {aiSuccessMsg && (

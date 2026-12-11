@@ -393,7 +393,7 @@ test('revenue-intelligence enforces 401/403 isolation and logs both attempts on 
     },
     db: {
       profiles: [
-        { id: 'user-a-uuid', role: 'paid_user' },
+        { id: 'user-a-uuid', role: 'super_paid_user' },
         { id: 'super-admin-uuid', role: 'super_admin' }
       ],
       revos_gtmos_strategies: [
@@ -1018,6 +1018,8 @@ test('getMonthlyAiCreditResetInfo computes 24:00 month-end PST reset instant and
   assert.match(monitorSrc, /label:\s*'Leads'/);
   assert.match(monitorSrc, /Pipeline Opportunities/);
   assert.match(monitorSrc, /VE Business Cases/);
+  assert.match(monitorSrc, /getMiniBarColor\(\s*rpdPct,\s*'bg-accent'/);
+  assert.match(monitorSrc, /const fillClass = atLimit \? 'bg-red-500' : 'bg-accent'/);
 
   // RevOSApp mounts FloatingUsageMonitor across /product/revos and subroutes;
   // RevOSDashboardPage no longer renders the always-open inline telemetry bar

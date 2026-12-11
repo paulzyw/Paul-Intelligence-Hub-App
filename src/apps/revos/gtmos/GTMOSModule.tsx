@@ -46,6 +46,7 @@ import {
 import { supabase } from '../../../lib/supabase';
 import { useRevOS } from '../context/RevOSContext';
 import { RecordAccessModal } from '../components/RecordAccessModal';
+import { FeatureGate, useFeatureAccess } from '../components/FeatureGate';
 import { getActiveRevOSOrganizationId, subscribeRevOSOrgChange } from '../utils/userIsolation';
 import {
   RevOSVisibilityScope,
@@ -2054,6 +2055,9 @@ export function GTMOSModule() {
   ];
 
   const currentOnboardingCategory = CATEGORY_SPECS.find(c => c.stepNumber === activeStep);
+  const simStepAccess = useFeatureAccess('GTMOS-011');
+  const execDashStepAccess = useFeatureAccess('GTMOS-013');
+  const reportStepAccess = useFeatureAccess('GTMOS-014');
 
   return (
     <div ref={topRef} className="flex flex-col min-h-screen bg-bg-primary text-text-primary px-4 sm:px-6 md:px-8 py-6 max-w-7xl mx-auto space-y-6">
@@ -2117,8 +2121,7 @@ export function GTMOSModule() {
             const isActive = activeStep === s.num;
             const isFinished = hasProjects && s.num < activeStep;
             const isLocked = !hasProjects && s.num > 1;
-            
-            return (
+            const stepBtn = (
               <button
                 key={s.num}
                 id={`gtm-step-btn-${s.num}`}
@@ -2139,6 +2142,17 @@ export function GTMOSModule() {
                 <span>{s.name}</span>
               </button>
             );
+
+            if (s.num === 14) {
+              return <FeatureGate key={s.num} featureId="GTMOS-011" asInline>{stepBtn}</FeatureGate>;
+            }
+            if (s.num === 21) {
+              return <FeatureGate key={s.num} featureId="GTMOS-013" asInline>{stepBtn}</FeatureGate>;
+            }
+            if (s.num === 22) {
+              return <FeatureGate key={s.num} featureId="GTMOS-014" asInline>{stepBtn}</FeatureGate>;
+            }
+            return stepBtn;
           })}
         </div>
       </div>
@@ -2845,24 +2859,26 @@ export function GTMOSModule() {
                                   <span className="text-[8px] sm:text-[9px] font-mono text-text-secondary/60 block mb-2 sm:mb-0">
                                     Grounded via gemini-3.1-flash-lite
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={handleGenerateTargetAccounts}
-                                    disabled={isGeneratingTargetAccounts}
-                                    className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
-                                  >
-                                    {isGeneratingTargetAccounts ? (
-                                      <>
-                                        <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
-                                        Generating Accounts...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                                        Generate Target Accounts
-                                      </>
-                                    )}
-                                  </button>
+                                  <FeatureGate featureId="GTMOS-002" className="w-full sm:w-auto">
+                                    <button
+                                      type="button"
+                                      onClick={handleGenerateTargetAccounts}
+                                      disabled={isGeneratingTargetAccounts}
+                                      className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
+                                    >
+                                      {isGeneratingTargetAccounts ? (
+                                        <>
+                                          <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
+                                          Generating Accounts...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                          Generate Target Accounts
+                                        </>
+                                      )}
+                                    </button>
+                                  </FeatureGate>
                                 </div>
 
                                 {/* Generated output visual desk */}
@@ -2960,24 +2976,26 @@ export function GTMOSModule() {
                                   <span className="text-[8px] sm:text-[9px] font-mono text-text-secondary/60 block mb-2 sm:mb-0">
                                     Grounded via gemini-3.1-flash-lite
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={handleRegenerateIcpProfile}
-                                    disabled={isGeneratingIcp}
-                                    className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
-                                  >
-                                    {isGeneratingIcp ? (
-                                      <>
-                                        <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
-                                        Synthesizing ICP...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                                        Dynamically Regenerate ICP
-                                      </>
-                                    )}
-                                  </button>
+                                  <FeatureGate featureId="GTMOS-003" className="w-full sm:w-auto">
+                                    <button
+                                      type="button"
+                                      onClick={handleRegenerateIcpProfile}
+                                      disabled={isGeneratingIcp}
+                                      className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
+                                    >
+                                      {isGeneratingIcp ? (
+                                        <>
+                                          <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
+                                          Synthesizing ICP...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                          Dynamically Regenerate ICP
+                                        </>
+                                      )}
+                                    </button>
+                                  </FeatureGate>
                                 </div>
 
                                 {/* Generated output visual desk */}
@@ -3084,24 +3102,26 @@ export function GTMOSModule() {
                                   <span className="text-[8px] sm:text-[9px] font-mono text-text-secondary/60 block mb-2 sm:mb-0">
                                     Grounded via gemini-3.1-flash-lite
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={handleRegenerateBuyerPersona}
-                                    disabled={isGeneratingBuyerPersona}
-                                    className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
-                                  >
-                                    {isGeneratingBuyerPersona ? (
-                                      <>
-                                        <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
-                                        Synthesizing Persona...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                                        Dynamically Regenerate Persona
-                                      </>
-                                    )}
-                                  </button>
+                                  <FeatureGate featureId="GTMOS-004" className="w-full sm:w-auto">
+                                    <button
+                                      type="button"
+                                      onClick={handleRegenerateBuyerPersona}
+                                      disabled={isGeneratingBuyerPersona}
+                                      className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
+                                    >
+                                      {isGeneratingBuyerPersona ? (
+                                        <>
+                                          <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
+                                          Synthesizing Persona...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                          Dynamically Regenerate Persona
+                                        </>
+                                      )}
+                                    </button>
+                                  </FeatureGate>
                                 </div>
 
                                 {/* Generated output visual desk */}
@@ -3202,24 +3222,26 @@ export function GTMOSModule() {
                                   <span className="text-[8px] sm:text-[9px] font-mono text-text-secondary/60 block mb-2 sm:mb-0">
                                     Grounded via gemini-3.1-flash-lite
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={handleRegenerateValueProp}
-                                    disabled={isGeneratingValueProp}
-                                    className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
-                                  >
-                                    {isGeneratingValueProp ? (
-                                      <>
-                                        <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
-                                        Synthesizing Value Prop...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                                        Dynamically Regenerate Value Prop
-                                      </>
-                                    )}
-                                  </button>
+                                  <FeatureGate featureId="GTMOS-005" className="w-full sm:w-auto">
+                                    <button
+                                      type="button"
+                                      onClick={handleRegenerateValueProp}
+                                      disabled={isGeneratingValueProp}
+                                      className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
+                                    >
+                                      {isGeneratingValueProp ? (
+                                        <>
+                                          <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
+                                          Synthesizing Value Prop...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                          Dynamically Regenerate Value Prop
+                                        </>
+                                      )}
+                                    </button>
+                                  </FeatureGate>
                                 </div>
 
                                 {/* Generated output visual desk */}
@@ -3316,24 +3338,26 @@ export function GTMOSModule() {
                                   <span className="text-[9px] font-mono text-text-secondary/60">
                                     Grounded via gemini-3.1-flash-lite
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={handleGenerateMessaging}
-                                    disabled={isGeneratingMessaging}
-                                    className="px-4.5 py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-105 active:scale-95 transition-all text-accent text-xs font-black rounded-xl select-none cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
-                                  >
-                                    {isGeneratingMessaging ? (
-                                      <>
-                                        <Loader2 className="h-4 w-4 animate-spin" />
-                                        Generating Messaging...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Bot className="h-4 w-4" />
-                                        Generate Messaging
-                                      </>
-                                    )}
-                                  </button>
+                                  <FeatureGate featureId="GTMOS-006">
+                                    <button
+                                      type="button"
+                                      onClick={handleGenerateMessaging}
+                                      disabled={isGeneratingMessaging}
+                                      className="px-4.5 py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-105 active:scale-95 transition-all text-accent text-xs font-black rounded-xl select-none cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
+                                    >
+                                      {isGeneratingMessaging ? (
+                                        <>
+                                          <Loader2 className="h-4 w-4 animate-spin" />
+                                          Generating Messaging...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Bot className="h-4 w-4" />
+                                          Generate Messaging
+                                        </>
+                                      )}
+                                    </button>
+                                  </FeatureGate>
                                 </div>
 
                                 {/* Generated output visual desk */}
@@ -3437,24 +3461,26 @@ export function GTMOSModule() {
                                   <span className="text-[8px] sm:text-[9px] font-mono text-text-secondary/60 block mb-2 sm:mb-0">
                                     Grounded via gemini-3.1-flash-lite
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={handleRegenerateSalesChannel}
-                                    disabled={isGeneratingSalesChannel}
-                                    className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
-                                  >
-                                    {isGeneratingSalesChannel ? (
-                                      <>
-                                        <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
-                                        Synthesizing Strategy...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                                        Dynamically Regenerate Strategy
-                                      </>
-                                    )}
-                                  </button>
+                                  <FeatureGate featureId="GTMOS-007" className="w-full sm:w-auto">
+                                    <button
+                                      type="button"
+                                      onClick={handleRegenerateSalesChannel}
+                                      disabled={isGeneratingSalesChannel}
+                                      className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
+                                    >
+                                      {isGeneratingSalesChannel ? (
+                                        <>
+                                          <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
+                                          Synthesizing Strategy...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                          Dynamically Regenerate Strategy
+                                        </>
+                                      )}
+                                    </button>
+                                  </FeatureGate>
                                 </div>
 
                                 {/* Generated output visual desk */}
@@ -3557,24 +3583,26 @@ export function GTMOSModule() {
                                   <span className="text-[8px] sm:text-[9px] font-mono text-text-secondary/60 block mb-2 sm:mb-0">
                                     Grounded via gemini-3.1-flash-lite
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={handleRegenerateMarketingDemand}
-                                    disabled={isGeneratingMarketingDemand}
-                                    className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
-                                  >
-                                    {isGeneratingMarketingDemand ? (
-                                      <>
-                                        <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
-                                        Synthesizing Strategy...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                                        Dynamically Regenerate Strategy
-                                      </>
-                                    )}
-                                  </button>
+                                  <FeatureGate featureId="GTMOS-008" className="w-full sm:w-auto">
+                                    <button
+                                      type="button"
+                                      onClick={handleRegenerateMarketingDemand}
+                                      disabled={isGeneratingMarketingDemand}
+                                      className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
+                                    >
+                                      {isGeneratingMarketingDemand ? (
+                                        <>
+                                          <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
+                                          Synthesizing Strategy...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                          Dynamically Regenerate Strategy
+                                        </>
+                                      )}
+                                    </button>
+                                  </FeatureGate>
                                 </div>
 
                                 {/* Generated output visual desk */}
@@ -3677,24 +3705,26 @@ export function GTMOSModule() {
                                   <span className="text-[8px] sm:text-[9px] font-mono text-text-secondary/60 block mb-2 sm:mb-0">
                                     Grounded via gemini-3.1-flash-lite
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={handleRegenerateEnablementExecution}
-                                    disabled={isGeneratingEnablementExecution}
-                                    className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
-                                  >
-                                    {isGeneratingEnablementExecution ? (
-                                      <>
-                                        <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
-                                        Synthesizing Strategy...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                                        Dynamically Regenerate Strategy
-                                      </>
-                                    )}
-                                  </button>
+                                  <FeatureGate featureId="GTMOS-009" className="w-full sm:w-auto">
+                                    <button
+                                      type="button"
+                                      onClick={handleRegenerateEnablementExecution}
+                                      disabled={isGeneratingEnablementExecution}
+                                      className="w-full sm:w-auto px-4 sm:px-4.5 py-2 sm:py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-[1.02] active:scale-95 transition-all text-accent text-[11px] sm:text-xs font-black rounded-xl select-none flex items-center justify-center gap-1.5 shrink-0"
+                                    >
+                                      {isGeneratingEnablementExecution ? (
+                                        <>
+                                          <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
+                                          Synthesizing Strategy...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Bot className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                          Dynamically Regenerate Strategy
+                                        </>
+                                      )}
+                                    </button>
+                                  </FeatureGate>
                                 </div>
 
                                 {/* Generated output visual desk */}
@@ -3816,24 +3846,26 @@ export function GTMOSModule() {
                                   <span className="text-[9px] font-mono text-text-secondary/60">
                                     Grounded via gemini-3.1-flash-lite
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={handleRegeneratePlaygroundPitch}
-                                    disabled={isGeneratingPlaygroundPitch}
-                                    className="px-4.5 py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-105 active:scale-95 transition-all text-accent text-xs font-black rounded-xl select-none cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
-                                  >
-                                    {isGeneratingPlaygroundPitch ? (
-                                      <>
-                                        <Loader2 className="h-4 w-4 animate-spin" />
-                                        Synthesizing Pitch...
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Bot className="h-4 w-4" />
-                                        Dynamically Regenerate Pitch
-                                      </>
-                                    )}
-                                  </button>
+                                  <FeatureGate featureId="GTMOS-010">
+                                    <button
+                                      type="button"
+                                      onClick={handleRegeneratePlaygroundPitch}
+                                      disabled={isGeneratingPlaygroundPitch}
+                                      className="px-4.5 py-2.5 bg-accent/20 border border-accent/30 hover:bg-accent hover:text-black hover:scale-105 active:scale-95 transition-all text-accent text-xs font-black rounded-xl select-none cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
+                                    >
+                                      {isGeneratingPlaygroundPitch ? (
+                                        <>
+                                          <Loader2 className="h-4 w-4 animate-spin" />
+                                          Synthesizing Pitch...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Bot className="h-4 w-4" />
+                                          Dynamically Regenerate Pitch
+                                        </>
+                                      )}
+                                    </button>
+                                  </FeatureGate>
                                 </div>
 
                                 {/* Generated output visual desk */}
@@ -4108,12 +4140,20 @@ export function GTMOSModule() {
 
             {/* Step 14: GTM Simulation */}
             {activeStep === 14 && (
-              <GTMSimulationEngine
-                currentProject={currentProject}
-                projectsList={projectsList}
-                setProjectsList={setProjectsList}
-                syncWithCloud={syncWithCloud}
-              />
+              simStepAccess.isAllowed ? (
+                <GTMSimulationEngine
+                  currentProject={currentProject}
+                  projectsList={projectsList}
+                  setProjectsList={setProjectsList}
+                  syncWithCloud={syncWithCloud}
+                />
+              ) : (
+                <div className="p-10 rounded-2xl border border-amber-500/30 bg-bg-surface text-center space-y-3 max-w-lg mx-auto my-8">
+                  <Lock className="h-9 w-9 text-amber-400 mx-auto" />
+                  <h3 className="text-base font-bold text-text-primary">GTM Simulation Restricted</h3>
+                  <p className="text-xs text-text-secondary leading-relaxed">{simStepAccess.tooltipMessage}</p>
+                </div>
+              )
             )}
 
             {/* Step 15: GTM Execution Engine */}
@@ -4372,29 +4412,45 @@ export function GTMOSModule() {
 
             {/* Step 21: Executive Dashboard Engine */}
             {activeStep === 21 && (
-              <ExecutiveDashboardEngine project={currentProject} onUpdate={handleUpdateExecutiveDashboardRollup} />
+              execDashStepAccess.isAllowed ? (
+                <ExecutiveDashboardEngine project={currentProject} onUpdate={handleUpdateExecutiveDashboardRollup} />
+              ) : (
+                <div className="p-10 rounded-2xl border border-amber-500/30 bg-bg-surface text-center space-y-3 max-w-lg mx-auto my-8">
+                  <Lock className="h-9 w-9 text-amber-400 mx-auto" />
+                  <h3 className="text-base font-bold text-text-primary">Executive Dashboard Restricted</h3>
+                  <p className="text-xs text-text-secondary leading-relaxed">{execDashStepAccess.tooltipMessage}</p>
+                </div>
+              )
             )}
 
             {/* Step 22: GTM Report */}
             {activeStep === 22 && (
-              <div className="flex flex-col items-center justify-center h-full min-h-[300px] sm:min-h-[400px] space-y-4 sm:space-y-6 px-4">
-                <div className="text-center space-y-2">
-                  <h2 className="text-2xl sm:text-3xl font-black text-text-primary">GTM Report System</h2>
-                  <p className="text-[11px] sm:text-xs text-text-secondary max-w-lg mx-auto">
-                    Generate a comprehensive PDF report combining intelligence from all modules.
-                    Configure the components you wish to include, review the layout, and save or print the final document.
-                  </p>
+              reportStepAccess.isAllowed ? (
+                <div className="flex flex-col items-center justify-center h-full min-h-[300px] sm:min-h-[400px] space-y-4 sm:space-y-6 px-4">
+                  <div className="text-center space-y-2">
+                    <h2 className="text-2xl sm:text-3xl font-black text-text-primary">GTM Report System</h2>
+                    <p className="text-[11px] sm:text-xs text-text-secondary max-w-lg mx-auto">
+                      Generate a comprehensive PDF report combining intelligence from all modules.
+                      Configure the components you wish to include, review the layout, and save or print the final document.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setIsReportModalOpen(true)}
+                    className="w-full sm:w-auto px-6 sm:px-8 py-3 sm:py-4 bg-accent text-black font-black text-sm sm:text-lg rounded-2xl hover:bg-accent/90 transition-all shadow-xl shadow-accent/20 hover:scale-105 active:scale-95"
+                  >
+                    Configure & Generate Report
+                  </button>
+                  {isReportModalOpen && (
+                    <GTMReportReviewModal project={currentProject} onClose={() => setIsReportModalOpen(false)} />
+                  )}
                 </div>
-                <button
-                  onClick={() => setIsReportModalOpen(true)}
-                  className="w-full sm:w-auto px-6 sm:px-8 py-3 sm:py-4 bg-accent text-black font-black text-sm sm:text-lg rounded-2xl hover:bg-accent/90 transition-all shadow-xl shadow-accent/20 hover:scale-105 active:scale-95"
-                >
-                  Configure & Generate Report
-                </button>
-                {isReportModalOpen && (
-                  <GTMReportReviewModal project={currentProject} onClose={() => setIsReportModalOpen(false)} />
-                )}
-              </div>
+              ) : (
+                <div className="p-10 rounded-2xl border border-amber-500/30 bg-bg-surface text-center space-y-3 max-w-lg mx-auto my-8">
+                  <Lock className="h-9 w-9 text-amber-400 mx-auto" />
+                  <h3 className="text-base font-bold text-text-primary">GTM Report Restricted</h3>
+                  <p className="text-xs text-text-secondary leading-relaxed">{reportStepAccess.tooltipMessage}</p>
+                </div>
+              )
             )}
               </>
             )}

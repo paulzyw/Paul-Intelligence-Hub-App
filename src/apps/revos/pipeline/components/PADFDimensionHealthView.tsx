@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
+import { FeatureGate } from '../../components/FeatureGate';
 import {
   ShieldCheck,
   ChevronDown,
@@ -1637,29 +1638,31 @@ export const PADFDimensionHealthView: React.FC<PADFDimensionHealthViewProps> = (
       {/* D. DETAILED QUESTION-LEVEL AI SIGNAL AUDITS (FOLDED BY DEFAULT)     */}
       {/* =================================================================== */}
       <div className="bg-bg-surface border border-border/50 rounded-2xl overflow-hidden shadow-sm">
-        <div
-          className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer hover:bg-bg-primary/30 transition-colors"
-          onClick={() => setIsAuditsExpanded((prev) => !prev)}
-        >
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Zap className="w-4 h-4 text-accent" />
-              <h3 className="text-sm font-black text-text-primary uppercase tracking-tight">
-                Detailed Question-Level AI Signal Audits ({evidenceAudits.length})
-              </h3>
-            </div>
-            <p className="text-xs text-text-secondary">
-              Comprehensive evaluation of customer evidence findings comparing statements, source reliability, validation strength, runtime relationships, and SWOT/PADF links.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[10px] font-bold uppercase tracking-wider text-text-secondary hover:text-text-primary hover:bg-bg-primary transition-all cursor-pointer shrink-0 self-start sm:self-center"
+        <FeatureGate featureId="PIPE-004" block>
+          <div
+            className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer hover:bg-bg-primary/30 transition-colors"
+            onClick={() => setIsAuditsExpanded((prev) => !prev)}
           >
-            {isAuditsExpanded ? 'Fold Section' : 'Unfold Section'}
-            {isAuditsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
-        </div>
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <Zap className="w-4 h-4 text-accent" />
+                <h3 className="text-sm font-black text-text-primary uppercase tracking-tight">
+                  Detailed Question-Level AI Signal Audits ({evidenceAudits.length})
+                </h3>
+              </div>
+              <p className="text-xs text-text-secondary">
+                Comprehensive evaluation of customer evidence findings comparing statements, source reliability, validation strength, runtime relationships, and SWOT/PADF links.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[10px] font-bold uppercase tracking-wider text-text-secondary hover:text-text-primary hover:bg-bg-primary transition-all cursor-pointer shrink-0 self-start sm:self-center"
+            >
+              {isAuditsExpanded ? 'Fold Section' : 'Unfold Section'}
+              {isAuditsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+        </FeatureGate>
 
         <AnimatePresence>
           {isAuditsExpanded && (

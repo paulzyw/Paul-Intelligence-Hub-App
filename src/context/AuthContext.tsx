@@ -10,6 +10,7 @@ import {
 } from '../apps/revos/utils/userIsolation';
 import {
   AvailableOrganizationContext,
+  CANONICAL_FEATURE_CATALOG,
   resolveSessionContextBackend,
   RevosAccountStatus,
   RevosOrganizationInfo
@@ -242,10 +243,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 gtmos: true,
                 lead_qualification: true,
                 pipeline_assessment: true,
-                revenue_intelligence: true
+                revenue_intelligence: true,
+                value_engineering: true
               },
               licenseAllocated: true,
-              entitlements: ['gtmos', 'lead_qualification', 'pipeline_assessment', 'revenue_intelligence'],
+              entitlements: [
+                'gtmos',
+                'lead_qualification',
+                'pipeline_assessment',
+                'revenue_intelligence',
+                'value_engineering'
+              ],
               authorized: derivedStatus === 'active',
               authorizationCode: null,
               authorizationMessage: null
@@ -271,10 +279,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 gtmos: true,
                 lead_qualification: true,
                 pipeline_assessment: true,
-                revenue_intelligence: true
+                revenue_intelligence: true,
+                value_engineering: true
               },
               licenseAllocated: true,
-              entitlements: ['gtmos', 'lead_qualification', 'pipeline_assessment', 'revenue_intelligence'],
+              entitlements: [
+                'gtmos',
+                'lead_qualification',
+                'pipeline_assessment',
+                'revenue_intelligence',
+                'value_engineering'
+              ],
               authorized: true,
               authorizationCode: null,
               authorizationMessage: null
@@ -452,8 +467,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const hasEntitlement = (featureKey: string) => {
     const clean = String(featureKey || '').replace(/^feature\./, '').trim();
-    if (!clean) return false;
-    return authorized && entitlements.includes(clean);
+    if (!clean || !authorized) return false;
+    if (profile?.role === 'super_admin') return true;
+    const cleanLower = clean.toLowerCase();
+    const cat = CANONICAL_FEATURE_CATALOG.find(
+      (f) => f.id.toLowerCase() === cleanLower || f.feature_key.toLowerCase() === cleanLower
+    );
+    const normEnts = new Set(entitlements.map((e) => String(e).replace(/^feature\./, '').trim().toLowerCase()));
+    if (normEnts.has(cleanLower)) return true;
+    if (cat) {
+      return normEnts.has(cat.id.toLowerCase()) || normEnts.has(cat.feature_key.toLowerCase());
+    }
+    return false;
   };
 
   const hasOrgPermission = (permissionKey: string) => {

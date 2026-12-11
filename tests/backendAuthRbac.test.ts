@@ -545,3 +545,172 @@ test('All 4 RevOS Edge Functions enforce suspended, terminated, org membership, 
     assert.equal(geminiCalls, 0, `${c.name} must never invoke Gemini when backend auth fails`);
   }
 });
+
+test('Value Engineering engine grants access to all 7 RevOS roles while enforcing UOAM, license, and entitlement controls', async () => {
+  const allowedRoles = [
+    'free_user',
+    'paid_user',
+    'super_paid_user',
+    'enterprise_user',
+    'strategic_partner',
+    'revos_admin',
+    'super_admin'
+  ] as const;
+
+  const authUsers: Record<string, { id: string; email: string }> = {};
+  const profiles: Array<Record<string, any>> = [];
+  const revosProfiles: Array<Record<string, any>> = [];
+  const memberships: Array<Record<string, any>> = [];
+  const licenses: Array<Record<string, any>> = [];
+
+  for (const role of allowedRoles) {
+    const token = `hdr.payload.${role}`;
+    const userId = `u-${role}`;
+    authUsers[token] = { id: userId, email: `${role}@revos.test` };
+    profiles.push({ id: userId, email: `${role}@revos.test`, role });
+    revosProfiles.push({
+      id: userId,
+      role,
+      is_active: true,
+      account_status: 'active',
+      organization_type: role === 'enterprise_user' ? 'Enterprise' : 'Personal',
+      org_id: role === 'enterprise_user' ? 'org-ve-ent' : null
+    });
+    if (role === 'enterprise_user') {
+      memberships.push({
+        id: 'mem-ve-ent',
+        organization_id: 'org-ve-ent',
+        user_id: userId,
+        membership_role: 'member',
+        status: 'active'
+      });
+      licenses.push({
+        id: 'lic-ve-ent',
+        organization_id: 'org-ve-ent',
+        membership_id: 'mem-ve-ent',
+        license_type: 'revos_seat',
+        status: 'active'
+      });
+    }
+  }
+
+  authUsers['hdr.payload.guest'] = { id: 'u-guest', email: 'guest@revos.test' };
+  profiles.push({ id: 'u-guest', email: 'guest@revos.test', role: 'guest' });
+  revosProfiles.push({
+    id: 'u-guest',
+    role: 'guest',
+    is_active: true,
+    account_status: 'active',
+    organization_type: 'Personal',
+    org_id: null
+  });
+
+  authUsers['hdr.payload.vedeny'] = { id: 'u-vedeny', email: 'vedeny@revos.test' };
+  profiles.push({ id: 'u-vedeny', email: 'vedeny@revos.test', role: 'paid_user' });
+  revosProfiles.push({
+    id: 'u-vedeny',
+    role: 'paid_user',
+    is_active: true,
+    account_status: 'active',
+    organization_type: 'Personal',
+    org_id: null
+  });
+
+  const harness = createBackendAuthHarness('supabase/functions/revos-auth-admin/index.ts', {
+    authUsers,
+    db: {
+      profiles,
+      revos_profiles: revosProfiles,
+      organizations: [
+        { id: 'org-ve-ent', name: 'VE Enterprise Org', org_type: 'Enterprise', status: 'active' }
+      ],
+      organization_memberships: memberships,
+      organization_subscriptions: [
+        {
+          id: 'sub-ve-ent',
+          organization_id: 'org-ve-ent',
+          status: 'active',
+          purchased_licenses: 5
+        }
+      ],
+      organization_engine_entitlements: [
+        { organization_id: 'org-ve-ent', engine_key: 'value_engineering', is_enabled: true }
+      ],
+      membership_license_allocations: licenses,
+      user_entitlements: [
+        { user_id: 'u-vedeny', feature_key: 'value_engineering', is_enabled: false }
+      ]
+    }
+  });
+
+  for (const role of allowedRoles) {
+    const res = await harness.handler(
+      new Request('https://test/functions/v1/revos-auth-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer hdr.payload.${role}` },
+        body: JSON.stringify({
+          action: 'verify-access',
+          feature_key: 'value_engineering',
+          ...(role === 'enterprise_user' ? { organization_id: 'org-ve-ent' } : {})
+        })
+      })
+    );
+    assert.equal(res.status, 200, `Expected ${role} to have value_engineering access`);
+    const body = await res.json();
+    assert.equal(body.authorized, true);
+    assert.ok(Array.isArray(body.entitlements) && body.entitlements.includes('value_engineering'));
+  }
+
+  // Guest denied
+  const guestRes = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.guest' },
+      body: JSON.stringify({ action: 'verify-access', feature_key: 'value_engineering' })
+    })
+  );
+  assert.equal(guestRes.status, 403);
+  assert.equal((await guestRes.json()).code, 'ROLE_UNAUTHORIZED');
+
+  // User override deny
+  const overrideRes = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.vedeny' },
+      body: JSON.stringify({ action: 'verify-access', feature_key: 'value_engineering' })
+    })
+  );
+  assert.equal(overrideRes.status, 403);
+  assert.equal((await overrideRes.json()).code, 'FEATURE_ENTITLEMENT_DENIED');
+
+  // Enterprise org engine entitlement disabled -> 403 ENGINE_ENTITLEMENT_DENIED
+  const entRow = harness.db.organization_engine_entitlements.find(
+    (e) => e.organization_id === 'org-ve-ent' && e.engine_key === 'value_engineering'
+  );
+  if (entRow) entRow.is_enabled = false;
+  const orgDeniedRes = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.enterprise_user' },
+      body: JSON.stringify({
+        action: 'verify-access',
+        feature_key: 'value_engineering',
+        organization_id: 'org-ve-ent'
+      })
+    })
+  );
+  assert.equal(orgDeniedRes.status, 403);
+  assert.equal((await orgDeniedRes.json()).code, 'ENGINE_ENTITLEMENT_DENIED');
+
+  // Migration SQL verifies 7 role_permissions seeds, org engine check/backfill, and service_role verify_revos_authorization
+  const migrationSql = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261218_add_value_engineering_engine.sql'),
+    'utf8'
+  );
+  for (const role of allowedRoles) {
+    assert.match(migrationSql, new RegExp(`\\('${role}',\\s*'feature\\.value_engineering'`));
+  }
+  assert.match(migrationSql, /'value_engineering'/);
+  assert.match(migrationSql, /GRANT EXECUTE ON FUNCTION public\.verify_revos_authorization\(UUID, TEXT, UUID\) TO service_role/);
+});
+

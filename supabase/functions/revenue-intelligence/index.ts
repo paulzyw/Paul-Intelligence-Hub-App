@@ -572,7 +572,7 @@ const authenticateCaller = async (
       }
     }
 
-    const resolvedRole = String(revosProf?.role || prof?.role || "").toLowerCase();
+    const resolvedRole = String(revosProf?.role || prof?.role || "").trim().toLowerCase();
     if (resolvedRole === "guest") {
       return {
         authorized: false,
@@ -582,16 +582,58 @@ const authenticateCaller = async (
       };
     }
 
-    if (Array.isArray(entRows)) {
-      const explicitEnt = entRows.find(
-        (e: any) => e.feature_key === "revenue_intelligence" || e.feature_key === "feature.revenue_intelligence"
-      );
-      if (explicitEnt && explicitEnt.is_enabled === false) {
+    const revCandidateKeys = new Set(["revenue_intelligence", "feature.revenue_intelligence", "rev-000"]);
+    const explicitEnt = Array.isArray(entRows)
+      ? entRows.find((e: any) => revCandidateKeys.has(String(e?.feature_key || "").trim().toLowerCase()))
+      : null;
+
+    if (explicitEnt) {
+      if (explicitEnt.is_enabled === false) {
         return {
           authorized: false,
           status: 403,
           code: "FEATURE_ENTITLEMENT_DENIED",
           error: 'Forbidden: "revenue_intelligence" is disabled in your account entitlements.'
+        };
+      }
+    } else if (resolvedRole) {
+      const CANONICAL_REV_ALLOWED: Record<string, boolean> = {
+        free_user: false,
+        paid_user: false,
+        super_paid_user: true,
+        enterprise_user: true,
+        strategic_partner: true,
+        revos_admin: true,
+        super_admin: true
+      };
+      let matrixAllowed: boolean | null = null;
+      try {
+        const { data: matrixRows } = await supabase
+          .from("role_feature_matrix")
+          .select("feature_id, is_enabled")
+          .eq("role", resolvedRole);
+        if (Array.isArray(matrixRows) && matrixRows.length > 0) {
+          const matchedRow = matrixRows.find(
+            (r: any) => String(r?.feature_id || "").trim().toLowerCase() === "rev-000"
+          );
+          if (matchedRow) {
+            matrixAllowed = Boolean(matchedRow.is_enabled);
+          }
+        }
+      } catch {
+        // Fallback to canonical role default below
+      }
+
+      if (matrixAllowed === null && resolvedRole in CANONICAL_REV_ALLOWED) {
+        matrixAllowed = CANONICAL_REV_ALLOWED[resolvedRole];
+      }
+
+      if (matrixAllowed === false) {
+        return {
+          authorized: false,
+          status: 403,
+          code: "FEATURE_ENTITLEMENT_DENIED",
+          error: `Forbidden: Your assigned role ("${resolvedRole}") does not include entitlement for "Revenue Intelligence Engine".`
         };
       }
     }

@@ -12,6 +12,7 @@ import { AboutDropdown } from './AboutDropdown';
 import { ProductDropdown } from './ProductDropdown';
 import { SolutionsDropdown } from './SolutionsDropdown';
 import { ResourcesDropdown } from './ResourcesDropdown';
+import { FeatureGate, useFeatureAccess } from '../apps/revos/components/FeatureGate';
 
 import apprevosLogoDark from '../../my_asset/apprevos_logo_dark.svg';
 import apprevosLogoLight from '../../my_asset/apprevos_logo_light.svg';
@@ -38,6 +39,13 @@ export function Navbar() {
   const resourcesButtonRef = useRef<HTMLButtonElement>(null);
   const { theme } = useTheme();
   const { user, profile } = useAuth();
+  const adminPanelAccess = useFeatureAccess('PA-001');
+  const consoleAccess = useFeatureAccess('PA-002');
+  const showAdminLinks =
+    profile?.role === 'super_admin' ||
+    profile?.role === 'revos_admin' ||
+    adminPanelAccess.isAllowed ||
+    consoleAccess.isAllowed;
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -329,24 +337,28 @@ export function Navbar() {
                         <p className="text-xs font-semibold text-accent">{getRevOSRoleDisplayLabel(profile?.role, 'User')}</p>
                       </div>
                       
-                      {profile?.role === 'super_admin' && (
+                      {showAdminLinks && (
                         <>
-                          <Link
-                            to="/admin"
-                            onClick={() => setIsUserMenuOpen(false)}
-                            className="flex items-center gap-2 px-4 py-2 text-sm text-text-primary hover:bg-bg-primary transition-colors border-b border-border/50"
-                          >
-                            <Shield size={16} />
-                            Admin Panel
-                          </Link>
-                          <Link
-                            to="/product/revos/console"
-                            onClick={() => setIsUserMenuOpen(false)}
-                            className="flex items-center gap-2 px-4 py-2 text-sm text-accent hover:bg-bg-primary/50 transition-colors font-semibold"
-                          >
-                            <Settings size={16} className="text-accent" />
-                            RevOS Console
-                          </Link>
+                          <FeatureGate featureId="PA-001" block>
+                            <Link
+                              to="/admin"
+                              onClick={() => setIsUserMenuOpen(false)}
+                              className="flex items-center gap-2 px-4 py-2 text-sm text-text-primary hover:bg-bg-primary transition-colors border-b border-border/50"
+                            >
+                              <Shield size={16} />
+                              Admin Panel
+                            </Link>
+                          </FeatureGate>
+                          <FeatureGate featureId="PA-002" block>
+                            <Link
+                              to="/product/revos/console"
+                              onClick={() => setIsUserMenuOpen(false)}
+                              className="flex items-center gap-2 px-4 py-2 text-sm text-accent hover:bg-bg-primary/50 transition-colors font-semibold"
+                            >
+                              <Settings size={16} className="text-accent" />
+                              RevOS Console
+                            </Link>
+                          </FeatureGate>
                         </>
                       )}
 
@@ -612,24 +624,28 @@ export function Navbar() {
               </div>
            </div>
            <div className="space-y-2">
-              {profile?.role === 'super_admin' && (
+              {showAdminLinks && (
                 <>
-                  <Link
-                    to="/admin"
-                    onClick={() => setIsUserMenuOpen(false)}
-                    className="flex items-center gap-3 p-2 rounded-md hover:bg-bg-primary"
-                  >
-                    <Shield size={20} className="text-text-secondary" />
-                    <span className="text-sm font-medium">Admin Panel</span>
-                  </Link>
-                  <Link
-                    to="/product/revos/console"
-                    onClick={() => setIsUserMenuOpen(false)}
-                    className="flex items-center gap-3 p-2 rounded-md text-accent hover:bg-bg-primary font-semibold"
-                  >
-                    <Settings size={20} className="text-accent" />
-                    <span className="text-sm font-medium">RevOS Console</span>
-                  </Link>
+                  <FeatureGate featureId="PA-001" block>
+                    <Link
+                      to="/admin"
+                      onClick={() => setIsUserMenuOpen(false)}
+                      className="flex items-center gap-3 p-2 rounded-md hover:bg-bg-primary"
+                    >
+                      <Shield size={20} className="text-text-secondary" />
+                      <span className="text-sm font-medium">Admin Panel</span>
+                    </Link>
+                  </FeatureGate>
+                  <FeatureGate featureId="PA-002" block>
+                    <Link
+                      to="/product/revos/console"
+                      onClick={() => setIsUserMenuOpen(false)}
+                      className="flex items-center gap-3 p-2 rounded-md text-accent hover:bg-bg-primary font-semibold"
+                    >
+                      <Settings size={20} className="text-accent" />
+                      <span className="text-sm font-medium">RevOS Console</span>
+                    </Link>
+                  </FeatureGate>
                 </>
               )}
               <Link

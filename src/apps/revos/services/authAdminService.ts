@@ -33,15 +33,175 @@ export type RevosFeatureKey =
   | 'lead_qualification'
   | 'pipeline_assessment'
   | 'revenue_intelligence'
-  | 'governance_console';
+  | 'value_engineering'
+  | 'governance_console'
+  | string;
 
-export const REVOS_FEATURE_OPTIONS: Array<{ key: RevosFeatureKey; label: string }> = [
-  { key: 'gtmos', label: 'GTMOS Engine' },
-  { key: 'lead_qualification', label: 'Lead Qualification' },
-  { key: 'pipeline_assessment', label: 'Pipeline Assessment' },
-  { key: 'revenue_intelligence', label: 'Revenue Intelligence' },
-  { key: 'governance_console', label: 'Governance Console' }
+export type FeatureCategory = 'Functional Engine' | 'Advanced Engine' | 'Advanced Feature' | 'Platform Admin';
+
+export interface FeatureCatalogItem {
+  id: string; // Matrix ID e.g. 'GTMOS-000', 'GTMOS-001'
+  feature_key: string; // Semantic key e.g. 'gtmos', 'gtmos.ai_auto_enrich'
+  feature_name: string;
+  category: FeatureCategory;
+  display_order: number;
+  description: string;
+}
+
+export interface FeatureMatrixRow extends FeatureCatalogItem {
+  roles: Record<string, boolean>; // role -> is_enabled
+}
+
+export const CANONICAL_FEATURE_CATALOG: FeatureCatalogItem[] = [
+  // Functional Engines (1-3)
+  { id: 'GTMOS-000', feature_key: 'gtmos', feature_name: 'GTMOS Engine', category: 'Functional Engine', display_order: 1, description: 'Core Go-To-Market Operating System engine for strategic alignment and revenue architecture' },
+  { id: 'LEAD-000', feature_key: 'lead_qualification', feature_name: 'Lead Qualification Engine', category: 'Functional Engine', display_order: 2, description: 'Core qualification engine evaluating MQL, SQL, and OQ signals' },
+  { id: 'PIPE-000', feature_key: 'pipeline_assessment', feature_name: 'Pipeline Assessment Engine', category: 'Functional Engine', display_order: 3, description: 'Core pipeline winability and deal assessment framework' },
+
+  // Advanced Engines (4, 28)
+  { id: 'REV-000', feature_key: 'revenue_intelligence', feature_name: 'Revenue Intelligence Engine', category: 'Advanced Engine', display_order: 4, description: 'Executive multi-pipeline synthetic insights and deal trajectory modeling' },
+  { id: 'T-VE-000', feature_key: 'value_engineering', feature_name: 'Value Engineering', category: 'Advanced Engine', display_order: 28, description: 'Commercial business case simulation and ROI value realization engine' },
+
+  // Advanced Features - GTMOS (5-18)
+  { id: 'GTMOS-001', feature_key: 'gtmos.ai_auto_enrich', feature_name: 'AI Auto-Enrich Category', category: 'Advanced Feature', display_order: 5, description: 'AI auto-enrichment across operational onboarding category steps 2-9' },
+  { id: 'GTMOS-002', feature_key: 'gtmos.generate_target_accounts', feature_name: 'Generate Target Accounts', category: 'Advanced Feature', display_order: 6, description: 'Autonomous synthesis of target enterprise accounts and firmographic criteria' },
+  { id: 'GTMOS-003', feature_key: 'gtmos.regenerate_icp', feature_name: 'Dynamically Regenerate ICP', category: 'Advanced Feature', display_order: 7, description: 'Dynamic re-generation of Ideal Customer Profile pillars with real-time reasoning' },
+  { id: 'GTMOS-004', feature_key: 'gtmos.regenerate_persona', feature_name: 'Dynamically Regenerate Persona', category: 'Advanced Feature', display_order: 8, description: 'Dynamic re-generation of targeted decision-maker personas and pain point matrices' },
+  { id: 'GTMOS-005', feature_key: 'gtmos.regenerate_value_proposition', feature_name: 'Dynamically Regenerate Value Proposition', category: 'Advanced Feature', display_order: 9, description: 'Dynamic re-synthesis of differential value propositions and ROI claims' },
+  { id: 'GTMOS-006', feature_key: 'gtmos.generate_messaging', feature_name: 'Dynamically Generate Messaging', category: 'Advanced Feature', display_order: 10, description: 'Automated synthesis of strategic corporate and product messaging frameworks' },
+  { id: 'GTMOS-007', feature_key: 'gtmos.generate_sales_channel', feature_name: 'Dynamically Generate Sales & Channel Strategy', category: 'Advanced Feature', display_order: 11, description: 'Synthesis of direct sales motions and partner channel distribution architecture' },
+  { id: 'GTMOS-008', feature_key: 'gtmos.generate_marketing_strategy', feature_name: 'Dynamically Generate Marketing Strategy', category: 'Advanced Feature', display_order: 12, description: 'Synthesis of multi-channel demand generation programs and campaign motions' },
+  { id: 'GTMOS-009', feature_key: 'gtmos.generate_enablement_plan', feature_name: 'Dynamically Generate Enablement Plan', category: 'Advanced Feature', display_order: 13, description: 'Automated generation of commercial enablement blueprints and battlecards' },
+  { id: 'GTMOS-010', feature_key: 'gtmos.generate_sales_pitch', feature_name: 'Dynamically Generate Sales Pitch', category: 'Advanced Feature', display_order: 14, description: 'Dynamic interactive playground sales pitch generator tailored to buyer personas' },
+  { id: 'GTMOS-011', feature_key: 'gtmos.simulation', feature_name: 'GTM Simulation', category: 'Advanced Feature', display_order: 15, description: 'Monte Carlo stochastic scenario simulation engine (10,000 trials) for GTM risk evaluation' },
+  { id: 'GTMOS-012', feature_key: 'gtmos.advisor', feature_name: 'AI Advisor for Market Penetration', category: 'Advanced Feature', display_order: 16, description: 'Interactive AI strategic advisor detailing penetration tactics, tradeoffs, and mitigations' },
+  { id: 'GTMOS-013', feature_key: 'gtmos.executive_dashboard', feature_name: 'Executive Dashboard', category: 'Advanced Feature', display_order: 17, description: 'High-level executive strategy overview and cross-pillar KPI tracking' },
+  { id: 'GTMOS-014', feature_key: 'gtmos.report', feature_name: 'GTM Report', category: 'Advanced Feature', display_order: 18, description: 'Publication-grade PDF export and comprehensive executive strategy report generation' },
+
+  // Advanced Features - Lead Qualification (19-22)
+  { id: 'LEAD-001', feature_key: 'lead.mql_signal_audits', feature_name: 'MQL Detailed Question-Level AI Signal Audits', category: 'Advanced Feature', display_order: 19, description: 'In-depth question-level signal reasoning, gap detection, and evidence audits for MQL' },
+  { id: 'LEAD-002', feature_key: 'lead.sql_signal_audits', feature_name: 'SQL Detailed Question-Level AI Signal Audits', category: 'Advanced Feature', display_order: 20, description: 'In-depth question-level signal reasoning, gap detection, and evidence audits for SQL' },
+  { id: 'LEAD-003', feature_key: 'lead.oq_signal_audits', feature_name: 'OQ Detailed Question-Level AI Signal Audits', category: 'Advanced Feature', display_order: 21, description: 'In-depth question-level signal reasoning, gap detection, and evidence audits for Opportunity Qualification' },
+  { id: 'LEAD-004', feature_key: 'lead.executive_insights', feature_name: 'Qualification Intelligence - Executive Insights', category: 'Advanced Feature', display_order: 22, description: 'Synthesized cross-lead qualification intelligence and commercial velocity insights' },
+
+  // Advanced Features - Pipeline Assessment (23-27)
+  { id: 'PIPE-001', feature_key: 'pipe.swot', feature_name: 'SWOT Intelligence', category: 'Advanced Feature', display_order: 23, description: 'Active 16-factor SWOT intelligence matrix derived from verified customer evidence' },
+  { id: 'PIPE-002', feature_key: 'pipe.tows_actions', feature_name: 'TOWS & Actions', category: 'Advanced Feature', display_order: 24, description: 'Evidence-grounded TOWS strategic pairing matrix and prescriptive action blueprints' },
+  { id: 'PIPE-003', feature_key: 'pipe.winning_strategy', feature_name: 'Winning Strategy', category: 'Advanced Feature', display_order: 25, description: 'Opportunity-specific synthesized winning playbooks grounded in PADF causal chains' },
+  { id: 'PIPE-004', feature_key: 'pipe.signal_audits', feature_name: 'Detailed Question-Level AI Signal Audits', category: 'Advanced Feature', display_order: 26, description: 'Granular question-by-question evidence validation and PADF dimension health audits' },
+  { id: 'PIPE-005', feature_key: 'pipe.revenue_intelligence_insights', feature_name: 'Revenue Intelligence Insights', category: 'Advanced Feature', display_order: 27, description: 'Pipeline-level synthesized risk, acceleration, and win probability recommendations' },
+
+  // Platform Admin (29-30)
+  { id: 'PA-001', feature_key: 'platform.admin_panel', feature_name: 'Admin Panel', category: 'Platform Admin', display_order: 29, description: 'Platform operations administration panel (/admin)' },
+  { id: 'PA-002', feature_key: 'platform.revos_console', feature_name: 'RevOS Console', category: 'Platform Admin', display_order: 30, description: 'Enterprise identity governance, role authority, and entitlement management console (/product/revos/console)' }
 ];
+
+export const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
+  free_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': false,
+    'GTMOS-001': false, 'GTMOS-002': false, 'GTMOS-003': false, 'GTMOS-004': false,
+    'GTMOS-005': false, 'GTMOS-006': false, 'GTMOS-007': false, 'GTMOS-008': false,
+    'GTMOS-009': false, 'GTMOS-010': false, 'GTMOS-011': false, 'GTMOS-012': false,
+    'GTMOS-013': false, 'GTMOS-014': false,
+    'LEAD-001': false, 'LEAD-002': false, 'LEAD-003': false, 'LEAD-004': false,
+    'PIPE-001': false, 'PIPE-002': false, 'PIPE-003': false, 'PIPE-004': false, 'PIPE-005': false,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  paid_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': false,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': false, 'GTMOS-012': false,
+    'GTMOS-013': false, 'GTMOS-014': false,
+    'LEAD-001': false, 'LEAD-002': false, 'LEAD-003': false, 'LEAD-004': false,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': false, 'PIPE-004': false, 'PIPE-005': false,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  super_paid_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  enterprise_user: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  strategic_partner: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': false, 'PA-002': false
+  },
+  revos_admin: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': true, 'PA-002': false
+  },
+  super_admin: {
+    'GTMOS-000': true, 'LEAD-000': true, 'PIPE-000': true, 'REV-000': true,
+    'GTMOS-001': true, 'GTMOS-002': true, 'GTMOS-003': true, 'GTMOS-004': true,
+    'GTMOS-005': true, 'GTMOS-006': true, 'GTMOS-007': true, 'GTMOS-008': true,
+    'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
+    'GTMOS-013': true, 'GTMOS-014': true,
+    'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'T-VE-000': true, 'PA-001': true, 'PA-002': true
+  }
+};
+
+export const REVOS_FEATURE_OPTIONS: Array<{ key: string; label: string; id?: string; category?: FeatureCategory }> =
+  CANONICAL_FEATURE_CATALOG.map((f) => ({
+    id: f.id,
+    key: f.feature_key,
+    label: `${f.id}: ${f.feature_name}`,
+    category: f.category
+  }));
+
+export const getEffectiveFeaturesForRole = (
+  role: string,
+  liveMatrixRows?: FeatureMatrixRow[] | null
+): Record<string, boolean> => {
+  const normRole = (role || 'free_user').toLowerCase().trim();
+  const canonicalRoleMap = CANONICAL_ROLE_FEATURE_MATRIX[normRole] || CANONICAL_ROLE_FEATURE_MATRIX.free_user;
+  const liveRowMap = new Map<string, boolean>();
+  if (Array.isArray(liveMatrixRows)) {
+    for (const row of liveMatrixRows) {
+      if (row?.id && row.roles && normRole in row.roles) {
+        liveRowMap.set(row.id, Boolean(row.roles[normRole]));
+      }
+    }
+  }
+  const result: Record<string, boolean> = {};
+
+  for (const feat of CANONICAL_FEATURE_CATALOG) {
+    const isEnabled = liveRowMap.has(feat.id)
+      ? Boolean(liveRowMap.get(feat.id))
+      : Boolean(canonicalRoleMap[feat.id] ?? false);
+    result[feat.id] = isEnabled;
+    result[feat.feature_key] = isEnabled;
+  }
+  return result;
+};
 
 export interface BackendSessionContext {
   status: string;
@@ -230,6 +390,7 @@ export const provisionIdentityBackend = async (params: {
   ve_business_case_quantity?: number;
   data_retention_days?: number;
   expiration_date: string | null;
+  entitlement_overrides?: Record<string, boolean>;
 }): Promise<{ status: string; user_id: string; email: string; role: string }> => {
   return invokeAuthAdmin('provision-identity', params);
 };
@@ -252,6 +413,7 @@ export const inviteEnterpriseUserBackend = async (params: {
   data_retention_days?: number;
   expiration_date: string | null;
   redirect_to?: string;
+  entitlement_overrides?: Record<string, boolean>;
 }): Promise<{ status: string; user_id: string; email: string; role: string }> => {
   return invokeAuthAdmin('invite-enterprise-user', {
     ...params,
@@ -320,3 +482,24 @@ export const runLifecycleMaintenanceBackend = async (): Promise<{
 }> => {
   return invokeAuthAdmin('run-lifecycle-maintenance');
 };
+
+export const getFeatureAccessMatrixBackend = async (): Promise<{
+  features: FeatureMatrixRow[];
+  source: 'database' | 'canonical';
+}> => {
+  return invokeAuthAdmin('get-feature-access-matrix');
+};
+
+export const updateFeatureAccessMatrixBackend = async (
+  updates: Array<{ role: string; feature_id: string; is_enabled: boolean }>
+): Promise<{ status: string; updated_count: number }> => {
+  return invokeAuthAdmin('update-feature-access-matrix', { updates });
+};
+
+export const restoreCanonicalFeatureMatrixBackend = async (): Promise<{
+  status: string;
+  restored_count: number;
+}> => {
+  return invokeAuthAdmin('restore-canonical-feature-matrix');
+};
+

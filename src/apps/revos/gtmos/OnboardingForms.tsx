@@ -4,6 +4,7 @@ import { CATEGORY_SPECS } from './initialState';
 import { Sparkles, Loader2, CheckCircle2, HelpCircle, FileText, Info, Save, ChevronLeft, ChevronRight, Check } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { getActiveRevOSOrganizationId } from '../utils/userIsolation';
+import { FeatureGate } from '../components/FeatureGate';
 
 interface OnboardingFormsProps {
   strategyId?: string;
@@ -507,23 +508,25 @@ export const OnboardingForms: React.FC<OnboardingFormsProps> = ({
             <div className="text-[10px] sm:text-xs font-mono font-medium text-text-secondary uppercase">Readiness</div>
             <div className="text-sm sm:text-lg font-bold text-accent">{ratio}% <span className="text-[9px] sm:text-xs text-text-secondary">({filledCount}/{totalCount})</span></div>
           </div>
-          <button
-            onClick={handleAIEnrich}
-            disabled={isEnriching}
-            className="flex justify-center items-center gap-2 px-4 py-2.5 sm:py-2 bg-gradient-to-r from-accent/20 to-blue-500/10 hover:from-accent hover:to-blue-500 hover:text-black border border-accent/30 hover:border-accent disabled:opacity-40 disabled:pointer-events-none rounded-xl text-xs font-bold text-accent transition-all duration-300 shadow-lg shadow-accent/5 w-full sm:w-auto"
-          >
-            {isEnriching ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Enriching...
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                AI Auto-Enrich Category
-              </>
-            )}
-          </button>
+          <FeatureGate featureId="GTMOS-001" className="w-full sm:w-auto">
+            <button
+              onClick={handleAIEnrich}
+              disabled={isEnriching}
+              className="flex justify-center items-center gap-2 px-4 py-2.5 sm:py-2 bg-gradient-to-r from-accent/20 to-blue-500/10 hover:from-accent hover:to-blue-500 hover:text-black border border-accent/30 hover:border-accent disabled:opacity-40 disabled:pointer-events-none rounded-xl text-xs font-bold text-accent transition-all duration-300 shadow-lg shadow-accent/5 w-full sm:w-auto"
+            >
+              {isEnriching ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Enriching...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  AI Auto-Enrich Category
+                </>
+              )}
+            </button>
+          </FeatureGate>
         </div>
       </div>
 

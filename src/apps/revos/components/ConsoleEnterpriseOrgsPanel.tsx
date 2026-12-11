@@ -29,14 +29,16 @@ const ENGINE_OPTIONS: Array<{ key: EngineEntitlementKey; label: string }> = [
   { key: 'gtmos', label: 'GTMOS Engine' },
   { key: 'lead_qualification', label: 'Lead Qualification' },
   { key: 'pipeline_assessment', label: 'Pipeline Assessment' },
-  { key: 'revenue_intelligence', label: 'Revenue Intelligence' }
+  { key: 'revenue_intelligence', label: 'Revenue Intelligence' },
+  { key: 'value_engineering', label: 'Value Engineering' }
 ];
 
 const DEFAULT_ENGINES: Record<EngineEntitlementKey, boolean> = {
   gtmos: true,
   lead_qualification: true,
   pipeline_assessment: true,
-  revenue_intelligence: true
+  revenue_intelligence: true,
+  value_engineering: true
 };
 
 export interface ConsoleEnterpriseOrgsPanelProps {

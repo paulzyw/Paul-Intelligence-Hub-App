@@ -40,10 +40,15 @@ import {
 import { AiCreditDefinitionSection } from '../apps/revos/components/AiCreditDefinitionSection';
 import { ConsoleEnterpriseOrgsPanel } from '../apps/revos/components/ConsoleEnterpriseOrgsPanel';
 import { ConsoleOrgLicensesPanel } from '../apps/revos/components/ConsoleOrgLicensesPanel';
+import { FeatureAccessMatrixManager } from '../apps/revos/components/FeatureAccessMatrixManager';
+import { FeatureEntitlementsSelector } from '../apps/revos/components/FeatureEntitlementsSelector';
 import {
   BackendAdminIdentity,
+  FeatureMatrixRow,
   REVOS_FEATURE_OPTIONS,
   RevosAccountStatus,
+  getEffectiveFeaturesForRole,
+  getFeatureAccessMatrixBackend,
   inviteEnterpriseUserBackend,
   listIdentitiesBackend,
   provisionIdentityBackend,
@@ -115,10 +120,11 @@ const ROLE_CONFIG: Record<string, { label: string; description: string; colorCla
 };
 
 export function RevOSConsole() {
-  const { user } = useAuth();
+  const { user, refreshAuthContext } = useAuth();
 
   // Selected Function Sidebar state
   const [activeTab, setActiveTab] = useState<'users' | 'entitlements' | 'orgs' | 'licenses' | 'compliance'>('users');
+  const [liveMatrixRows, setLiveMatrixRows] = useState<FeatureMatrixRow[] | null>(null);
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 
   // Component states
@@ -151,7 +157,8 @@ export function RevOSConsole() {
       gtmos: true,
       lead_qualification: true,
       pipeline_assessment: true,
-      revenue_intelligence: true
+      revenue_intelligence: true,
+      value_engineering: true
     } as Record<EngineEntitlementKey, boolean>
   });
 
@@ -175,7 +182,8 @@ export function RevOSConsole() {
       gtmos: true,
       lead_qualification: true,
       pipeline_assessment: true,
-      revenue_intelligence: true
+      revenue_intelligence: true,
+      value_engineering: true
     } as Record<EngineEntitlementKey, boolean>
   });
   
@@ -190,6 +198,9 @@ export function RevOSConsole() {
   const [isActive, setIsActive] = useState(true);
   const [accountStatus, setAccountStatus] = useState<RevosAccountStatus>('active');
   const [entitlementOverrides, setEntitlementOverrides] = useState<Record<string, boolean>>({});
+  const [addEntitlementOverrides, setAddEntitlementOverrides] = useState<Record<string, boolean>>(() =>
+    getEffectiveFeaturesForRole('free_user')
+  );
   const [rpmLimit, setRpmLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpmLimit);
   const [rpdLimit, setRpdLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpdLimit);
   const [organizationType, setOrganizationType] = useState<'Personal' | 'Enterprise'>('Personal');
@@ -228,7 +239,7 @@ export function RevOSConsole() {
     setIsLoading(true);
     setActionError(null);
     try {
-      const [identitiesRes, entitlementRes, consumptionRes] = await Promise.all([
+      const [identitiesRes, entitlementRes, consumptionRes, matrixRes] = await Promise.all([
         listIdentitiesBackend().catch((err) => {
           console.warn('Failed to load identities:', err);
           return { identities: [], organizations: [] };
@@ -246,8 +257,15 @@ export function RevOSConsole() {
             by_organization_id: {} as Record<string, OrgAiCreditConsumptionEntry>,
             by_user_id: {} as Record<string, UserAiCreditConsumptionEntry>
           };
+        }),
+        getFeatureAccessMatrixBackend().catch((err) => {
+          console.warn('Failed to load feature matrix:', err);
+          return { features: [] as FeatureMatrixRow[], source: 'canonical' as const };
         })
       ]);
+      if (Array.isArray(matrixRes?.features) && matrixRes.features.length > 0) {
+        setLiveMatrixRows(matrixRes.features);
+      }
 
       const byOrg = consumptionRes?.by_organization_id || {};
       const byUser = consumptionRes?.by_user_id || {};
@@ -325,7 +343,8 @@ export function RevOSConsole() {
       gtmos: true,
       lead_qualification: true,
       pipeline_assessment: true,
-      revenue_intelligence: true
+      revenue_intelligence: true,
+      value_engineering: true
     };
     for (const ent of org.engine_entitlements || []) {
       engines[ent.engine_key] = ent.is_enabled;
@@ -440,7 +459,8 @@ export function RevOSConsole() {
         rpm_limit: Math.max(0, Math.round(rpmLimit)),
         rpd_limit: Math.max(0, Math.round(rpdLimit)),
         expiration_date: expirationDate ? expirationDate : null,
-        redirect_to: `${window.location.origin}/auth`
+        redirect_to: `${window.location.origin}/auth`,
+        entitlement_overrides: addEntitlementOverrides
       };
 
       if (isEnterpriseInvite) {
@@ -462,6 +482,7 @@ export function RevOSConsole() {
       setInviteByEmail(false);
       setOrganizationName('');
       setRole('free_user');
+      setAddEntitlementOverrides(getEffectiveFeaturesForRole('free_user', liveMatrixRows));
       setIsActive(true);
       setRpmLimit(DEFAULT_GEMINI_LIMITS.rpmLimit);
       setRpdLimit(DEFAULT_GEMINI_LIMITS.rpdLimit);
@@ -527,14 +548,11 @@ export function RevOSConsole() {
     setRole(targetUser.role);
     setIsActive(targetUser.is_active);
     setAccountStatus(targetUser.account_status || (targetUser.is_active ? 'active' : 'suspended'));
-    const initialOverrides: Record<string, boolean> = {};
-    for (const opt of REVOS_FEATURE_OPTIONS) {
-      if (targetUser.entitlement_overrides && opt.key in targetUser.entitlement_overrides) {
-        initialOverrides[opt.key] = Boolean(targetUser.entitlement_overrides[opt.key]);
-      } else if (opt.key === 'governance_console') {
-        initialOverrides[opt.key] = targetUser.role === 'super_admin' || targetUser.role === 'revos_admin';
-      } else {
-        initialOverrides[opt.key] = true;
+    const roleDefaults = getEffectiveFeaturesForRole(targetUser.role, liveMatrixRows);
+    const initialOverrides: Record<string, boolean> = { ...roleDefaults };
+    if (targetUser.entitlement_overrides) {
+      for (const [k, v] of Object.entries(targetUser.entitlement_overrides)) {
+        initialOverrides[k] = Boolean(v);
       }
     }
     setEntitlementOverrides(initialOverrides);
@@ -664,6 +682,7 @@ export function RevOSConsole() {
       setIsEditModalOpen(false);
       setSelectedUser(null);
       await loadUsers();
+      await refreshAuthContext();
     } catch (err: any) {
       setActionError(err.message || 'Error occurred while updating backend identity.');
     } finally {
@@ -1875,6 +1894,15 @@ export function RevOSConsole() {
                   userId={user?.id}
                   onDefinitionsUpdated={() => void loadData()}
                 />
+
+                <div className="mt-8">
+                  <FeatureAccessMatrixManager
+                    onMatrixSaved={() => {
+                      void loadData();
+                      void refreshAuthContext();
+                    }}
+                  />
+                </div>
               </div>
             )}
 
@@ -1959,7 +1987,11 @@ export function RevOSConsole() {
                 <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">System Role Authority</label>
                 <select
                   value={role}
-                  onChange={(e) => setRole(e.target.value)}
+                  onChange={(e) => {
+                    const nextRole = e.target.value;
+                    setRole(nextRole);
+                    setAddEntitlementOverrides(getEffectiveFeaturesForRole(nextRole, liveMatrixRows));
+                  }}
                   className="w-full px-3 py-2.5 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary focus:outline-none focus:border-accent capitalize"
                 >
                   {Object.entries(ROLE_CONFIG).map(([key, config]) => (
@@ -2062,6 +2094,14 @@ export function RevOSConsole() {
                 </label>
               </div>
 
+              {/* Categorized Feature Entitlements Auto-Wired to Role Matrix */}
+              <FeatureEntitlementsSelector
+                role={role}
+                entitlements={addEntitlementOverrides}
+                roleDefaults={getEffectiveFeaturesForRole(role, liveMatrixRows)}
+                onChange={setAddEntitlementOverrides}
+              />
+
               <div className="flex justify-end gap-3 pt-4 border-t border-border mt-6">
                 <button
                   type="button"
@@ -2140,7 +2180,11 @@ export function RevOSConsole() {
                     <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">System Role Authority</label>
                     <select
                       value={role}
-                      onChange={(e) => setRole(e.target.value)}
+                      onChange={(e) => {
+                        const nextRole = e.target.value;
+                        setRole(nextRole);
+                        setEntitlementOverrides(getEffectiveFeaturesForRole(nextRole, liveMatrixRows));
+                      }}
                       className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent capitalize"
                     >
                       {Object.entries(ROLE_CONFIG).map(([key, config]) => (
@@ -2566,28 +2610,13 @@ export function RevOSConsole() {
                   )}
                 </div>
 
-                {/* Feature Entitlements (3-column compact grid) */}
-                <div className="pt-2.5 border-t border-border/60">
-                  <span className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1.5">Feature Entitlements</span>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {REVOS_FEATURE_OPTIONS.map((feat) => (
-                      <label key={feat.key} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border/60 bg-bg-primary/50 cursor-pointer hover:border-accent/40">
-                        <input
-                          type="checkbox"
-                          checked={entitlementOverrides[feat.key] !== false}
-                          onChange={(e) =>
-                            setEntitlementOverrides((prev) => ({
-                              ...prev,
-                              [feat.key]: e.target.checked
-                            }))
-                          }
-                          className="w-3.5 h-3.5 rounded border-border text-accent focus:ring-accent bg-bg-primary"
-                        />
-                        <span className="text-[11px] font-medium text-text-primary">{feat.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
+                {/* Categorized Feature Entitlements Auto-Wired to Role Matrix */}
+                <FeatureEntitlementsSelector
+                  role={role}
+                  entitlements={entitlementOverrides}
+                  roleDefaults={getEffectiveFeaturesForRole(role, liveMatrixRows)}
+                  onChange={setEntitlementOverrides}
+                />
               </div>
 
               <div className="flex justify-end gap-2.5 px-5 py-3 border-t border-border/60 bg-bg-surface shrink-0">
@@ -2838,7 +2867,8 @@ export function RevOSConsole() {
                     { key: 'gtmos' as EngineEntitlementKey, label: 'GTM Strategy Engine (gtmos)' },
                     { key: 'lead_qualification' as EngineEntitlementKey, label: 'Lead Qualification' },
                     { key: 'pipeline_assessment' as EngineEntitlementKey, label: 'Pipeline Assessment' },
-                    { key: 'revenue_intelligence' as EngineEntitlementKey, label: 'Revenue Intelligence' }
+                    { key: 'revenue_intelligence' as EngineEntitlementKey, label: 'Revenue Intelligence' },
+                    { key: 'value_engineering' as EngineEntitlementKey, label: 'Value Engineering' }
                   ].map((eng) => (
                     <label
                       key={eng.key}
@@ -3080,7 +3110,8 @@ export function RevOSConsole() {
                     { key: 'gtmos' as EngineEntitlementKey, label: 'GTM Strategy Engine' },
                     { key: 'lead_qualification' as EngineEntitlementKey, label: 'Lead Qualification' },
                     { key: 'pipeline_assessment' as EngineEntitlementKey, label: 'Pipeline Assessment' },
-                    { key: 'revenue_intelligence' as EngineEntitlementKey, label: 'Revenue Intelligence' }
+                    { key: 'revenue_intelligence' as EngineEntitlementKey, label: 'Revenue Intelligence' },
+                    { key: 'value_engineering' as EngineEntitlementKey, label: 'Value Engineering' }
                   ].map((eng) => (
                     <label
                       key={eng.key}

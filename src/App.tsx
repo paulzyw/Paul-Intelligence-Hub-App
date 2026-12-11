@@ -114,7 +114,7 @@ export default function App() {
                   <Route 
                     path="admin" 
                     element={
-                      <ProtectedRoute allowedRoles={['super_admin']}>
+                      <ProtectedRoute allowedRoles={['revos_admin', 'super_admin']}>
                         <Admin />
                       </ProtectedRoute>
                     } 

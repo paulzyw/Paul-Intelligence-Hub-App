@@ -131,7 +131,7 @@ export const OrgSwitcherBar: React.FC = () => {
 
   return (
     <>
-      <div className="border-b border-border/80 bg-bg-primary/65 backdrop-blur-sm px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 relative z-30">
+      <div className="border-b border-border/80 bg-bg-primary/65 backdrop-blur-sm px-4 sm:px-6 md:pr-8 py-2.5 flex flex-wrap items-center justify-between gap-3 relative z-30">
         <div className="flex items-center gap-3 min-w-0 flex-wrap">
           <div className="relative" ref={dropdownRef}>
             <button

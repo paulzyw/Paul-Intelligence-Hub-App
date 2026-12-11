@@ -14,13 +14,15 @@ import {
   Lock,
   Command,
   Shield,
-  BrainCircuit
+  BrainCircuit,
+  Calculator
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { RevOSProvider, useRevOS } from './context/RevOSContext';
 import { GeminiQuotaNoticeToast } from './components/GeminiQuotaNoticeToast';
 import { OrgSwitcherBar } from './components/OrgSwitcherBar';
 import { FloatingUsageMonitor } from './dashboard/components/FloatingUsageMonitor';
+import { FeatureGate, useFeatureAccess } from './components/FeatureGate';
 
 function lazyWithRetry<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
@@ -93,6 +95,7 @@ const PipelineModule = lazyWithRetry(() => import('./pipeline/PipelineModule').t
 const RevOSConsole = lazyWithRetry(() => import('../../pages/RevOSConsole').then(m => ({ default: m.RevOSConsole })));
 const RevOSDashboardPage = lazyWithRetry(() => import('./dashboard/RevOSDashboardPage').then(m => ({ default: m.RevOSDashboardPage })));
 const RevenueIntelligenceModule = lazyWithRetry(() => import('./intelligence/RevenueIntelligenceModule').then(m => ({ default: m.RevenueIntelligenceModule })));
+const ValueEngineeringModule = lazyWithRetry(() => import('./value-engineering/ValueEngineeringModule').then(m => ({ default: m.ValueEngineeringModule })));
 const OrganizationWorkspaceSettings = lazyWithRetry(() => import('./settings/OrganizationWorkspaceSettings').then(m => ({ default: m.OrganizationWorkspaceSettings })));
 
 const EngineEntitlementGate = ({
@@ -133,6 +136,7 @@ const navigation = [
   { name: 'Lead Qualification', path: 'leads', icon: UserCheck },
   { name: 'Pipeline Assessment', path: 'pipeline', icon: PieChart },
   { name: 'Revenue Intelligence', path: 'revenue-intelligence', icon: BrainCircuit },
+  { name: 'Value Engineering', path: 'value-engineering', icon: Calculator },
   { name: 'Settings', path: 'settings', icon: Settings },
 ];
 
@@ -149,6 +153,12 @@ function RevOSContent() {
   } = useRevOS();
   const currentPath = location.pathname.split('/').pop();
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
+  const revIntelAccess = useFeatureAccess('REV-000');
+  const consoleAccess = useFeatureAccess('PA-002');
+  const showGovernanceLink =
+    profile?.role === 'super_admin' ||
+    profile?.role === 'revos_admin' ||
+    consoleAccess.isAllowed;
 
   if (isLoading) {
     return (
@@ -278,7 +288,7 @@ function RevOSContent() {
             <nav className="space-y-1">
               {navigation.map((item) => {
                 const isActive = (item.path === '' && (currentPath === 'revos' || currentPath === '')) || currentPath === item.path;
-                return (
+                const navLink = (
                   <Link
                     key={item.name}
                     to={item.path === '' ? '/product/revos' : `/product/revos/${item.path}`}
@@ -298,9 +308,17 @@ function RevOSContent() {
                     {isSidebarExpanded && isActive && <ChevronRight className="ml-auto h-4 w-4 shrink-0" />}
                   </Link>
                 );
+                if (item.path === 'revenue-intelligence') {
+                  return (
+                    <FeatureGate key={item.name} featureId="REV-000" block>
+                      {navLink}
+                    </FeatureGate>
+                  );
+                }
+                return navLink;
               })}
 
-              {profile?.role === 'super_admin' && (
+              {showGovernanceLink && (
                 <div className={cn("pt-4 border-t border-border/60", isSidebarExpanded ? "mt-6" : "mt-4")}>
                   {isSidebarExpanded ? (
                     <p className="text-[9px] uppercase tracking-[0.2em] font-extrabold text-accent/60 mb-2 px-3 truncate">
@@ -309,22 +327,24 @@ function RevOSContent() {
                   ) : (
                     <div className="h-px bg-border/20 my-2" />
                   )}
-                  <Link
-                    to="/product/revos/console"
-                    title={!isSidebarExpanded ? "Governance Console" : undefined}
-                    className={cn(
-                      "flex items-center font-extrabold rounded-xl transition-all border",
-                      isSidebarExpanded ? "gap-3 px-3 py-2.5 text-xs sm:text-sm" : "justify-center p-3",
-                      currentPath === 'console' 
-                        ? "bg-accent border-accent text-black shadow-lg shadow-accent/20" 
-                        : "text-accent border-accent/20 bg-accent/5 hover:bg-accent/15 hover:text-text-hero-primary"
-                    )}
-                  >
-                    <Shield size={14} className="shrink-0 text-accent" />
-                    {isSidebarExpanded && (
-                      <span className="animate-in fade-in duration-200 truncate">Governance Console</span>
-                    )}
-                  </Link>
+                  <FeatureGate featureId="PA-002" block>
+                    <Link
+                      to="/product/revos/console"
+                      title={!isSidebarExpanded ? "Governance Console" : undefined}
+                      className={cn(
+                        "flex items-center font-extrabold rounded-xl transition-all border",
+                        isSidebarExpanded ? "gap-3 px-3 py-2.5 text-xs sm:text-sm" : "justify-center p-3",
+                        currentPath === 'console' 
+                          ? "bg-accent border-accent text-black shadow-lg shadow-accent/20" 
+                          : "text-accent border-accent/20 bg-accent/5 hover:bg-accent/15 hover:text-text-hero-primary"
+                      )}
+                    >
+                      <Shield size={14} className="shrink-0 text-accent" />
+                      {isSidebarExpanded && (
+                        <span className="animate-in fade-in duration-200 truncate">Governance Console</span>
+                      )}
+                    </Link>
+                  </FeatureGate>
                 </div>
               )}
             </nav>
@@ -346,7 +366,7 @@ function RevOSContent() {
               <div className="h-6 w-6 rounded bg-accent flex items-center justify-center text-black font-bold text-xs mr-1 shrink-0">R</div>
               {navigation.map((item) => {
                 const isActive = (item.path === '' && (currentPath === 'revos' || currentPath === '')) || currentPath === item.path;
-                return (
+                const mobileLink = (
                   <Link
                     key={item.name}
                     to={item.path === '' ? '/product/revos' : `/product/revos/${item.path}`}
@@ -361,21 +381,31 @@ function RevOSContent() {
                     <span>{item.name}</span>
                   </Link>
                 );
+                if (item.path === 'revenue-intelligence') {
+                  return (
+                    <FeatureGate key={item.name} featureId="REV-000" asInline>
+                      {mobileLink}
+                    </FeatureGate>
+                  );
+                }
+                return mobileLink;
               })}
 
-              {profile?.role === 'super_admin' && (
-                <Link
-                  to="/product/revos/console"
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider rounded-lg transition-all border shrink-0",
-                    currentPath === 'console' 
-                      ? "bg-accent border-accent text-black shadow-md shadow-accent/10" 
-                      : "text-accent border-accent/20 bg-accent/5"
-                  )}
-                >
-                  <Shield className="h-3.5 w-3.5 shrink-0 text-accent" />
-                  <span>Console</span>
-                </Link>
+              {showGovernanceLink && (
+                <FeatureGate featureId="PA-002" asInline>
+                  <Link
+                    to="/product/revos/console"
+                    className={cn(
+                      "flex items-center gap-1.5 px-3 py-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider rounded-lg transition-all border shrink-0",
+                      currentPath === 'console' 
+                        ? "bg-accent border-accent text-black shadow-md shadow-accent/10" 
+                        : "text-accent border-accent/20 bg-accent/5"
+                    )}
+                  >
+                    <Shield className="h-3.5 w-3.5 shrink-0 text-accent" />
+                    <span>Console</span>
+                  </Link>
+                </FeatureGate>
               )}
             </div>
           </div>
@@ -463,9 +493,21 @@ function RevOSContent() {
                         <EngineEntitlementGate
                           engineKey="revenue_intelligence"
                           engineLabel="Revenue Intelligence"
-                          enabled={engineEntitlements.revenue_intelligence !== false}
+                          enabled={engineEntitlements.revenue_intelligence !== false && revIntelAccess.isAllowed}
                         >
                           <RevenueIntelligenceModule />
+                        </EngineEntitlementGate>
+                      }
+                    />
+                    <Route
+                      path="value-engineering/*"
+                      element={
+                        <EngineEntitlementGate
+                          engineKey="value_engineering"
+                          engineLabel="Value Engineering"
+                          enabled={engineEntitlements.value_engineering !== false}
+                        >
+                          <ValueEngineeringModule />
                         </EngineEntitlementGate>
                       }
                     />
@@ -473,14 +515,14 @@ function RevOSContent() {
                     <Route 
                       path="console/*" 
                       element={
-                        profile?.role === 'super_admin' ? (
+                        (consoleAccess.isAllowed || profile?.role === 'super_admin') ? (
                           <RevOSConsole />
                         ) : (
                           <div className="p-8 sm:p-12 text-center bg-bg-surface border border-red-500/20 rounded-2xl max-w-md mx-auto my-12 animate-in fade-in">
                             <Lock className="h-10 w-10 text-red-500 mx-auto mb-4 animate-bounce" />
                             <h3 className="text-lg font-black text-red-200">System Elevation Required</h3>
                             <p className="text-xs text-text-secondary mt-1.5 max-w-sm mx-auto leading-relaxed">
-                              This controller is exclusively restricted to super administrators of the system directory.
+                              {consoleAccess.tooltipMessage || 'This controller is exclusively restricted to super administrators of the system directory.'}
                             </p>
                           </div>
                         )

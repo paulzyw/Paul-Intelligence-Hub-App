@@ -37,6 +37,7 @@ import {
   resolveAuthenticatedRevOSUserId,
 } from '../../utils/userIsolation';
 import { verifyRecordAccessRpc } from '../../utils/visibilityScope';
+import { FeatureGate } from '../../components/FeatureGate';
 
 interface MQL_QualificationResultProps {
   result: MQLQualificationResult;
@@ -469,23 +470,25 @@ export const MQL_QualificationResult: React.FC<MQL_QualificationResultProps> = (
                 A comprehensive evaluation of user findings comparing semantic evidence directly against Expected Positive/Negative Indicators.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setAuditExpanded(!auditExpanded)}
-              className="px-3.5 py-2 hover:bg-bg-primary border border-border text-text-secondary hover:text-text-primary rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors flex items-center gap-1.5 shrink-0 select-none font-sans"
-            >
-              {auditExpanded ? (
-                <>
-                  Fold Section
-                  <ChevronUp className="w-4 h-4" />
-                </>
-              ) : (
-                <>
-                  Unfold Section
-                  <ChevronDown className="w-4 h-4" />
-                </>
-              )}
-            </button>
+            <FeatureGate featureId="LEAD-001">
+              <button
+                type="button"
+                onClick={() => setAuditExpanded(!auditExpanded)}
+                className="px-3.5 py-2 hover:bg-bg-primary border border-border text-text-secondary hover:text-text-primary rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors flex items-center gap-1.5 shrink-0 select-none font-sans"
+              >
+                {auditExpanded ? (
+                  <>
+                    Fold Section
+                    <ChevronUp className="w-4 h-4" />
+                  </>
+                ) : (
+                  <>
+                    Unfold Section
+                    <ChevronDown className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </FeatureGate>
           </div>
           
           {auditExpanded && (

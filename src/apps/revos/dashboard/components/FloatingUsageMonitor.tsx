@@ -345,7 +345,7 @@ export const FloatingUsageMonitor: React.FC = () => {
           >
             {/* Header */}
             <div className="relative flex items-center justify-center mb-1">
-              <h2 className="text-[13px] font-bold tracking-tight text-slate-900 dark:text-white">
+              <h2 className="text-[18px] font-bold mt-3 mb-5 tracking-tight text-slate-900 dark:text-white">
                 Usage Monitoring
               </h2>
               <button
@@ -569,7 +569,7 @@ export const FloatingUsageMonitor: React.FC = () => {
                   <div
                     className={`h-full transition-all duration-300 ${getMiniBarColor(
                       rpdPct,
-                      'bg-amber-500',
+                      'bg-accent',
                       rpdBlocked
                     )}`}
                     style={{ width: `${usageLoading ? 0 : rpdPct}%` }}
@@ -599,7 +599,7 @@ export const FloatingUsageMonitor: React.FC = () => {
                   item.used !== null &&
                   item.entitled > 0 &&
                   item.used >= item.entitled;
-                const fillClass = atLimit ? 'bg-red-500' : 'bg-[#ED8936]';
+                const fillClass = atLimit ? 'bg-red-500' : 'bg-accent';
                 const usedLabel = usageLoading
                   ? '—'
                   : item.used === null
