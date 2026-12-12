@@ -235,7 +235,7 @@ const enforceGeminiQuotaAccess = async (
     try {
       const { data: revosProfile, error: rpErr } = await supabase
         .from('revos_profiles')
-        .select('is_active, account_status, expiration_date, rpm_limit, rpd_limit, org_id, organization_type')
+        .select('is_active, account_status, expiration_date, rpm_limit, rpd_limit, ai_credit_monthly_limit, org_id, organization_type')
         .eq('id', uid)
         .maybeSingle();
 
@@ -325,7 +325,8 @@ const enforceGeminiQuotaAccess = async (
         } else if (
           orgSubscription &&
           (['suspended', 'expired', 'canceled'].includes(String(orgSubscription.status || '')) ||
-            (orgSubscription.expires_at && new Date(orgSubscription.expires_at).getTime() < Date.now()))
+            (orgSubscription.expires_at &&
+              getPtCalendarDateStr(new Date()) > String(orgSubscription.expires_at).slice(0, 10)))
         ) {
           verdict = {
             allowed: false,
@@ -358,19 +359,44 @@ const enforceGeminiQuotaAccess = async (
             orgSubscription.ai_credit_reset_month &&
             orgSubscription.ai_credit_reset_month !== currentPtMonth
           );
-          const creditPool = Number(orgSubscription.org_ai_credit_pool ?? 0);
+          const creditPool = Number(orgSubscription.org_ai_credit_pool ?? revosProfile.ai_credit_monthly_limit ?? 0);
           const creditsUsed = isStaleMonth ? 0 : Number(orgSubscription.org_ai_credits_used ?? 0);
-          if (creditPool > 0 && creditsUsed >= creditPool) {
+          if (creditPool <= 0 || creditsUsed >= creditPool) {
             verdict = {
               allowed: false,
               http_status: 429,
               code: 'QUOTA_EXCEEDED',
               limit_type: 'ai_credit_pool',
+              scope: 'organization_pool',
               used: creditsUsed,
               limit: creditPool,
               message: `Organization AI credit pool exhausted (${creditsUsed} / ${creditPool} credits used). Contact your RevOS administrator to expand your pool.`
             };
           }
+        }
+      }
+
+      if (!verdict && orgType !== 'Enterprise') {
+        const currentPtMonth = getPtCalendarDateStr(new Date()).slice(0, 7);
+        const isStaleMonth = Boolean(
+          orgSubscription?.ai_credit_reset_month &&
+          orgSubscription.ai_credit_reset_month !== currentPtMonth
+        );
+        const creditPool = Number(
+          revosProfile.ai_credit_monthly_limit ?? orgSubscription?.org_ai_credit_pool ?? 100
+        );
+        const creditsUsed = isStaleMonth ? 0 : Number(orgSubscription?.org_ai_credits_used ?? 0);
+        if (creditPool <= 0 || creditsUsed >= creditPool) {
+          verdict = {
+            allowed: false,
+            http_status: 429,
+            code: 'QUOTA_EXCEEDED',
+            limit_type: 'ai_credit_pool',
+            scope: 'personal',
+            used: creditsUsed,
+            limit: creditPool,
+            message: `Monthly AI Credit quota exhausted (${creditsUsed} / ${creditPool} credits used). Contact your RevOS administrator or wait for the monthly PST reset.`
+          };
         }
       }
 
@@ -771,7 +797,7 @@ const verifyRevosAuthorizationChain = async (
         isEngineFeature &&
         sub &&
         (['suspended', 'expired', 'canceled'].includes(String(sub.status || '')) ||
-          (sub.expires_at && new Date(sub.expires_at).getTime() < Date.now()))
+          (sub.expires_at && getPtCalendarDateStr(new Date()) > String(sub.expires_at).slice(0, 10)))
       ) {
         return {
           authorized: false,

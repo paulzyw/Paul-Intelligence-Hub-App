@@ -203,6 +203,381 @@ export const getEffectiveFeaturesForRole = (
   return result;
 };
 
+export type ValidPeriodMode = 'fixed_days' | 'purchased_period' | 'configurable';
+export type EntitlementCategory =
+  | 'AI Credits'
+  | 'Engine Quantities'
+  | 'Seats & Retention'
+  | 'Rate Limits'
+  | 'Subscription Period';
+
+export interface EntitlementCatalogItem {
+  id: string;
+  entitlement_key: string;
+  entitlement_name: string;
+  category: EntitlementCategory;
+  value_type: 'numeric' | 'integer' | 'period';
+  seat_scalable: boolean;
+  unit_label: string;
+  display_order: number;
+  description: string;
+}
+
+export interface EntitlementMatrixCellValue {
+  numeric_value: number | null;
+  period_mode: ValidPeriodMode | null;
+  period_days: number | null;
+  period_label: string | null;
+}
+
+export interface EntitlementMatrixRow extends EntitlementCatalogItem {
+  roles: Record<string, EntitlementMatrixCellValue>;
+}
+
+export interface ResolvedRoleEntitlementDefaults {
+  role: string;
+  seats: number;
+  monthly_ai_credits: number;
+  gtmos_campaigns_quantity: number;
+  leads_quantity: number;
+  pipeline_opportunities_quantity: number;
+  ve_business_case_quantity: number;
+  user_seats: number;
+  data_retention_days: number;
+  rpm_limit: number;
+  rpd_limit: number;
+  valid_period_mode: ValidPeriodMode;
+  valid_period_days: number | null;
+  valid_period_label: string;
+  suggested_expiration_date: string | null;
+}
+
+export const CANONICAL_ENTITLEMENT_CATALOG: EntitlementCatalogItem[] = [
+  {
+    id: 'ENT-001',
+    entitlement_key: 'monthly_ai_credits',
+    entitlement_name: 'Monthly AI Credits',
+    category: 'AI Credits',
+    value_type: 'numeric',
+    seat_scalable: true,
+    unit_label: 'credits/mo',
+    display_order: 1,
+    description: 'Monthly AI Credit allowance (auto-scales per Purchased Seat for Enterprise)'
+  },
+  {
+    id: 'ENT-002',
+    entitlement_key: 'gtmos_campaigns_quantity',
+    entitlement_name: 'GTMOS Campaigns Quantity',
+    category: 'Engine Quantities',
+    value_type: 'integer',
+    seat_scalable: true,
+    unit_label: 'campaigns',
+    display_order: 2,
+    description: 'Maximum active GTMOS strategy campaigns (auto-scales per Purchased Seat for Enterprise)'
+  },
+  {
+    id: 'ENT-003',
+    entitlement_key: 'leads_quantity',
+    entitlement_name: 'Leads Quantity (MQL/SQL/OQ)',
+    category: 'Engine Quantities',
+    value_type: 'integer',
+    seat_scalable: true,
+    unit_label: 'leads',
+    display_order: 3,
+    description: 'Maximum qualified lead records across MQL/SQL/OQ (auto-scales per Purchased Seat for Enterprise)'
+  },
+  {
+    id: 'ENT-004',
+    entitlement_key: 'pipeline_opportunities_quantity',
+    entitlement_name: 'Pipeline Opportunities Quantity',
+    category: 'Engine Quantities',
+    value_type: 'integer',
+    seat_scalable: true,
+    unit_label: 'opportunities',
+    display_order: 4,
+    description: 'Maximum active pipeline opportunities (auto-scales per Purchased Seat for Enterprise)'
+  },
+  {
+    id: 'ENT-005',
+    entitlement_key: 've_business_case_quantity',
+    entitlement_name: 'VE-Business Case Quantity',
+    category: 'Engine Quantities',
+    value_type: 'integer',
+    seat_scalable: true,
+    unit_label: 'cases',
+    display_order: 5,
+    description: 'Maximum Value Engineering business cases (auto-scales per Purchased Seat for Enterprise)'
+  },
+  {
+    id: 'ENT-006',
+    entitlement_key: 'user_seats',
+    entitlement_name: 'User Seats',
+    category: 'Seats & Retention',
+    value_type: 'integer',
+    seat_scalable: false,
+    unit_label: 'seats',
+    display_order: 6,
+    description: 'Baseline provisioned user seats per account (Enterprise scales via Purchased Seats)'
+  },
+  {
+    id: 'ENT-007',
+    entitlement_key: 'data_retention_days',
+    entitlement_name: 'Data Retention Days After Expiration',
+    category: 'Seats & Retention',
+    value_type: 'integer',
+    seat_scalable: false,
+    unit_label: 'days',
+    display_order: 7,
+    description: 'Grace period in days before expired workspace records are purged (flat)'
+  },
+  {
+    id: 'ENT-008',
+    entitlement_key: 'rpm_limit',
+    entitlement_name: 'RPM',
+    category: 'Rate Limits',
+    value_type: 'integer',
+    seat_scalable: false,
+    unit_label: 'req/min',
+    display_order: 8,
+    description: 'Requests per minute Gemini API rate limit (flat)'
+  },
+  {
+    id: 'ENT-009',
+    entitlement_key: 'rpd_limit',
+    entitlement_name: 'RPD',
+    category: 'Rate Limits',
+    value_type: 'integer',
+    seat_scalable: false,
+    unit_label: 'req/day',
+    display_order: 9,
+    description: 'Requests per day Gemini API rate limit (flat)'
+  },
+  {
+    id: 'ENT-010',
+    entitlement_key: 'valid_period',
+    entitlement_name: 'Valid Period',
+    category: 'Subscription Period',
+    value_type: 'period',
+    seat_scalable: false,
+    unit_label: 'validity',
+    display_order: 10,
+    description: 'Initial validity rule (Free: fixed 7 days; Paid/Super Paid/Enterprise: Purchased Period; Admins/Partners: Configurable)'
+  }
+];
+
+const numEntCell = (val: number): EntitlementMatrixCellValue => ({
+  numeric_value: val,
+  period_mode: null,
+  period_days: null,
+  period_label: null
+});
+
+const periodEntCell = (
+  mode: ValidPeriodMode,
+  days: number | null,
+  label: string
+): EntitlementMatrixCellValue => ({
+  numeric_value: null,
+  period_mode: mode,
+  period_days: days,
+  period_label: label
+});
+
+export const CANONICAL_ROLE_ENTITLEMENT_MATRIX: Record<string, Record<string, EntitlementMatrixCellValue>> = {
+  free_user: {
+    'ENT-001': numEntCell(100),
+    'ENT-002': numEntCell(1),
+    'ENT-003': numEntCell(5),
+    'ENT-004': numEntCell(2),
+    'ENT-005': numEntCell(1),
+    'ENT-006': numEntCell(1),
+    'ENT-007': numEntCell(7),
+    'ENT-008': numEntCell(1),
+    'ENT-009': numEntCell(20),
+    'ENT-010': periodEntCell('fixed_days', 7, 'One Week')
+  },
+  paid_user: {
+    'ENT-001': numEntCell(500),
+    'ENT-002': numEntCell(10),
+    'ENT-003': numEntCell(50),
+    'ENT-004': numEntCell(20),
+    'ENT-005': numEntCell(5),
+    'ENT-006': numEntCell(1),
+    'ENT-007': numEntCell(7),
+    'ENT-008': numEntCell(3),
+    'ENT-009': numEntCell(50),
+    'ENT-010': periodEntCell('purchased_period', null, 'Purchased Period')
+  },
+  super_paid_user: {
+    'ENT-001': numEntCell(1000),
+    'ENT-002': numEntCell(20),
+    'ENT-003': numEntCell(100),
+    'ENT-004': numEntCell(50),
+    'ENT-005': numEntCell(20),
+    'ENT-006': numEntCell(1),
+    'ENT-007': numEntCell(7),
+    'ENT-008': numEntCell(6),
+    'ENT-009': numEntCell(50),
+    'ENT-010': periodEntCell('purchased_period', null, 'Purchased Period')
+  },
+  enterprise_user: {
+    'ENT-001': numEntCell(1500),
+    'ENT-002': numEntCell(30),
+    'ENT-003': numEntCell(200),
+    'ENT-004': numEntCell(100),
+    'ENT-005': numEntCell(30),
+    'ENT-006': numEntCell(1),
+    'ENT-007': numEntCell(21),
+    'ENT-008': numEntCell(6),
+    'ENT-009': numEntCell(50),
+    'ENT-010': periodEntCell('purchased_period', null, 'Purchased Period')
+  },
+  strategic_partner: {
+    'ENT-001': numEntCell(1000),
+    'ENT-002': numEntCell(20),
+    'ENT-003': numEntCell(100),
+    'ENT-004': numEntCell(50),
+    'ENT-005': numEntCell(20),
+    'ENT-006': numEntCell(1),
+    'ENT-007': numEntCell(7),
+    'ENT-008': numEntCell(6),
+    'ENT-009': numEntCell(50),
+    'ENT-010': periodEntCell('configurable', null, 'Configurable')
+  },
+  revos_admin: {
+    'ENT-001': numEntCell(1000),
+    'ENT-002': numEntCell(20),
+    'ENT-003': numEntCell(100),
+    'ENT-004': numEntCell(50),
+    'ENT-005': numEntCell(20),
+    'ENT-006': numEntCell(1),
+    'ENT-007': numEntCell(7),
+    'ENT-008': numEntCell(15),
+    'ENT-009': numEntCell(500),
+    'ENT-010': periodEntCell('configurable', null, 'Configurable')
+  },
+  super_admin: {
+    'ENT-001': numEntCell(1000),
+    'ENT-002': numEntCell(20),
+    'ENT-003': numEntCell(100),
+    'ENT-004': numEntCell(50),
+    'ENT-005': numEntCell(20),
+    'ENT-006': numEntCell(1),
+    'ENT-007': numEntCell(7),
+    'ENT-008': numEntCell(15),
+    'ENT-009': numEntCell(500),
+    'ENT-010': periodEntCell('configurable', null, 'Configurable')
+  }
+};
+
+export const getPtTodayDateString = (date: Date = new Date()): string => {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+};
+
+export const addDaysToPtDateString = (baseDateStr: string, days: number): string => {
+  const baseMs = Date.parse(`${baseDateStr}T00:00:00Z`);
+  if (!Number.isFinite(baseMs)) return baseDateStr;
+  return new Date(baseMs + Math.round(days) * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+};
+
+export const computeRoleDefaultExpirationDate = (
+  role: string,
+  liveMatrixRows?: EntitlementMatrixRow[] | null
+): string | null => {
+  const normRole = (role || 'free_user').toLowerCase().trim();
+  const livePeriodRow = liveMatrixRows?.find((r) => r.id === 'ENT-010');
+  const cell =
+    livePeriodRow?.roles?.[normRole] ||
+    CANONICAL_ROLE_ENTITLEMENT_MATRIX[normRole]?.['ENT-010'] ||
+    CANONICAL_ROLE_ENTITLEMENT_MATRIX.free_user['ENT-010'];
+
+  if (cell?.period_mode === 'fixed_days' && cell.period_days && cell.period_days > 0) {
+    return addDaysToPtDateString(getPtTodayDateString(), cell.period_days);
+  }
+  return null;
+};
+
+export const getEffectiveEntitlementsForRole = (
+  role: string,
+  liveMatrixRows?: EntitlementMatrixRow[] | null,
+  purchasedSeats = 1
+): ResolvedRoleEntitlementDefaults => {
+  const normRole = (role || 'free_user').toLowerCase().trim();
+  const canonical =
+    CANONICAL_ROLE_ENTITLEMENT_MATRIX[normRole] || CANONICAL_ROLE_ENTITLEMENT_MATRIX.free_user;
+  const seats = Math.max(1, Math.round(Number(purchasedSeats) || 1));
+  const scale = normRole === 'enterprise_user' ? seats : 1;
+
+  const liveById = new Map<string, EntitlementMatrixCellValue>();
+  if (Array.isArray(liveMatrixRows)) {
+    for (const row of liveMatrixRows) {
+      if (row?.id && row.roles && row.roles[normRole]) {
+        liveById.set(row.id, row.roles[normRole]);
+      }
+    }
+  }
+
+  const getNum = (id: string, fallback: number, seatScalable: boolean): number => {
+    const cell = liveById.get(id) || canonical[id];
+    const base =
+      cell?.numeric_value !== null && cell?.numeric_value !== undefined && Number.isFinite(Number(cell.numeric_value))
+        ? Number(cell.numeric_value)
+        : fallback;
+    return Math.max(0, base) * (seatScalable ? scale : 1);
+  };
+
+  const periodCell = liveById.get('ENT-010') || canonical['ENT-010'];
+  const validPeriodMode: ValidPeriodMode =
+    periodCell?.period_mode === 'fixed_days' ||
+    periodCell?.period_mode === 'purchased_period' ||
+    periodCell?.period_mode === 'configurable'
+      ? periodCell.period_mode
+      : 'configurable';
+  const validPeriodDays =
+    validPeriodMode === 'fixed_days' && periodCell?.period_days && periodCell.period_days > 0
+      ? Math.round(periodCell.period_days)
+      : null;
+  const validPeriodLabel =
+    periodCell?.period_label ||
+    (validPeriodMode === 'fixed_days'
+      ? validPeriodDays === 7
+        ? 'One Week'
+        : `${validPeriodDays || 7} Days`
+      : validPeriodMode === 'purchased_period'
+        ? 'Purchased Period'
+        : 'Configurable');
+
+  return {
+    role: normRole,
+    seats: normRole === 'enterprise_user' ? seats : Math.max(1, Math.round(getNum('ENT-006', 1, false))),
+    monthly_ai_credits: getNum('ENT-001', 100, true),
+    gtmos_campaigns_quantity: Math.round(getNum('ENT-002', 1, true)),
+    leads_quantity: Math.round(getNum('ENT-003', 5, true)),
+    pipeline_opportunities_quantity: Math.round(getNum('ENT-004', 2, true)),
+    ve_business_case_quantity: Math.round(getNum('ENT-005', 1, true)),
+    user_seats: normRole === 'enterprise_user' ? seats : Math.max(1, Math.round(getNum('ENT-006', 1, false))),
+    data_retention_days: Math.max(1, Math.round(getNum('ENT-007', 7, false))),
+    rpm_limit: Math.round(getNum('ENT-008', 1, false)),
+    rpd_limit: Math.round(getNum('ENT-009', 20, false)),
+    valid_period_mode: validPeriodMode,
+    valid_period_days: validPeriodDays,
+    valid_period_label: validPeriodLabel,
+    suggested_expiration_date:
+      validPeriodMode === 'fixed_days' && validPeriodDays && validPeriodDays > 0
+        ? addDaysToPtDateString(getPtTodayDateString(), validPeriodDays)
+        : null
+  };
+};
+
 export interface BackendSessionContext {
   status: string;
   profile: {
@@ -221,6 +596,9 @@ export interface BackendSessionContext {
     rpm_limit: number;
     rpd_limit: number;
     ai_credit_monthly_limit?: number;
+    ai_credits_consumed?: number;
+    input_token_per_month?: number;
+    output_token_per_month?: number;
     gtmos_campaigns_quantity?: number;
     leads_quantity?: number;
     pipeline_opportunities_quantity?: number;
@@ -502,4 +880,56 @@ export const restoreCanonicalFeatureMatrixBackend = async (): Promise<{
 }> => {
   return invokeAuthAdmin('restore-canonical-feature-matrix');
 };
+
+export const getEntitlementAccessMatrixBackend = async (): Promise<{
+  entitlements: EntitlementMatrixRow[];
+  source: 'database' | 'canonical';
+}> => {
+  return invokeAuthAdmin('get-entitlement-access-matrix');
+};
+
+export const updateEntitlementAccessMatrixBackend = async (
+  updates: Array<{
+    role: string;
+    entitlement_id: string;
+    numeric_value?: number | null;
+    period_mode?: ValidPeriodMode | null;
+    period_days?: number | null;
+    period_label?: string | null;
+  }>
+): Promise<{ status: string; updated_count: number }> => {
+  return invokeAuthAdmin('update-entitlement-access-matrix', { updates });
+};
+
+export const restoreCanonicalEntitlementMatrixBackend = async (): Promise<{
+  status: string;
+  restored_count: number;
+}> => {
+  return invokeAuthAdmin('restore-canonical-entitlement-matrix');
+};
+
+export const checkRevosQuantityQuotaBackend = async (
+  resourceKey:
+    | 'gtmos_campaigns_quantity'
+    | 'leads_quantity'
+    | 'pipeline_opportunities_quantity'
+    | 've_business_case_quantity',
+  organizationId?: string | null,
+  delta = 1
+): Promise<{
+  allowed: boolean;
+  http_status: number;
+  code: string;
+  used: number;
+  limit: number;
+  remaining?: number;
+  message?: string;
+}> => {
+  return invokeAuthAdmin('check-quantity-quota', {
+    resource_key: resourceKey,
+    ...(organizationId ? { organization_id: organizationId } : {}),
+    delta
+  });
+};
+
 

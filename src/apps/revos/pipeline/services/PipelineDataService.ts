@@ -26,6 +26,7 @@ import {
   CreatedOpportunityContextPayload
 } from '../../types/pipeline';
 import { PipelineConfigService } from './PipelineConfigService';
+import { checkRevosQuantityQuotaBackend } from '../../services/authAdminService';
 import { parseLegacyLocationToCountryAndState } from '../../leads/constants/countries';
 import {
   getActiveRevOSOrganizationId,
@@ -3746,6 +3747,19 @@ export class PipelineDataService {
       : { data: null };
     const effectiveCreatedBy = (existingCreatedRow as any)?.created_by || preservedCreatedBy || activeUserId;
     const effectiveOrgId = (existingCreatedRow as any)?.org_id || activeOrgId;
+    if (isNew) {
+      const quotaRes = await checkRevosQuantityQuotaBackend(
+        'pipeline_opportunities_quantity',
+        effectiveOrgId,
+        1
+      );
+      if (!quotaRes.allowed) {
+        throw new Error(
+          quotaRes.message ||
+            `Pipeline opportunities quota exceeded (${quotaRes.used} / ${quotaRes.limit}).`
+        );
+      }
+    }
     const defaultOwnership = isNew
       ? await this.resolveActiveMembershipOwnership(activeUserId, effectiveOrgId)
       : {

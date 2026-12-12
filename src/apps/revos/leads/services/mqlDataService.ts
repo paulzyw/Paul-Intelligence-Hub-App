@@ -8,6 +8,7 @@ import {
   RevOSVisibilityScope,
   verifyRecordAccessRpc
 } from '../../utils/visibilityScope';
+import { checkRevosQuantityQuotaBackend } from '../../services/authAdminService';
 
 const isTransientFetchError = (err: any): boolean => {
   const msg = String(err?.message || err || '').toLowerCase();
@@ -195,6 +196,13 @@ export class MQLDataService {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) throw new Error('Authentication required to create lead.');
     const activeOrgId = getActiveRevOSOrganizationId();
+    const quotaRes = await checkRevosQuantityQuotaBackend('leads_quantity', activeOrgId, 1);
+    if (!quotaRes.allowed) {
+      throw new Error(
+        quotaRes.message ||
+          `Leads quantity quota exceeded (${quotaRes.used} / ${quotaRes.limit}).`
+      );
+    }
     const ownership = await this.resolveActiveMembershipOwnership(userId, activeOrgId);
     const scopedLead = {
       ...lead,
@@ -230,6 +238,19 @@ export class MQLDataService {
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) throw new Error('Authentication required to import leads.');
     const activeOrgId = getActiveRevOSOrganizationId();
+    if (leads.length > 0) {
+      const quotaRes = await checkRevosQuantityQuotaBackend(
+        'leads_quantity',
+        activeOrgId,
+        leads.length
+      );
+      if (!quotaRes.allowed) {
+        throw new Error(
+          quotaRes.message ||
+            `Leads quantity quota exceeded (${quotaRes.used} / ${quotaRes.limit}). Cannot import ${leads.length} lead(s).`
+        );
+      }
+    }
     const ownership = await this.resolveActiveMembershipOwnership(userId, activeOrgId);
     const scopedLeads = leads.map((lead) => ({
       ...lead,

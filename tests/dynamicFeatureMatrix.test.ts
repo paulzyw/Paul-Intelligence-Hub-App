@@ -711,3 +711,97 @@ test('gtmos-api, lead-qualification, pipeline-assessment, and revenue-intelligen
     assert.equal(paidRiUnlocked.status, 200);
   }
 });
+
+test('Provision Enterprise Org wires non-Platform-Admin Feature Matrix and Workspace Settings shows folded entitled categories only', async () => {
+  // 1. Backend create-enterprise-organization derives engine_entitlements, syncs non-PA overrides, and blocks PA-001/PA-002 escalation
+  const harness = createMatrixHarness('supabase/functions/revos-auth-admin/index.ts', {
+    authUsers: {
+      'hdr.payload.super': { id: 'u-super', email: 'super@revos.io' }
+    },
+    db: {
+      profiles: [{ id: 'u-super', email: 'super@revos.io', role: 'super_admin' }],
+      revos_profiles: [
+        { id: 'u-super', role: 'super_admin', is_active: true, account_status: 'active', organization_type: 'Personal' }
+      ],
+      organization_roles: [
+        { id: 'role-owner', organization_id: null, role_key: 'org_owner' },
+        { id: 'role-admin', organization_id: null, role_key: 'org_admin' }
+      ]
+    }
+  });
+
+  const createOrgRes = await harness.invoke(
+    {
+      action: 'create-enterprise-organization',
+      name: 'Acme Global Enterprise',
+      admin_email: 'entadmin@acme.io',
+      admin_full_name: 'Jane Doe',
+      admin_mode: 'invite',
+      purchased_licenses: 15,
+      entitlement_overrides: {
+        'GTMOS-000': true,
+        'LEAD-000': true,
+        'PIPE-000': true,
+        'REV-000': false, // disabled engine
+        'T-VE-000': true,
+        'GTMOS-011': false, // diverges from enterprise_user default (true) -> stored in user_entitlements
+        'PA-001': true, // Platform Admin must be stripped/ignored
+        'PA-002': true
+      }
+    },
+    'hdr.payload.super'
+  );
+  assert.equal(createOrgRes.status, 200);
+  const createdOrgId = createOrgRes.data.organization?.id;
+  const createdAdminId = createOrgRes.data.initial_admin?.user_id;
+  assert.ok(createdOrgId);
+  assert.ok(createdAdminId);
+
+  // Verify organization_engine_entitlements reflects REV-000 = false derived from overrides
+  const orgEngineRows = harness.db.organization_engine_entitlements.filter(
+    (r) => r.organization_id === createdOrgId
+  );
+  const revOrgRow = orgEngineRows.find((r) => r.engine_key === 'revenue_intelligence');
+  const gtmosOrgRow = orgEngineRows.find((r) => r.engine_key === 'gtmos');
+  assert.equal(revOrgRow?.is_enabled, false);
+  assert.equal(gtmosOrgRow?.is_enabled, true);
+
+  // Verify user_entitlements persisted GTMOS-011=false override, and NEVER stored PA-001 or PA-002
+  const adminOverrides = harness.db.user_entitlements.filter((e) => e.user_id === createdAdminId);
+  assert.equal(adminOverrides.some((e) => e.feature_key === 'gtmos.simulation' && e.is_enabled === false), true);
+  assert.equal(
+    adminOverrides.some((e) =>
+      ['PA-001', 'PA-002', 'platform.admin_panel', 'platform.revos_console'].includes(e.feature_key)
+    ),
+    false
+  );
+
+  // 2. Static UI verification for FeatureEntitlementsSelector, RevOSConsole, and OrganizationWorkspaceSettings
+  const selectorSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/components/FeatureEntitlementsSelector.tsx'),
+    'utf8'
+  );
+  assert.match(selectorSrc, /excludeCategories\?:\s*FeatureCategory\[\]/);
+  assert.match(selectorSrc, /CATEGORIES\.filter\(\(cat\)\s*=>\s*!excludeCategories\.includes\(cat\.key\)\)/);
+
+  const consoleSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/RevOSConsole.tsx'),
+    'utf8'
+  );
+  const provisionModalStart = consoleSrc.indexOf('PROVISION ENTERPRISE ORG MODAL');
+  assert.ok(provisionModalStart > 0);
+  const provisionModalSection = consoleSrc.slice(provisionModalStart);
+  assert.equal(provisionModalSection.includes('Engine Entitlements'), false);
+  assert.match(provisionModalSection, /<FeatureEntitlementsSelector[\s\S]*role="enterprise_user"[\s\S]*excludeCategories=\{\['Platform Admin'\]\}/);
+
+  const settingsSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/settings/OrganizationWorkspaceSettings.tsx'),
+    'utf8'
+  );
+  assert.equal(settingsSrc.includes('ENGINE_LABELS'), false);
+  assert.match(settingsSrc, /useState<Record<string,\s*boolean>>\(\{\}\)/);
+  assert.match(settingsSrc, /CANONICAL_FEATURE_CATALOG\.filter\(/);
+  assert.match(settingsSrc, /hasEntitlement\(feat\.id\)/);
+  assert.match(settingsSrc, /\.filter\(\(group\)\s*=>\s*group\.items\.length\s*>\s*0\)/);
+});
+

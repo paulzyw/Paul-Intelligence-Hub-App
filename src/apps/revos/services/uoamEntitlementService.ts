@@ -147,9 +147,15 @@ export const createEnterpriseOrganizationBackend = async (params: {
   org_rpm_limit?: number;
   org_rpd_limit?: number;
   org_ai_credit_pool?: number;
+  gtmos_campaigns_quantity?: number;
+  leads_quantity?: number;
+  pipeline_opportunities_quantity?: number;
+  ve_business_case_quantity?: number;
+  expires_at?: string | null;
   plan_code?: string;
   plan_name?: string;
   engine_entitlements?: Partial<Record<EngineEntitlementKey, boolean>>;
+  entitlement_overrides?: Record<string, boolean>;
   industry?: string;
   country?: string;
   region?: string;

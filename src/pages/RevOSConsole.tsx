@@ -40,14 +40,20 @@ import {
 import { AiCreditDefinitionSection } from '../apps/revos/components/AiCreditDefinitionSection';
 import { ConsoleEnterpriseOrgsPanel } from '../apps/revos/components/ConsoleEnterpriseOrgsPanel';
 import { ConsoleOrgLicensesPanel } from '../apps/revos/components/ConsoleOrgLicensesPanel';
+import { EntitlementAccessMatrixManager } from '../apps/revos/components/EntitlementAccessMatrixManager';
 import { FeatureAccessMatrixManager } from '../apps/revos/components/FeatureAccessMatrixManager';
 import { FeatureEntitlementsSelector } from '../apps/revos/components/FeatureEntitlementsSelector';
 import {
   BackendAdminIdentity,
+  CANONICAL_FEATURE_CATALOG,
+  EntitlementMatrixRow,
   FeatureMatrixRow,
   REVOS_FEATURE_OPTIONS,
   RevosAccountStatus,
+  computeRoleDefaultExpirationDate,
+  getEffectiveEntitlementsForRole,
   getEffectiveFeaturesForRole,
+  getEntitlementAccessMatrixBackend,
   getFeatureAccessMatrixBackend,
   inviteEnterpriseUserBackend,
   listIdentitiesBackend,
@@ -125,6 +131,7 @@ export function RevOSConsole() {
   // Selected Function Sidebar state
   const [activeTab, setActiveTab] = useState<'users' | 'entitlements' | 'orgs' | 'licenses' | 'compliance'>('users');
   const [liveMatrixRows, setLiveMatrixRows] = useState<FeatureMatrixRow[] | null>(null);
+  const [liveEntitlementMatrix, setLiveEntitlementMatrix] = useState<EntitlementMatrixRow[] | null>(null);
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 
   // Component states
@@ -141,17 +148,22 @@ export function RevOSConsole() {
 
   // Org Entitlements Edit Form state
   const [editingOrg, setEditingOrg] = useState<PlatformOrganizationSummary | null>(null);
+  const [editOrgManuallyEdited, setEditOrgManuallyEdited] = useState<Record<string, boolean>>({});
   const [editOrgForm, setEditOrgForm] = useState({
     name: '',
     status: 'active' as OrganizationLifecycleStatus,
-    retention_days: 90,
+    retention_days: 21,
     plan_code: 'enterprise_standard',
     plan_name: 'Enterprise Standard',
     subscription_status: 'active' as OrganizationSubscriptionRecord['status'],
-    purchased_licenses: 10,
-    org_rpm_limit: 60,
-    org_rpd_limit: 5000,
-    org_ai_credit_pool: 10000,
+    purchased_licenses: 1,
+    org_rpm_limit: 6,
+    org_rpd_limit: 50,
+    org_ai_credit_pool: 1500,
+    gtmos_campaigns_quantity: 30,
+    leads_quantity: 200,
+    pipeline_opportunities_quantity: 100,
+    ve_business_case_quantity: 30,
     expires_at: '',
     engine_entitlements: {
       gtmos: true,
@@ -162,29 +174,32 @@ export function RevOSConsole() {
     } as Record<EngineEntitlementKey, boolean>
   });
 
-  // Create Enterprise Org Modal state
+  // Create Enterprise Org Modal state (defaults to 1 Purchased Seat scaled against enterprise_user matrix)
   const [isCreateOrgModalOpen, setIsCreateOrgModalOpen] = useState(false);
-  const [createOrgForm, setCreateOrgForm] = useState({
-    name: '',
-    admin_email: '',
-    admin_full_name: '',
-    admin_mode: 'invite' as 'create' | 'invite',
-    admin_password: '',
-    assign_as_owner: true,
-    plan_code: 'enterprise_standard',
-    plan_name: 'Enterprise Standard',
-    purchased_licenses: 10,
-    retention_days: 90,
-    org_rpm_limit: 60,
-    org_rpd_limit: 5000,
-    org_ai_credit_pool: 10000,
-    engine_entitlements: {
-      gtmos: true,
-      lead_qualification: true,
-      pipeline_assessment: true,
-      revenue_intelligence: true,
-      value_engineering: true
-    } as Record<EngineEntitlementKey, boolean>
+  const [createOrgManuallyEdited, setCreateOrgManuallyEdited] = useState<Record<string, boolean>>({});
+  const [createOrgForm, setCreateOrgForm] = useState(() => {
+    const entDefaults = getEffectiveEntitlementsForRole('enterprise_user', null, 1);
+    return {
+      name: '',
+      admin_email: '',
+      admin_full_name: '',
+      admin_mode: 'invite' as 'create' | 'invite',
+      admin_password: '',
+      assign_as_owner: true,
+      plan_code: 'enterprise_standard',
+      plan_name: 'Enterprise Standard',
+      purchased_licenses: 1,
+      retention_days: entDefaults.data_retention_days,
+      org_rpm_limit: entDefaults.rpm_limit,
+      org_rpd_limit: entDefaults.rpd_limit,
+      org_ai_credit_pool: entDefaults.monthly_ai_credits,
+      gtmos_campaigns_quantity: entDefaults.gtmos_campaigns_quantity,
+      leads_quantity: entDefaults.leads_quantity,
+      pipeline_opportunities_quantity: entDefaults.pipeline_opportunities_quantity,
+      ve_business_case_quantity: entDefaults.ve_business_case_quantity,
+      expires_at: '',
+      feature_entitlements: getEffectiveFeaturesForRole('enterprise_user') as Record<string, boolean>
+    };
   });
   
   // Form states
@@ -201,16 +216,17 @@ export function RevOSConsole() {
   const [addEntitlementOverrides, setAddEntitlementOverrides] = useState<Record<string, boolean>>(() =>
     getEffectiveFeaturesForRole('free_user')
   );
-  const [rpmLimit, setRpmLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpmLimit);
-  const [rpdLimit, setRpdLimit] = useState<number>(DEFAULT_GEMINI_LIMITS.rpdLimit);
+  const [rpmLimit, setRpmLimit] = useState<number>(1);
+  const [rpdLimit, setRpdLimit] = useState<number>(20);
   const [organizationType, setOrganizationType] = useState<'Personal' | 'Enterprise'>('Personal');
   const [expirationDate, setExpirationDate] = useState<string>('');
   const [aiCreditMonthly, setAiCreditMonthly] = useState<number>(100);
-  const [gtmosCampaignsQuantity, setGtmosCampaignsQuantity] = useState<number>(10);
-  const [leadsQuantity, setLeadsQuantity] = useState<number>(50);
-  const [pipelineOpportunitiesQuantity, setPipelineOpportunitiesQuantity] = useState<number>(25);
-  const [veBusinessCaseQuantity, setVeBusinessCaseQuantity] = useState<number>(10);
+  const [gtmosCampaignsQuantity, setGtmosCampaignsQuantity] = useState<number>(1);
+  const [leadsQuantity, setLeadsQuantity] = useState<number>(5);
+  const [pipelineOpportunitiesQuantity, setPipelineOpportunitiesQuantity] = useState<number>(2);
+  const [veBusinessCaseQuantity, setVeBusinessCaseQuantity] = useState<number>(1);
   const [dataRetentionDays, setDataRetentionDays] = useState<number>(7);
+  const [editModalManuallyEdited, setEditModalManuallyEdited] = useState<Record<string, boolean>>({});
 
   // Seats state inside Entitlement Edit Tool modal
   const [editSeatOrgId, setEditSeatOrgId] = useState<string | null>(null);
@@ -239,7 +255,7 @@ export function RevOSConsole() {
     setIsLoading(true);
     setActionError(null);
     try {
-      const [identitiesRes, entitlementRes, consumptionRes, matrixRes] = await Promise.all([
+      const [identitiesRes, entitlementRes, consumptionRes, matrixRes, entitlementMatrixRes] = await Promise.all([
         listIdentitiesBackend().catch((err) => {
           console.warn('Failed to load identities:', err);
           return { identities: [], organizations: [] };
@@ -261,10 +277,17 @@ export function RevOSConsole() {
         getFeatureAccessMatrixBackend().catch((err) => {
           console.warn('Failed to load feature matrix:', err);
           return { features: [] as FeatureMatrixRow[], source: 'canonical' as const };
+        }),
+        getEntitlementAccessMatrixBackend().catch((err) => {
+          console.warn('Failed to load entitlement matrix:', err);
+          return { entitlements: [] as EntitlementMatrixRow[], source: 'canonical' as const };
         })
       ]);
       if (Array.isArray(matrixRes?.features) && matrixRes.features.length > 0) {
         setLiveMatrixRows(matrixRes.features);
+      }
+      if (Array.isArray(entitlementMatrixRes?.entitlements) && entitlementMatrixRes.entitlements.length > 0) {
+        setLiveEntitlementMatrix(entitlementMatrixRes.entitlements);
       }
 
       const byOrg = consumptionRes?.by_organization_id || {};
@@ -338,6 +361,41 @@ export function RevOSConsole() {
     }));
   };
 
+  const applyRoleDefaultsToAddForm = (nextRole: string) => {
+    const defs = getEffectiveEntitlementsForRole(nextRole, liveEntitlementMatrix, 1);
+    setRole(nextRole);
+    setAddEntitlementOverrides(getEffectiveFeaturesForRole(nextRole, liveMatrixRows));
+    setRpmLimit(defs.rpm_limit);
+    setRpdLimit(defs.rpd_limit);
+    setAiCreditMonthly(defs.monthly_ai_credits);
+    setGtmosCampaignsQuantity(defs.gtmos_campaigns_quantity);
+    setLeadsQuantity(defs.leads_quantity);
+    setPipelineOpportunitiesQuantity(defs.pipeline_opportunities_quantity);
+    setVeBusinessCaseQuantity(defs.ve_business_case_quantity);
+    setDataRetentionDays(defs.data_retention_days);
+    setExpirationDate(computeRoleDefaultExpirationDate(nextRole, liveEntitlementMatrix) || '');
+  };
+
+  const applyRoleDefaultsToEditForm = (nextRole: string, seats = 1, applyExpiration = true) => {
+    const defs = getEffectiveEntitlementsForRole(
+      nextRole,
+      liveEntitlementMatrix,
+      organizationType === 'Enterprise' ? seats : 1
+    );
+    setRpmLimit(defs.rpm_limit);
+    setRpdLimit(defs.rpd_limit);
+    setAiCreditMonthly(defs.monthly_ai_credits);
+    setGtmosCampaignsQuantity(defs.gtmos_campaigns_quantity);
+    setLeadsQuantity(defs.leads_quantity);
+    setPipelineOpportunitiesQuantity(defs.pipeline_opportunities_quantity);
+    setVeBusinessCaseQuantity(defs.ve_business_case_quantity);
+    setDataRetentionDays(defs.data_retention_days);
+    if (applyExpiration) {
+      setExpirationDate(computeRoleDefaultExpirationDate(nextRole, liveEntitlementMatrix) || '');
+    }
+    setEditModalManuallyEdited({});
+  };
+
   const openEditOrg = (org: PlatformOrganizationSummary) => {
     const engines: Record<EngineEntitlementKey, boolean> = {
       gtmos: true,
@@ -349,18 +407,31 @@ export function RevOSConsole() {
     for (const ent of org.engine_entitlements || []) {
       engines[ent.engine_key] = ent.is_enabled;
     }
+    const seats = Math.max(1, Number(org.subscription?.purchased_licenses || 1));
+    const entDefaults = getEffectiveEntitlementsForRole('enterprise_user', liveEntitlementMatrix, seats);
+    setEditOrgManuallyEdited({});
     setEditingOrg(org);
     setEditOrgForm({
       name: org.name,
       status: org.status,
-      retention_days: Number(org.retention_days || 90),
+      retention_days: Number(org.retention_days ?? entDefaults.data_retention_days),
       plan_code: org.subscription?.plan_code || 'enterprise_standard',
       plan_name: org.subscription?.plan_name || 'Enterprise Standard',
       subscription_status: org.subscription?.status || 'active',
-      purchased_licenses: Number(org.subscription?.purchased_licenses || 1),
-      org_rpm_limit: Number(org.subscription?.org_rpm_limit || 15),
-      org_rpd_limit: Number(org.subscription?.org_rpd_limit || 1500),
-      org_ai_credit_pool: Number(org.subscription?.org_ai_credit_pool || 1000),
+      purchased_licenses: seats,
+      org_rpm_limit: Number(org.subscription?.org_rpm_limit ?? entDefaults.rpm_limit),
+      org_rpd_limit: Number(org.subscription?.org_rpd_limit ?? entDefaults.rpd_limit),
+      org_ai_credit_pool: Number(org.subscription?.org_ai_credit_pool ?? entDefaults.monthly_ai_credits),
+      gtmos_campaigns_quantity: Number(
+        org.subscription?.gtmos_campaigns_quantity ?? entDefaults.gtmos_campaigns_quantity
+      ),
+      leads_quantity: Number(org.subscription?.leads_quantity ?? entDefaults.leads_quantity),
+      pipeline_opportunities_quantity: Number(
+        org.subscription?.pipeline_opportunities_quantity ?? entDefaults.pipeline_opportunities_quantity
+      ),
+      ve_business_case_quantity: Number(
+        org.subscription?.ve_business_case_quantity ?? entDefaults.ve_business_case_quantity
+      ),
       expires_at: org.subscription?.expires_at ? String(org.subscription.expires_at).slice(0, 10) : '',
       engine_entitlements: engines
     });
@@ -377,7 +448,7 @@ export function RevOSConsole() {
         organization_id: editingOrg.id,
         name: editOrgForm.name.trim(),
         status: editOrgForm.status,
-        retention_days: Math.max(1, Number(editOrgForm.retention_days || 90)),
+        retention_days: Math.max(1, Number(editOrgForm.retention_days || 21)),
         plan_code: editOrgForm.plan_code.trim(),
         plan_name: editOrgForm.plan_name.trim(),
         subscription_status: editOrgForm.subscription_status,
@@ -385,6 +456,13 @@ export function RevOSConsole() {
         org_rpm_limit: Math.max(0, Number(editOrgForm.org_rpm_limit || 0)),
         org_rpd_limit: Math.max(0, Number(editOrgForm.org_rpd_limit || 0)),
         org_ai_credit_pool: Math.max(0, Number(editOrgForm.org_ai_credit_pool || 0)),
+        gtmos_campaigns_quantity: Math.max(0, Math.round(Number(editOrgForm.gtmos_campaigns_quantity || 0))),
+        leads_quantity: Math.max(0, Math.round(Number(editOrgForm.leads_quantity || 0))),
+        pipeline_opportunities_quantity: Math.max(
+          0,
+          Math.round(Number(editOrgForm.pipeline_opportunities_quantity || 0))
+        ),
+        ve_business_case_quantity: Math.max(0, Math.round(Number(editOrgForm.ve_business_case_quantity || 0))),
         expires_at: editOrgForm.expires_at ? editOrgForm.expires_at : null,
         engine_entitlements: editOrgForm.engine_entitlements
       });
@@ -404,6 +482,28 @@ export function RevOSConsole() {
     setActionError(null);
     setActionSuccess(null);
     try {
+      const feats = createOrgForm.feature_entitlements || {};
+      const derivedEngineEntitlements: Record<EngineEntitlementKey, boolean> = {
+        gtmos: Boolean(feats['GTMOS-000'] ?? feats['gtmos'] ?? true),
+        lead_qualification: Boolean(feats['LEAD-000'] ?? feats['lead_qualification'] ?? true),
+        pipeline_assessment: Boolean(feats['PIPE-000'] ?? feats['pipeline_assessment'] ?? true),
+        revenue_intelligence: Boolean(feats['REV-000'] ?? feats['revenue_intelligence'] ?? true),
+        value_engineering: Boolean(feats['T-VE-000'] ?? feats['value_engineering'] ?? true)
+      };
+
+      const platformAdminKeys = new Set(
+        CANONICAL_FEATURE_CATALOG.filter((f) => f.category === 'Platform Admin').flatMap((f) => [
+          f.id,
+          f.feature_key
+        ])
+      );
+      const filteredOverrides: Record<string, boolean> = {};
+      for (const [key, val] of Object.entries(feats)) {
+        if (!platformAdminKeys.has(key)) {
+          filteredOverrides[key] = Boolean(val);
+        }
+      }
+
       await createEnterpriseOrganizationBackend({
         name: createOrgForm.name.trim(),
         admin_email: createOrgForm.admin_email.trim().toLowerCase(),
@@ -415,11 +515,20 @@ export function RevOSConsole() {
         plan_code: createOrgForm.plan_code.trim() || 'enterprise_standard',
         plan_name: createOrgForm.plan_name.trim() || 'Enterprise Standard',
         purchased_licenses: Math.max(1, Number(createOrgForm.purchased_licenses || 1)),
-        retention_days: Math.max(1, Number(createOrgForm.retention_days || 90)),
+        retention_days: Math.max(1, Number(createOrgForm.retention_days || 21)),
         org_rpm_limit: Math.max(0, Number(createOrgForm.org_rpm_limit || 0)),
         org_rpd_limit: Math.max(0, Number(createOrgForm.org_rpd_limit || 0)),
         org_ai_credit_pool: Math.max(0, Number(createOrgForm.org_ai_credit_pool || 0)),
-        engine_entitlements: createOrgForm.engine_entitlements,
+        gtmos_campaigns_quantity: Math.max(0, Math.round(Number(createOrgForm.gtmos_campaigns_quantity || 0))),
+        leads_quantity: Math.max(0, Math.round(Number(createOrgForm.leads_quantity || 0))),
+        pipeline_opportunities_quantity: Math.max(
+          0,
+          Math.round(Number(createOrgForm.pipeline_opportunities_quantity || 0))
+        ),
+        ve_business_case_quantity: Math.max(0, Math.round(Number(createOrgForm.ve_business_case_quantity || 0))),
+        expires_at: createOrgForm.expires_at ? createOrgForm.expires_at : null,
+        engine_entitlements: derivedEngineEntitlements,
+        entitlement_overrides: filteredOverrides,
         redirect_to: `${window.location.origin}/auth`
       });
       setIsCreateOrgModalOpen(false);
@@ -458,6 +567,12 @@ export function RevOSConsole() {
         is_active: isActive,
         rpm_limit: Math.max(0, Math.round(rpmLimit)),
         rpd_limit: Math.max(0, Math.round(rpdLimit)),
+        ai_credit_monthly_limit: Math.max(0, Number(aiCreditMonthly) || 0),
+        gtmos_campaigns_quantity: Math.max(0, Math.round(gtmosCampaignsQuantity)),
+        leads_quantity: Math.max(0, Math.round(leadsQuantity)),
+        pipeline_opportunities_quantity: Math.max(0, Math.round(pipelineOpportunitiesQuantity)),
+        ve_business_case_quantity: Math.max(0, Math.round(veBusinessCaseQuantity)),
+        data_retention_days: Math.min(3650, Math.max(1, Math.round(dataRetentionDays))),
         expiration_date: expirationDate ? expirationDate : null,
         redirect_to: `${window.location.origin}/auth`,
         entitlement_overrides: addEntitlementOverrides
@@ -481,13 +596,9 @@ export function RevOSConsole() {
       setPassword('');
       setInviteByEmail(false);
       setOrganizationName('');
-      setRole('free_user');
-      setAddEntitlementOverrides(getEffectiveFeaturesForRole('free_user', liveMatrixRows));
-      setIsActive(true);
-      setRpmLimit(DEFAULT_GEMINI_LIMITS.rpmLimit);
-      setRpdLimit(DEFAULT_GEMINI_LIMITS.rpdLimit);
       setOrganizationType('Personal');
-      setExpirationDate('');
+      setIsActive(true);
+      applyRoleDefaultsToAddForm('free_user');
 
       await loadUsers();
     } catch (err: any) {
@@ -556,43 +667,72 @@ export function RevOSConsole() {
       }
     }
     setEntitlementOverrides(initialOverrides);
-    setRpmLimit(targetUser.rpm_limit ?? DEFAULT_GEMINI_LIMITS.rpmLimit);
-    setRpdLimit(targetUser.rpd_limit ?? DEFAULT_GEMINI_LIMITS.rpdLimit);
     const resolvedOrgType = targetUser.organization_type === 'Enterprise' ? 'Enterprise' : 'Personal';
-    setOrganizationType(resolvedOrgType);
-    setExpirationDate(targetUser.expiration_date ? String(targetUser.expiration_date).slice(0, 10) : '');
-
-    // Initialize Seats, AI Credit, Module Quantities & Data Retention for the entitlement edit tool
-    setEditSeatError(null);
     const matchedOrg = organizationsList.find(
       (o) =>
         (targetUser.org_id && o.id === targetUser.org_id) ||
         (targetUser.organization_name &&
           o.name.toLowerCase().trim() === targetUser.organization_name.toLowerCase().trim())
     );
+    const purchased =
+      resolvedOrgType === 'Enterprise' ? Math.max(1, Number(matchedOrg?.subscription?.purchased_licenses ?? 1)) : 1;
+    const roleEntDefaults = getEffectiveEntitlementsForRole(targetUser.role, liveEntitlementMatrix, purchased);
+
+    setRpmLimit(targetUser.rpm_limit ?? roleEntDefaults.rpm_limit);
+    setRpdLimit(targetUser.rpd_limit ?? roleEntDefaults.rpd_limit);
+    setOrganizationType(resolvedOrgType);
+    setExpirationDate(targetUser.expiration_date ? String(targetUser.expiration_date).slice(0, 10) : '');
+
+    // Initialize Seats, AI Credit, Module Quantities & Data Retention for the entitlement edit tool
+    setEditSeatError(null);
+    setEditModalManuallyEdited({});
     setAiCreditMonthly(
       resolvedOrgType === 'Enterprise'
-        ? Number(matchedOrg?.subscription?.org_ai_credit_pool ?? targetUser.ai_credit_monthly_limit ?? 1000)
-        : Number(targetUser.ai_credit_monthly_limit ?? matchedOrg?.subscription?.org_ai_credit_pool ?? 100)
+        ? Number(
+            matchedOrg?.subscription?.org_ai_credit_pool ??
+              targetUser.ai_credit_monthly_limit ??
+              roleEntDefaults.monthly_ai_credits
+          )
+        : Number(
+            targetUser.ai_credit_monthly_limit ??
+              matchedOrg?.subscription?.org_ai_credit_pool ??
+              roleEntDefaults.monthly_ai_credits
+          )
     );
     setGtmosCampaignsQuantity(
-      Number(matchedOrg?.subscription?.gtmos_campaigns_quantity ?? targetUser.gtmos_campaigns_quantity ?? 10)
+      Number(
+        matchedOrg?.subscription?.gtmos_campaigns_quantity ??
+          targetUser.gtmos_campaigns_quantity ??
+          roleEntDefaults.gtmos_campaigns_quantity
+      )
     );
     setLeadsQuantity(
-      Number(matchedOrg?.subscription?.leads_quantity ?? targetUser.leads_quantity ?? 50)
+      Number(matchedOrg?.subscription?.leads_quantity ?? targetUser.leads_quantity ?? roleEntDefaults.leads_quantity)
     );
     setPipelineOpportunitiesQuantity(
-      Number(matchedOrg?.subscription?.pipeline_opportunities_quantity ?? targetUser.pipeline_opportunities_quantity ?? 25)
+      Number(
+        matchedOrg?.subscription?.pipeline_opportunities_quantity ??
+          targetUser.pipeline_opportunities_quantity ??
+          roleEntDefaults.pipeline_opportunities_quantity
+      )
     );
     setVeBusinessCaseQuantity(
-      Number(matchedOrg?.subscription?.ve_business_case_quantity ?? targetUser.ve_business_case_quantity ?? 10)
+      Number(
+        matchedOrg?.subscription?.ve_business_case_quantity ??
+          targetUser.ve_business_case_quantity ??
+          roleEntDefaults.ve_business_case_quantity
+      )
     );
     setDataRetentionDays(
-      Number(matchedOrg?.retention_days ?? matchedOrg?.subscription?.retention_days ?? targetUser.data_retention_days ?? 7)
+      Number(
+        matchedOrg?.retention_days ??
+          matchedOrg?.subscription?.retention_days ??
+          targetUser.data_retention_days ??
+          roleEntDefaults.data_retention_days
+      )
     );
 
     if (resolvedOrgType === 'Enterprise' && matchedOrg?.id) {
-      const purchased = matchedOrg.subscription?.purchased_licenses ?? 25;
       setEditSeatOrgId(matchedOrg.id);
       setEditPurchasedSeats(purchased);
       setEditInitialPurchasedSeats(purchased);
@@ -1207,6 +1347,7 @@ export function RevOSConsole() {
                     <button
                       type="button"
                       onClick={() => {
+                        const entDefs = getEffectiveEntitlementsForRole('enterprise_user', liveEntitlementMatrix, 1);
                         setOrganizationName('');
                         setOrganizationType('Enterprise');
                         setFullName('');
@@ -1214,6 +1355,25 @@ export function RevOSConsole() {
                         setPassword('');
                         setInviteByEmail(true);
                         setRole('enterprise_user');
+                        setCreateOrgManuallyEdited({});
+                        setCreateOrgForm((p) => ({
+                          ...p,
+                          name: '',
+                          admin_email: '',
+                          admin_full_name: '',
+                          admin_password: '',
+                          purchased_licenses: 1,
+                          retention_days: entDefs.data_retention_days,
+                          org_rpm_limit: entDefs.rpm_limit,
+                          org_rpd_limit: entDefs.rpd_limit,
+                          org_ai_credit_pool: entDefs.monthly_ai_credits,
+                          gtmos_campaigns_quantity: entDefs.gtmos_campaigns_quantity,
+                          leads_quantity: entDefs.leads_quantity,
+                          pipeline_opportunities_quantity: entDefs.pipeline_opportunities_quantity,
+                          ve_business_case_quantity: entDefs.ve_business_case_quantity,
+                          expires_at: '',
+                          feature_entitlements: getEffectiveFeaturesForRole('enterprise_user', liveMatrixRows)
+                        }));
                         setIsCreateOrgModalOpen(true);
                       }}
                       className="px-4 py-2.5 rounded-xl border border-border bg-bg-surface hover:border-accent/40 text-text-primary text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
@@ -1230,12 +1390,9 @@ export function RevOSConsole() {
                         setPassword('');
                         setInviteByEmail(false);
                         setOrganizationName('');
-                        setRole('free_user');
                         setIsActive(true);
-                        setRpmLimit(DEFAULT_GEMINI_LIMITS.rpmLimit);
-                        setRpdLimit(DEFAULT_GEMINI_LIMITS.rpdLimit);
                         setOrganizationType('Personal');
-                        setExpirationDate('');
+                        applyRoleDefaultsToAddForm('free_user');
                         setIsAddModalOpen(true);
                       }}
                       className="px-4 py-2.5 bg-accent text-black font-extrabold text-xs sm:text-sm rounded-xl hover:scale-105 active:scale-95 transition-all flex items-center justify-center gap-2 shadow-lg shadow-accent/15 shrink-0 cursor-pointer"
@@ -1491,7 +1648,7 @@ export function RevOSConsole() {
                                             setEmail('');
                                             setPassword('');
                                             setInviteByEmail(true);
-                                            setRole('enterprise_user');
+                                            applyRoleDefaultsToAddForm('enterprise_user');
                                             setIsAddModalOpen(true);
                                           }}
                                           className="p-1.5 text-text-secondary hover:text-accent hover:bg-accent/10 rounded-lg transition-colors border border-transparent hover:border-accent/20 cursor-pointer"
@@ -1545,7 +1702,7 @@ export function RevOSConsole() {
                                                 setEmail('');
                                                 setPassword('');
                                                 setInviteByEmail(true);
-                                                setRole('enterprise_user');
+                                                applyRoleDefaultsToAddForm('enterprise_user');
                                                 setIsAddModalOpen(true);
                                               }}
                                               className="p-1.5 rounded-lg border border-border bg-bg-surface hover:text-accent hover:border-accent/40 text-text-secondary transition-all cursor-pointer"
@@ -1896,6 +2053,16 @@ export function RevOSConsole() {
                 />
 
                 <div className="mt-8">
+                  <EntitlementAccessMatrixManager
+                    onMatrixSaved={(rows) => {
+                      if (rows) setLiveEntitlementMatrix(rows);
+                      void loadData();
+                      void refreshAuthContext();
+                    }}
+                  />
+                </div>
+
+                <div className="mt-8">
                   <FeatureAccessMatrixManager
                     onMatrixSaved={() => {
                       void loadData();
@@ -1924,102 +2091,145 @@ export function RevOSConsole() {
       {/* ======================================= */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in">
-          
-          <div className="bg-bg-surface border border-border w-full max-w-lg rounded-2xl shadow-2xl p-6 relative max-h-[90vh] overflow-y-auto animate-zoom-in">
-            <div className="absolute top-0 inset-x-0 h-1.5 bg-accent" />
+          <div className="bg-bg-surface border border-border w-full max-w-[666px] max-h-[calc(100vh-2rem)] rounded-2xl shadow-2xl relative flex flex-col overflow-hidden animate-zoom-in">
+            <div className="h-1.5 bg-accent w-full shrink-0" />
 
-            <div className="flex justify-between items-center mb-6">
+            <div className="flex justify-between items-center px-5 py-3 border-b border-border/60 shrink-0">
               <div className="flex items-center gap-2">
-                <UserPlus size={20} className="text-accent" />
-                <h3 className="text-base sm:text-lg font-black uppercase tracking-wider">Integrate New Identity</h3>
+                <UserPlus size={18} className="text-accent" />
+                <h3 className="text-sm sm:text-base font-black uppercase tracking-wider">Integrate New Identity</h3>
               </div>
-              <button 
+              <button
+                type="button"
                 onClick={() => setIsAddModalOpen(false)}
-                className="text-text-secondary hover:text-white font-bold p-1 rounded-lg"
+                className="text-text-secondary hover:text-white font-bold p-1 rounded-lg cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleAddUserSubmit} className="space-y-4">
-              
-              <div>
-                <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Identity Full Name</label>
-                <input 
-                  type="text" 
-                  required
-                  placeholder="e.g. Paul Wang"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-accent"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Email Address</label>
-                  <input 
-                    type="email" 
-                    required
-                    placeholder="name@enterprise.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-accent"
-                  />
+            <form onSubmit={handleAddUserSubmit} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar-vertical px-5 py-3.5 space-y-3">
+                {/* Identity Row: 3 compact columns */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <div className="sm:col-span-4">
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Identity Full Name</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Paul Wang"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-accent"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Email Address</label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="name@enterprise.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-accent"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                      {organizationType === 'Enterprise' && inviteByEmail ? 'Invitation Mode' : 'Password'}
+                    </label>
+                    <input
+                      type="password"
+                      required={!(organizationType === 'Enterprise' && inviteByEmail)}
+                      disabled={organizationType === 'Enterprise' && inviteByEmail}
+                      placeholder={organizationType === 'Enterprise' && inviteByEmail ? 'Email invite link will be sent' : 'Min 6 characters'}
+                      value={organizationType === 'Enterprise' && inviteByEmail ? '' : password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-accent disabled:opacity-50"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">
-                    {organizationType === 'Enterprise' && inviteByEmail ? 'Invitation Mode' : 'Password'}
-                  </label>
-                  <input 
-                    type="password" 
-                    required={!(organizationType === 'Enterprise' && inviteByEmail)}
-                    disabled={organizationType === 'Enterprise' && inviteByEmail}
-                    placeholder={organizationType === 'Enterprise' && inviteByEmail ? 'Email invite link will be sent' : 'Min 6 characters'}
-                    value={organizationType === 'Enterprise' && inviteByEmail ? '' : password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-accent disabled:opacity-50"
-                  />
+
+                {/* Role, Organization & Expiration Row */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-start">
+                  <div className="sm:col-span-5">
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">System Role Authority</label>
+                    <select
+                      value={role}
+                      onChange={(e) => applyRoleDefaultsToAddForm(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent capitalize"
+                    >
+                      {Object.entries(ROLE_CONFIG).map(([key, config]) => (
+                        <option key={key} value={key}>{config.label}</option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-text-secondary mt-1 italic leading-tight">
+                      {ROLE_CONFIG[role]?.description}
+                    </p>
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Organization</label>
+                    <select
+                      value={organizationType}
+                      onChange={(e) => {
+                        const next = e.target.value === 'Enterprise' ? 'Enterprise' : 'Personal';
+                        setOrganizationType(next);
+                        if (next === 'Personal') setInviteByEmail(false);
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent"
+                    >
+                      <option value="Personal">Personal</option>
+                      <option value="Enterprise">Enterprise</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">
+                      Expiration Date{' '}
+                      <span className="text-[9px] font-normal lowercase text-text-secondary">
+                        ({getEffectiveEntitlementsForRole(role, liveEntitlementMatrix, 1).valid_period_label})
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={expirationDate}
+                        onChange={(e) => setExpirationDate(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                      {expirationDate && (
+                        <button
+                          type="button"
+                          onClick={() => setExpirationDate('')}
+                          className="px-2 py-1.5 border border-border rounded-lg text-[10px] font-bold text-text-secondary hover:text-text-primary cursor-pointer shrink-0"
+                          title="Clear expiration date"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">System Role Authority</label>
-                <select
-                  value={role}
-                  onChange={(e) => {
-                    const nextRole = e.target.value;
-                    setRole(nextRole);
-                    setAddEntitlementOverrides(getEffectiveFeaturesForRole(nextRole, liveMatrixRows));
-                  }}
-                  className="w-full px-3 py-2.5 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary focus:outline-none focus:border-accent capitalize"
-                >
-                  {Object.entries(ROLE_CONFIG).map(([key, config]) => (
-                    <option key={key} value={key}>{config.label}</option>
-                  ))}
-                </select>
-                <p className="text-[10px] text-text-secondary mt-1.5 italic">
-                  {ROLE_CONFIG[role]?.description}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Organization</label>
-                  <select
-                    value={organizationType}
-                    onChange={(e) => {
-                      const next = e.target.value === 'Enterprise' ? 'Enterprise' : 'Personal';
-                      setOrganizationType(next);
-                      if (next === 'Personal') setInviteByEmail(false);
-                    }}
-                    className="w-full px-3 py-2.5 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm text-text-primary focus:outline-none focus:border-accent"
-                  >
-                    <option value="Personal">Personal</option>
-                    <option value="Enterprise">Enterprise</option>
-                  </select>
+                {/* Compact Functional Status & Enterprise Invite Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-border/60 bg-bg-primary/40">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-[10px] uppercase tracking-wider font-extrabold text-text-secondary">
+                      Functional Status
+                    </span>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isActive}
+                        onChange={(e) => setIsActive(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded border-border text-accent focus:ring-accent bg-bg-primary"
+                      />
+                      <span className="text-xs text-text-primary font-bold">RevOS License Active</span>
+                    </label>
+                  </div>
                   {organizationType === 'Enterprise' && (
-                    <label className="flex items-center gap-2 mt-2 cursor-pointer">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={inviteByEmail}
@@ -2031,98 +2241,157 @@ export function RevOSConsole() {
                   )}
                 </div>
 
-                <div>
-                  <label className="block text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1">Expiration Date</label>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="date"
-                      value={expirationDate}
-                      onChange={(e) => setExpirationDate(e.target.value)}
-                      className="w-full px-3 py-2 border border-border rounded-xl bg-bg-primary text-xs sm:text-sm font-mono text-text-primary focus:outline-none focus:border-accent"
-                    />
-                    {expirationDate && (
-                      <button
-                        type="button"
-                        onClick={() => setExpirationDate('')}
-                        className="px-2 py-2 border border-border rounded-xl text-[10px] font-bold text-text-secondary hover:text-text-primary"
-                        title="Clear expiration date"
-                      >
-                        Clear
-                      </button>
-                    )}
+                {/* Role Entitlement Quotas (Compact 4-column rows) */}
+                <div className="pt-2.5 border-t border-border/60 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] uppercase tracking-wider font-extrabold text-text-secondary">
+                      Role Entitlement Quotas
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => applyRoleDefaultsToAddForm(role)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-accent/35 bg-accent/10 text-accent text-[10px] font-bold hover:bg-accent/20 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw size={10} />
+                      <span>Reset to Role Matrix Defaults</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPM</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        max={1000000}
+                        value={rpmLimit}
+                        onChange={(e) => setRpmLimit(Math.max(0, Number(e.target.value)))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPD</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        max={10000000}
+                        value={rpdLimit}
+                        onChange={(e) => setRpdLimit(Math.max(0, Number(e.target.value)))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Monthly AI Credits</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        step="any"
+                        value={aiCreditMonthly}
+                        onChange={(e) => setAiCreditMonthly(Math.max(0, Number(e.target.value)))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Retention Days</label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        max={3650}
+                        value={dataRetentionDays}
+                        onChange={(e) => setDataRetentionDays(Math.min(3650, Math.max(1, Number(e.target.value) || 7)))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">GTMOS Campaigns</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        max={1000000}
+                        value={gtmosCampaignsQuantity}
+                        onChange={(e) => setGtmosCampaignsQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Leads Quantity</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        max={1000000}
+                        value={leadsQuantity}
+                        onChange={(e) => setLeadsQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))}
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">Pipeline Opps</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        max={1000000}
+                        value={pipelineOpportunitiesQuantity}
+                        onChange={(e) =>
+                          setPipelineOpportunitiesQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
+                        }
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">VE-Business Case</label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        max={1000000}
+                        value={veBusinessCaseQuantity}
+                        onChange={(e) =>
+                          setVeBusinessCaseQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
+                        }
+                        className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
+                      />
+                    </div>
                   </div>
                 </div>
+
+                {/* Categorized Feature Entitlements Auto-Wired to Role Matrix */}
+                <FeatureEntitlementsSelector
+                  role={role}
+                  entitlements={addEntitlementOverrides}
+                  roleDefaults={getEffectiveFeaturesForRole(role, liveMatrixRows)}
+                  onChange={setAddEntitlementOverrides}
+                />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPM</label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    max={1000000}
-                    value={rpmLimit}
-                    onChange={(e) => setRpmLimit(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPD</label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    max={10000000}
-                    value={rpdLimit}
-                    onChange={(e) => setRpdLimit(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-2.5 py-2 border border-border rounded-xl bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2">
-                <span className="text-xs uppercase tracking-wider font-extrabold text-text-secondary mb-1 block">Functional Status</span>
-                <label className="flex items-center gap-2 mt-1 cursor-pointer">
-                  <input 
-                    type="checkbox"
-                    checked={isActive}
-                    onChange={(e) => setIsActive(e.target.checked)}
-                    className="w-4 h-4 rounded border-border text-accent focus:ring-accent bg-bg-primary"
-                  />
-                  <span className="text-xs text-text-primary font-bold">RevOS License Active</span>
-                </label>
-              </div>
-
-              {/* Categorized Feature Entitlements Auto-Wired to Role Matrix */}
-              <FeatureEntitlementsSelector
-                role={role}
-                entitlements={addEntitlementOverrides}
-                roleDefaults={getEffectiveFeaturesForRole(role, liveMatrixRows)}
-                onChange={setAddEntitlementOverrides}
-              />
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-border mt-6">
+              <div className="flex justify-end gap-2.5 px-5 py-3 border-t border-border/60 bg-bg-surface shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 border border-border rounded-xl text-xs sm:text-sm text-text-primary hover:bg-bg-primary transition-colors font-medium"
+                  className="px-4 py-1.5 border border-border rounded-xl text-xs sm:text-sm text-text-primary hover:bg-bg-primary transition-colors font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={actionLoading}
-                  className="px-5 py-2 bg-accent text-black font-extrabold text-xs sm:text-sm rounded-xl hover:bg-accent/90 transition-colors flex items-center gap-2 disabled:opacity-50"
+                  className="px-5 py-1.5 bg-accent text-black font-extrabold text-xs sm:text-sm rounded-xl hover:bg-accent/90 transition-colors flex items-center gap-2 disabled:opacity-50 cursor-pointer"
                 >
-                  {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                  {actionLoading ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
                   <span>Provision Account</span>
                 </button>
               </div>
-
             </form>
           </div>
-
         </div>
       )}
 
@@ -2184,6 +2453,11 @@ export function RevOSConsole() {
                         const nextRole = e.target.value;
                         setRole(nextRole);
                         setEntitlementOverrides(getEffectiveFeaturesForRole(nextRole, liveMatrixRows));
+                        applyRoleDefaultsToEditForm(
+                          nextRole,
+                          organizationType === 'Enterprise' ? editPurchasedSeats : 1,
+                          true
+                        );
                       }}
                       className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent capitalize"
                     >
@@ -2269,7 +2543,27 @@ export function RevOSConsole() {
                 </div>
 
                 {/* RPM, RPD, AI Credit (Monthly) & Data Retention */}
-                <div className="pt-2.5 border-t border-border/60">
+                <div className="pt-2.5 border-t border-border/60 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] uppercase tracking-wider font-extrabold text-text-secondary">
+                      Entitlement Quotas ({ROLE_CONFIG[role]?.label || role})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyRoleDefaultsToEditForm(
+                          role,
+                          organizationType === 'Enterprise' ? editPurchasedSeats : 1,
+                          false
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-accent/35 bg-accent/10 text-accent text-[10px] font-bold hover:bg-accent/20 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw size={10} />
+                      <span>Reset to Role Matrix Defaults</span>
+                    </button>
+                  </div>
+
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <div>
                       <label className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary mb-1">RPM</label>
@@ -2305,7 +2599,10 @@ export function RevOSConsole() {
                         min={0}
                         step="any"
                         value={aiCreditMonthly}
-                        onChange={(e) => setAiCreditMonthly(Math.max(0, Number(e.target.value)))}
+                        onChange={(e) => {
+                          setEditModalManuallyEdited((p) => ({ ...p, aiCreditMonthly: true }));
+                          setAiCreditMonthly(Math.max(0, Number(e.target.value)));
+                        }}
                         className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                       />
                       <span className="text-[9px] text-text-secondary mt-0.5 block leading-tight">
@@ -2377,9 +2674,10 @@ export function RevOSConsole() {
                           min={0}
                           max={1000000}
                           value={gtmosCampaignsQuantity}
-                          onChange={(e) =>
-                            setGtmosCampaignsQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
-                          }
+                          onChange={(e) => {
+                            setEditModalManuallyEdited((p) => ({ ...p, gtmosCampaignsQuantity: true }));
+                            setGtmosCampaignsQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)));
+                          }}
                           className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                         />
                         <span className="text-[9px] text-text-secondary mt-0.5 block">
@@ -2396,9 +2694,10 @@ export function RevOSConsole() {
                           min={0}
                           max={1000000}
                           value={leadsQuantity}
-                          onChange={(e) =>
-                            setLeadsQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
-                          }
+                          onChange={(e) => {
+                            setEditModalManuallyEdited((p) => ({ ...p, leadsQuantity: true }));
+                            setLeadsQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)));
+                          }}
                           className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                         />
                         <span className="text-[9px] text-text-secondary mt-0.5 block">
@@ -2415,11 +2714,15 @@ export function RevOSConsole() {
                           min={0}
                           max={1000000}
                           value={pipelineOpportunitiesQuantity}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            setEditModalManuallyEdited((p) => ({
+                              ...p,
+                              pipelineOpportunitiesQuantity: true
+                            }));
                             setPipelineOpportunitiesQuantity(
                               Math.max(0, Math.round(Number(e.target.value) || 0))
-                            )
-                          }
+                            );
+                          }}
                           className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                         />
                         <span className="text-[9px] text-text-secondary mt-0.5 block">
@@ -2436,16 +2739,25 @@ export function RevOSConsole() {
                           min={0}
                           max={1000000}
                           value={veBusinessCaseQuantity}
-                          onChange={(e) =>
-                            setVeBusinessCaseQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)))
-                          }
+                          onChange={(e) => {
+                            setEditModalManuallyEdited((p) => ({ ...p, veBusinessCaseQuantity: true }));
+                            setVeBusinessCaseQuantity(Math.max(0, Math.round(Number(e.target.value) || 0)));
+                          }}
                           className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                         />
                         <span className="text-[9px] text-text-secondary mt-0.5 block">
-                          Used:{' '}
                           {veUsed !== null && veUsed !== undefined ? (
-                            <span className="font-mono font-bold text-text-primary">{Number(veUsed).toLocaleString()}</span>
-                          ) : null}
+                            <>
+                              Used:{' '}
+                              <span className="font-mono font-bold text-text-primary">
+                                {Number(veUsed).toLocaleString()}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="font-mono text-text-secondary">
+                              — / {veBusinessCaseQuantity.toLocaleString()} (Tracking Pending VE Storage)
+                            </span>
+                          )}
                         </span>
                       </div>
                     </div>
@@ -2509,18 +2821,58 @@ export function RevOSConsole() {
                             max={100000}
                             disabled={!editSeatOrgId}
                             value={editPurchasedSeats}
-                            onChange={(e) =>
-                              setEditPurchasedSeats(
-                                Math.max(1, Math.round(Number(e.target.value) || 1))
-                              )
-                            }
+                            onChange={(e) => {
+                              const nextSeats = Math.max(1, Math.round(Number(e.target.value) || 1));
+                              setEditPurchasedSeats(nextSeats);
+                              const scaled = getEffectiveEntitlementsForRole(
+                                'enterprise_user',
+                                liveEntitlementMatrix,
+                                nextSeats
+                              );
+                              if (!editModalManuallyEdited.aiCreditMonthly) {
+                                setAiCreditMonthly(scaled.monthly_ai_credits);
+                              }
+                              if (!editModalManuallyEdited.gtmosCampaignsQuantity) {
+                                setGtmosCampaignsQuantity(scaled.gtmos_campaigns_quantity);
+                              }
+                              if (!editModalManuallyEdited.leadsQuantity) {
+                                setLeadsQuantity(scaled.leads_quantity);
+                              }
+                              if (!editModalManuallyEdited.pipelineOpportunitiesQuantity) {
+                                setPipelineOpportunitiesQuantity(scaled.pipeline_opportunities_quantity);
+                              }
+                              if (!editModalManuallyEdited.veBusinessCaseQuantity) {
+                                setVeBusinessCaseQuantity(scaled.ve_business_case_quantity);
+                              }
+                            }}
                             className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-surface text-xs font-mono text-text-primary focus:outline-none focus:border-accent disabled:opacity-50"
                           />
                         </div>
-                        <div className="sm:col-span-8 text-[11px] text-text-secondary leading-tight">
-                          <div className="font-bold text-text-primary">Admin Seat Authority</div>
+                        <div className="sm:col-span-8 text-[11px] text-text-secondary leading-tight space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-text-primary">Admin Seat Authority</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const scaled = getEffectiveEntitlementsForRole(
+                                  'enterprise_user',
+                                  liveEntitlementMatrix,
+                                  editPurchasedSeats
+                                );
+                                setAiCreditMonthly(scaled.monthly_ai_credits);
+                                setGtmosCampaignsQuantity(scaled.gtmos_campaigns_quantity);
+                                setLeadsQuantity(scaled.leads_quantity);
+                                setPipelineOpportunitiesQuantity(scaled.pipeline_opportunities_quantity);
+                                setVeBusinessCaseQuantity(scaled.ve_business_case_quantity);
+                                setEditModalManuallyEdited({});
+                              }}
+                              className="px-2 py-0.5 rounded border border-accent/35 bg-accent/10 text-accent text-[10px] font-bold hover:bg-accent/20 cursor-pointer"
+                            >
+                              Sync with Seats
+                            </button>
+                          </div>
                           <div>
-                            Allocate or revoke workspace seats for {selectedUser.organization_name || 'this Enterprise workspace'}.
+                            Changing Seats auto-scales Items 1–5 against Enterprise matrix baselines (unless manually overridden).
                           </div>
                         </div>
                       </div>
@@ -2788,12 +3140,33 @@ export function RevOSConsole() {
                     type="number"
                     min={1}
                     value={editOrgForm.purchased_licenses}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextSeats = Math.max(1, Math.round(Number(e.target.value) || 1));
+                      const scaled = getEffectiveEntitlementsForRole(
+                        'enterprise_user',
+                        liveEntitlementMatrix,
+                        nextSeats
+                      );
                       setEditOrgForm((p) => ({
                         ...p,
-                        purchased_licenses: Number(e.target.value || 1)
-                      }))
-                    }
+                        purchased_licenses: nextSeats,
+                        ...(!editOrgManuallyEdited.org_ai_credit_pool
+                          ? { org_ai_credit_pool: scaled.monthly_ai_credits }
+                          : {}),
+                        ...(!editOrgManuallyEdited.gtmos_campaigns_quantity
+                          ? { gtmos_campaigns_quantity: scaled.gtmos_campaigns_quantity }
+                          : {}),
+                        ...(!editOrgManuallyEdited.leads_quantity
+                          ? { leads_quantity: scaled.leads_quantity }
+                          : {}),
+                        ...(!editOrgManuallyEdited.pipeline_opportunities_quantity
+                          ? { pipeline_opportunities_quantity: scaled.pipeline_opportunities_quantity }
+                          : {}),
+                        ...(!editOrgManuallyEdited.ve_business_case_quantity
+                          ? { ve_business_case_quantity: scaled.ve_business_case_quantity }
+                          : {})
+                      }));
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
                   />
                 </div>
@@ -2810,6 +3183,38 @@ export function RevOSConsole() {
                 </div>
               </div>
 
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[10px] font-mono text-text-secondary">
+                  Seat scaling multiplier: <strong className="text-accent">{editOrgForm.purchased_licenses}×</strong> Enterprise Baseline (Items 1–5)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const scaled = getEffectiveEntitlementsForRole(
+                      'enterprise_user',
+                      liveEntitlementMatrix,
+                      editOrgForm.purchased_licenses
+                    );
+                    setEditOrgManuallyEdited({});
+                    setEditOrgForm((p) => ({
+                      ...p,
+                      retention_days: scaled.data_retention_days,
+                      org_rpm_limit: scaled.rpm_limit,
+                      org_rpd_limit: scaled.rpd_limit,
+                      org_ai_credit_pool: scaled.monthly_ai_credits,
+                      gtmos_campaigns_quantity: scaled.gtmos_campaigns_quantity,
+                      leads_quantity: scaled.leads_quantity,
+                      pipeline_opportunities_quantity: scaled.pipeline_opportunities_quantity,
+                      ve_business_case_quantity: scaled.ve_business_case_quantity
+                    }));
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-accent/35 bg-accent/10 text-accent text-[10px] font-bold hover:bg-accent/20 cursor-pointer"
+                >
+                  <RefreshCw size={10} />
+                  <span>Reset to Seat-Scaled Defaults</span>
+                </button>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
@@ -2819,12 +3224,13 @@ export function RevOSConsole() {
                     type="number"
                     min={0}
                     value={editOrgForm.org_ai_credit_pool}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      setEditOrgManuallyEdited((p) => ({ ...p, org_ai_credit_pool: true }));
                       setEditOrgForm((p) => ({
                         ...p,
                         org_ai_credit_pool: Number(e.target.value || 0)
-                      }))
-                    }
+                      }));
+                    }}
                     className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
                   />
                 </div>
@@ -2855,6 +3261,84 @@ export function RevOSConsole() {
                     }
                     className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    GTMOS Campaigns
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editOrgForm.gtmos_campaigns_quantity}
+                    onChange={(e) => {
+                      setEditOrgManuallyEdited((p) => ({ ...p, gtmos_campaigns_quantity: true }));
+                      setEditOrgForm((p) => ({
+                        ...p,
+                        gtmos_campaigns_quantity: Math.max(0, Math.round(Number(e.target.value || 0)))
+                      }));
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Leads Quantity
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editOrgForm.leads_quantity}
+                    onChange={(e) => {
+                      setEditOrgManuallyEdited((p) => ({ ...p, leads_quantity: true }));
+                      setEditOrgForm((p) => ({
+                        ...p,
+                        leads_quantity: Math.max(0, Math.round(Number(e.target.value || 0)))
+                      }));
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Pipeline Opps
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editOrgForm.pipeline_opportunities_quantity}
+                    onChange={(e) => {
+                      setEditOrgManuallyEdited((p) => ({ ...p, pipeline_opportunities_quantity: true }));
+                      setEditOrgForm((p) => ({
+                        ...p,
+                        pipeline_opportunities_quantity: Math.max(0, Math.round(Number(e.target.value || 0)))
+                      }));
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    VE-Business Case
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editOrgForm.ve_business_case_quantity}
+                    onChange={(e) => {
+                      setEditOrgManuallyEdited((p) => ({ ...p, ve_business_case_quantity: true }));
+                      setEditOrgForm((p) => ({
+                        ...p,
+                        ve_business_case_quantity: Math.max(0, Math.round(Number(e.target.value || 0)))
+                      }));
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                  <span className="text-[9px] text-text-secondary mt-0.5 block">
+                    — / {editOrgForm.ve_business_case_quantity.toLocaleString()} (Tracking Pending VE Storage)
+                  </span>
                 </div>
               </div>
 
@@ -2925,7 +3409,7 @@ export function RevOSConsole() {
           onClick={() => setIsCreateOrgModalOpen(false)}
         >
           <div
-            className="w-full max-w-xl rounded-2xl border border-border bg-bg-surface shadow-2xl p-6 max-h-[90vh] overflow-y-auto space-y-4 animate-zoom-in relative"
+            className="w-full max-w-[666px] rounded-2xl border border-border bg-bg-surface shadow-2xl p-6 max-h-[90vh] overflow-y-auto custom-scrollbar-vertical space-y-4 animate-zoom-in relative"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="absolute top-0 inset-x-0 h-1.5 bg-accent" />
@@ -3030,6 +3514,38 @@ export function RevOSConsole() {
                 </div>
               )}
 
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[10px] font-mono text-text-secondary">
+                  Enterprise Matrix Entitlements (<strong className="text-accent">{createOrgForm.purchased_licenses}×</strong> Seats scaling on Items 1–5)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const scaled = getEffectiveEntitlementsForRole(
+                      'enterprise_user',
+                      liveEntitlementMatrix,
+                      createOrgForm.purchased_licenses
+                    );
+                    setCreateOrgManuallyEdited({});
+                    setCreateOrgForm((p) => ({
+                      ...p,
+                      retention_days: scaled.data_retention_days,
+                      org_rpm_limit: scaled.rpm_limit,
+                      org_rpd_limit: scaled.rpd_limit,
+                      org_ai_credit_pool: scaled.monthly_ai_credits,
+                      gtmos_campaigns_quantity: scaled.gtmos_campaigns_quantity,
+                      leads_quantity: scaled.leads_quantity,
+                      pipeline_opportunities_quantity: scaled.pipeline_opportunities_quantity,
+                      ve_business_case_quantity: scaled.ve_business_case_quantity
+                    }));
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-accent/35 bg-accent/10 text-accent text-[10px] font-bold hover:bg-accent/20 cursor-pointer"
+                >
+                  <RefreshCw size={10} />
+                  <span>Reset to Seat-Scaled Defaults</span>
+                </button>
+              </div>
+
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
@@ -3039,12 +3555,33 @@ export function RevOSConsole() {
                     type="number"
                     min={1}
                     value={createOrgForm.purchased_licenses}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextSeats = Math.max(1, Math.round(Number(e.target.value) || 1));
+                      const scaled = getEffectiveEntitlementsForRole(
+                        'enterprise_user',
+                        liveEntitlementMatrix,
+                        nextSeats
+                      );
                       setCreateOrgForm((p) => ({
                         ...p,
-                        purchased_licenses: Number(e.target.value || 1)
-                      }))
-                    }
+                        purchased_licenses: nextSeats,
+                        ...(!createOrgManuallyEdited.org_ai_credit_pool
+                          ? { org_ai_credit_pool: scaled.monthly_ai_credits }
+                          : {}),
+                        ...(!createOrgManuallyEdited.gtmos_campaigns_quantity
+                          ? { gtmos_campaigns_quantity: scaled.gtmos_campaigns_quantity }
+                          : {}),
+                        ...(!createOrgManuallyEdited.leads_quantity
+                          ? { leads_quantity: scaled.leads_quantity }
+                          : {}),
+                        ...(!createOrgManuallyEdited.pipeline_opportunities_quantity
+                          ? { pipeline_opportunities_quantity: scaled.pipeline_opportunities_quantity }
+                          : {}),
+                        ...(!createOrgManuallyEdited.ve_business_case_quantity
+                          ? { ve_business_case_quantity: scaled.ve_business_case_quantity }
+                          : {})
+                      }));
+                    }}
                     className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
                   />
                 </div>
@@ -3056,12 +3593,13 @@ export function RevOSConsole() {
                     type="number"
                     min={0}
                     value={createOrgForm.org_ai_credit_pool}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      setCreateOrgManuallyEdited((p) => ({ ...p, org_ai_credit_pool: true }));
                       setCreateOrgForm((p) => ({
                         ...p,
                         org_ai_credit_pool: Number(e.target.value || 0)
-                      }))
-                    }
+                      }));
+                    }}
                     className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
                   />
                 </div>
@@ -3101,41 +3639,133 @@ export function RevOSConsole() {
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-border">
-                <span className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-2">
-                  Engine Entitlements
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { key: 'gtmos' as EngineEntitlementKey, label: 'GTM Strategy Engine' },
-                    { key: 'lead_qualification' as EngineEntitlementKey, label: 'Lead Qualification' },
-                    { key: 'pipeline_assessment' as EngineEntitlementKey, label: 'Pipeline Assessment' },
-                    { key: 'revenue_intelligence' as EngineEntitlementKey, label: 'Revenue Intelligence' },
-                    { key: 'value_engineering' as EngineEntitlementKey, label: 'Value Engineering' }
-                  ].map((eng) => (
-                    <label
-                      key={eng.key}
-                      className="flex items-center gap-2 px-3 py-2 rounded-xl border border-border bg-bg-primary/50 cursor-pointer hover:border-accent/40"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={createOrgForm.engine_entitlements[eng.key]}
-                        onChange={(e) =>
-                          setCreateOrgForm((p) => ({
-                            ...p,
-                            engine_entitlements: {
-                              ...p.engine_entitlements,
-                              [eng.key]: e.target.checked
-                            }
-                          }))
-                        }
-                        className="w-3.5 h-3.5 rounded border-border text-accent"
-                      />
-                      <span className="font-semibold text-text-primary">{eng.label}</span>
-                    </label>
-                  ))}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    GTMOS Campaigns
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={createOrgForm.gtmos_campaigns_quantity}
+                    onChange={(e) => {
+                      setCreateOrgManuallyEdited((p) => ({ ...p, gtmos_campaigns_quantity: true }));
+                      setCreateOrgForm((p) => ({
+                        ...p,
+                        gtmos_campaigns_quantity: Math.max(0, Math.round(Number(e.target.value || 0)))
+                      }));
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Leads Quantity
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={createOrgForm.leads_quantity}
+                    onChange={(e) => {
+                      setCreateOrgManuallyEdited((p) => ({ ...p, leads_quantity: true }));
+                      setCreateOrgForm((p) => ({
+                        ...p,
+                        leads_quantity: Math.max(0, Math.round(Number(e.target.value || 0)))
+                      }));
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Pipeline Opps
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={createOrgForm.pipeline_opportunities_quantity}
+                    onChange={(e) => {
+                      setCreateOrgManuallyEdited((p) => ({ ...p, pipeline_opportunities_quantity: true }));
+                      setCreateOrgForm((p) => ({
+                        ...p,
+                        pipeline_opportunities_quantity: Math.max(0, Math.round(Number(e.target.value || 0)))
+                      }));
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    VE-Business Case
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={createOrgForm.ve_business_case_quantity}
+                    onChange={(e) => {
+                      setCreateOrgManuallyEdited((p) => ({ ...p, ve_business_case_quantity: true }));
+                      setCreateOrgForm((p) => ({
+                        ...p,
+                        ve_business_case_quantity: Math.max(0, Math.round(Number(e.target.value || 0)))
+                      }));
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
                 </div>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Data Retention Days After Expiration
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3650}
+                    value={createOrgForm.retention_days}
+                    onChange={(e) =>
+                      setCreateOrgForm((p) => ({
+                        ...p,
+                        retention_days: Math.min(3650, Math.max(1, Number(e.target.value || 21)))
+                      }))
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase text-text-secondary mb-1">
+                    Expiration Date (Leave blank until billing)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={createOrgForm.expires_at}
+                      onChange={(e) => setCreateOrgForm((p) => ({ ...p, expires_at: e.target.value }))}
+                      className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
+                    />
+                    {createOrgForm.expires_at && (
+                      <button
+                        type="button"
+                        onClick={() => setCreateOrgForm((p) => ({ ...p, expires_at: '' }))}
+                        className="px-2 py-2 border border-border rounded-xl text-[10px] font-bold text-text-secondary hover:text-text-primary cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <FeatureEntitlementsSelector
+                role="enterprise_user"
+                entitlements={createOrgForm.feature_entitlements}
+                roleDefaults={getEffectiveFeaturesForRole('enterprise_user', liveMatrixRows)}
+                excludeCategories={['Platform Admin']}
+                onChange={(updated) =>
+                  setCreateOrgForm((p) => ({ ...p, feature_entitlements: updated }))
+                }
+              />
 
               <div className="flex justify-end gap-2 pt-3 border-t border-border">
                 <button

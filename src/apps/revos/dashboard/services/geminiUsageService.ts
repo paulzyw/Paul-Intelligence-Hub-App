@@ -98,6 +98,8 @@ export interface GeminiUsageSnapshot {
   pipelineOpportunitiesEntitled: number;
   veBusinessCaseUsed: number | null;
   veBusinessCaseEntitled: number;
+  dataRetentionDays?: number;
+  purchasedLicenses?: number;
 }
 
 function computeMonthlyCreditsFromUsage(
@@ -264,7 +266,7 @@ export async function fetchMyGeminiUsageSnapshot(
         initialOrgId
           ? supabase
               .from('organizations')
-              .select('id, name, org_type, status')
+              .select('id, name, org_type, status, retention_days')
               .eq('id', initialOrgId)
               .maybeSingle()
           : Promise.resolve({ data: null, error: null } as any),
@@ -272,7 +274,7 @@ export async function fetchMyGeminiUsageSnapshot(
           ? supabase
               .from('organization_subscriptions')
               .select(
-                'org_rpm_limit, org_rpd_limit, org_ai_credit_pool, org_ai_credits_used, input_token_per_month, output_token_per_month, ai_credit_reset_month, gtmos_campaigns_quantity, leads_quantity, pipeline_opportunities_quantity, ve_business_case_quantity, gtmos_campaigns_quantity_used, leads_quantity_used, pipeline_opportunities_quantity_used, ve_business_case_quantity_used, expires_at, status'
+                'purchased_licenses, retention_days, org_rpm_limit, org_rpd_limit, org_ai_credit_pool, org_ai_credits_used, input_token_per_month, output_token_per_month, ai_credit_reset_month, gtmos_campaigns_quantity, leads_quantity, pipeline_opportunities_quantity, ve_business_case_quantity, gtmos_campaigns_quantity_used, leads_quantity_used, pipeline_opportunities_quantity_used, ve_business_case_quantity_used, expires_at, status'
               )
               .eq('organization_id', initialOrgId)
               .maybeSingle()
@@ -306,13 +308,13 @@ export async function fetchMyGeminiUsageSnapshot(
       const [fallbackOrgRes, fallbackSubRes, fallbackBucketsRes] = await Promise.all([
         supabase
           .from('organizations')
-          .select('id, name, org_type, status')
+          .select('id, name, org_type, status, retention_days')
           .eq('id', resolvedOrgId)
           .maybeSingle(),
         supabase
           .from('organization_subscriptions')
           .select(
-            'org_rpm_limit, org_rpd_limit, org_ai_credit_pool, org_ai_credits_used, input_token_per_month, output_token_per_month, ai_credit_reset_month, gtmos_campaigns_quantity, leads_quantity, pipeline_opportunities_quantity, ve_business_case_quantity, gtmos_campaigns_quantity_used, leads_quantity_used, pipeline_opportunities_quantity_used, ve_business_case_quantity_used, expires_at, status'
+            'purchased_licenses, retention_days, org_rpm_limit, org_rpd_limit, org_ai_credit_pool, org_ai_credits_used, input_token_per_month, output_token_per_month, ai_credit_reset_month, gtmos_campaigns_quantity, leads_quantity, pipeline_opportunities_quantity, ve_business_case_quantity, gtmos_campaigns_quantity_used, leads_quantity_used, pipeline_opportunities_quantity_used, ve_business_case_quantity_used, expires_at, status'
           )
           .eq('organization_id', resolvedOrgId)
           .maybeSingle(),
@@ -370,7 +372,7 @@ export async function fetchMyGeminiUsageSnapshot(
           ? Number(orgSub.org_ai_credit_pool)
           : rp?.ai_credit_monthly_limit !== undefined && rp?.ai_credit_monthly_limit !== null
             ? Number(rp.ai_credit_monthly_limit)
-            : 1000
+            : 1500
         : rp?.ai_credit_monthly_limit !== undefined && rp?.ai_credit_monthly_limit !== null
           ? Number(rp.ai_credit_monthly_limit)
           : orgSub?.org_ai_credit_pool !== undefined && orgSub?.org_ai_credit_pool !== null
@@ -382,32 +384,32 @@ export async function fetchMyGeminiUsageSnapshot(
       0,
       Number(
         isEnterpriseOrg
-          ? orgSub?.gtmos_campaigns_quantity ?? rp?.gtmos_campaigns_quantity ?? 10
-          : rp?.gtmos_campaigns_quantity ?? orgSub?.gtmos_campaigns_quantity ?? 10
+          ? orgSub?.gtmos_campaigns_quantity ?? rp?.gtmos_campaigns_quantity ?? 30
+          : rp?.gtmos_campaigns_quantity ?? orgSub?.gtmos_campaigns_quantity ?? 1
       )
     );
     const leadsEntitled = Math.max(
       0,
       Number(
         isEnterpriseOrg
-          ? orgSub?.leads_quantity ?? rp?.leads_quantity ?? 50
-          : rp?.leads_quantity ?? orgSub?.leads_quantity ?? 50
+          ? orgSub?.leads_quantity ?? rp?.leads_quantity ?? 200
+          : rp?.leads_quantity ?? orgSub?.leads_quantity ?? 5
       )
     );
     const pipelineOpportunitiesEntitled = Math.max(
       0,
       Number(
         isEnterpriseOrg
-          ? orgSub?.pipeline_opportunities_quantity ?? rp?.pipeline_opportunities_quantity ?? 25
-          : rp?.pipeline_opportunities_quantity ?? orgSub?.pipeline_opportunities_quantity ?? 25
+          ? orgSub?.pipeline_opportunities_quantity ?? rp?.pipeline_opportunities_quantity ?? 100
+          : rp?.pipeline_opportunities_quantity ?? orgSub?.pipeline_opportunities_quantity ?? 2
       )
     );
     const veBusinessCaseEntitled = Math.max(
       0,
       Number(
         isEnterpriseOrg
-          ? orgSub?.ve_business_case_quantity ?? rp?.ve_business_case_quantity ?? 10
-          : rp?.ve_business_case_quantity ?? orgSub?.ve_business_case_quantity ?? 10
+          ? orgSub?.ve_business_case_quantity ?? rp?.ve_business_case_quantity ?? 30
+          : rp?.ve_business_case_quantity ?? orgSub?.ve_business_case_quantity ?? 1
       )
     );
 
@@ -433,7 +435,9 @@ export async function fetchMyGeminiUsageSnapshot(
       rawVeUsed !== null && rawVeUsed !== undefined ? Math.max(0, Number(rawVeUsed)) : null;
 
     const organizationType: 'Personal' | 'Enterprise' = isEnterpriseOrg ? 'Enterprise' : 'Personal';
-    const rawExp = isEnterpriseOrg ? orgSub?.expires_at || rp?.expiration_date : rp?.expiration_date;
+    const rawExp = isEnterpriseOrg
+      ? orgSub?.expires_at || rp?.expiration_date
+      : rp?.expiration_date || orgSub?.expires_at;
     const expirationDate: string | null = rawExp ? String(rawExp).slice(0, 10) : null;
     const isLicenseActive = isEnterpriseOrg
       ? orgRecord?.status === 'active'
@@ -557,7 +561,12 @@ export async function fetchMyGeminiUsageSnapshot(
       pipelineOpportunitiesUsed,
       pipelineOpportunitiesEntitled,
       veBusinessCaseUsed,
-      veBusinessCaseEntitled
+      veBusinessCaseEntitled,
+      dataRetentionDays: Math.max(
+        1,
+        Number(orgRecord?.retention_days ?? orgSub?.retention_days ?? 7)
+      ),
+      purchasedLicenses: Math.max(1, Number(orgSub?.purchased_licenses ?? 1))
     };
   } catch {
     return createEmptyGeminiUsageSnapshot(userId, now, undefined, false);

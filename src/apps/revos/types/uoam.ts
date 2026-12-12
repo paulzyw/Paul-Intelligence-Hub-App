@@ -143,6 +143,8 @@ export interface OrganizationSubscriptionRecord {
   leads_quantity_used?: number;
   pipeline_opportunities_quantity_used?: number;
   ve_business_case_quantity_used?: number | null;
+  valid_period_mode?: 'fixed_days' | 'purchased_period' | 'configurable';
+  valid_days?: number | null;
   starts_at: string;
   expires_at: string | null;
 }

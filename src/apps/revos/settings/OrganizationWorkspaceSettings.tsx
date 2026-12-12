@@ -6,8 +6,11 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Edit,
   FolderTree,
+  Layers,
   Loader2,
   Mail,
   Network,
@@ -16,13 +19,26 @@ import {
   Plus,
   RefreshCw,
   Shield,
+  Sliders,
+  Sparkles,
   Ticket,
   Trash2,
   UserPlus,
   Users,
   X
 } from 'lucide-react';
+import { useAuth } from '../../../hooks/useAuth';
+import {
+  CANONICAL_FEATURE_CATALOG,
+  FeatureCatalogItem,
+  FeatureCategory
+} from '../services/authAdminService';
 import { useRevOS } from '../context/RevOSContext';
+import {
+  fetchMyGeminiUsageSnapshot,
+  formatAiCreditCount,
+  GeminiUsageSnapshot
+} from '../dashboard/services/geminiUsageService';
 import {
   acceptOrganizationInvitationBackend,
   archiveOrganizationUnitBackend,
@@ -85,16 +101,21 @@ const UNIT_TYPE_OPTIONS: Array<{ value: OrganizationUnitType; label: string }> =
   { value: 'region', label: 'Region' }
 ];
 
-const ENGINE_LABELS: Record<string, string> = {
-  gtmos: 'GTMOS Engine',
-  lead_qualification: 'Lead Qualification',
-  pipeline_assessment: 'Pipeline Assessment',
-  revenue_intelligence: 'Revenue Intelligence',
-  value_engineering: 'Value Engineering'
-};
+const FEATURE_CATEGORIES: Array<{
+  key: FeatureCategory;
+  label: string;
+  icon: React.FC<{ size?: number; className?: string }>;
+}> = [
+  { key: 'Functional Engine', label: 'Functional Engines', icon: Layers },
+  { key: 'Advanced Engine', label: 'Advanced Engines', icon: Sparkles },
+  { key: 'Advanced Feature', label: 'Advanced Features', icon: Sliders },
+  { key: 'Platform Admin', label: 'Platform Administration', icon: Shield }
+];
 
 export const OrganizationWorkspaceSettings: React.FC = () => {
+  const { hasEntitlement } = useAuth();
   const {
+    profile,
     org,
     activeMembership,
     orgRoleKeys,
@@ -140,6 +161,8 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
   const [activeMemberCount, setActiveMemberCount] = useState(0);
   const [activeUnitCount, setActiveUnitCount] = useState(0);
   const [myPendingInvites, setMyPendingInvites] = useState<OrganizationInvitationRecord[]>([]);
+  const [usageSnapshot, setUsageSnapshot] = useState<GeminiUsageSnapshot | null>(null);
+  const [expandedFeatureCategories, setExpandedFeatureCategories] = useState<Record<string, boolean>>({});
   const [orgForm, setOrgForm] = useState({
     name: '',
     industry: '',
@@ -148,6 +171,32 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
     website: '',
     description: ''
   });
+
+  const entitledFeatureGroups = useMemo(() => {
+    const isFeatureEntitledInWorkspace = (feat: FeatureCatalogItem): boolean => {
+      if (!hasEntitlement(feat.id)) return false;
+      const key = feat.feature_key;
+      if (key in engineEntitlements && engineEntitlements[key] === false) return false;
+      if (key.startsWith('gtmos.') && engineEntitlements.gtmos === false) return false;
+      if (key.startsWith('lead.') && engineEntitlements.lead_qualification === false) return false;
+      if (key.startsWith('pipe.') && engineEntitlements.pipeline_assessment === false) return false;
+      return true;
+    };
+
+    return FEATURE_CATEGORIES.map((cat) => {
+      const items = CANONICAL_FEATURE_CATALOG.filter(
+        (feat) => feat.category === cat.key && isFeatureEntitledInWorkspace(feat)
+      );
+      return { ...cat, items };
+    }).filter((group) => group.items.length > 0);
+  }, [hasEntitlement, engineEntitlements]);
+
+  const toggleFeatureCategory = (categoryKey: string) => {
+    setExpandedFeatureCategories((prev) => ({
+      ...prev,
+      [categoryKey]: !prev[categoryKey]
+    }));
+  };
 
   // Members & Invitations state
   const [members, setMembers] = useState<OrganizationMemberDetailView[]>([]);
@@ -201,11 +250,17 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [invRes, detailRes] = await Promise.all([
+      const [invRes, detailRes, snapRes] = await Promise.all([
         listMyPendingInvitationsBackend().catch(() => ({ status: 'ok', invitations: [] })),
-        orgId ? getOrganizationDetailsBackend(orgId) : Promise.resolve(null)
+        orgId ? getOrganizationDetailsBackend(orgId) : Promise.resolve(null),
+        fetchMyGeminiUsageSnapshot(profile?.id ?? null, new Date(), orgId || null).catch(
+          () => null
+        )
       ]);
       setMyPendingInvites(invRes?.invitations || []);
+      if (snapRes) {
+        setUsageSnapshot(snapRes);
+      }
       if (detailRes?.organization) {
         setOrgDetail(detailRes.organization);
         setSubscription(detailRes.subscription);
@@ -225,7 +280,7 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [orgId]);
+  }, [orgId, profile?.id]);
 
   const loadMembersAndInvites = useCallback(async () => {
     if (!orgId || !canViewMembers) return;
@@ -971,79 +1026,236 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
           </div>
 
           <div className="lg:col-span-5 space-y-6">
+            {(() => {
+              const effectiveSub = subscription || contextSubscription;
+              const isEnterpriseWs = (orgDetail?.org_type || org?.org_type) === 'Enterprise';
+              const snapReady = Boolean(usageSnapshot?.telemetryReady);
+              const aiCreditsUsed = snapReady
+                ? usageSnapshot!.aiCreditsConsumed
+                : Number(effectiveSub?.org_ai_credits_used ?? 0);
+              const aiCreditsPool = snapReady
+                ? usageSnapshot!.aiCreditMonthlyLimit
+                : Number(effectiveSub?.org_ai_credit_pool ?? 0);
+              const rpmLimitVal = snapReady
+                ? usageSnapshot!.rpmLimit
+                : Number(effectiveSub?.org_rpm_limit ?? profile?.rpm_limit ?? 0);
+              const rpdLimitVal = snapReady
+                ? usageSnapshot!.rpdLimit
+                : Number(effectiveSub?.org_rpd_limit ?? profile?.rpd_limit ?? 0);
+              const gtmosUsed = snapReady
+                ? usageSnapshot!.gtmosCampaignsUsed
+                : Number(effectiveSub?.gtmos_campaigns_quantity_used ?? 0);
+              const gtmosEntitled = snapReady
+                ? usageSnapshot!.gtmosCampaignsEntitled
+                : Number(effectiveSub?.gtmos_campaigns_quantity ?? 0);
+              const leadsUsed = snapReady
+                ? usageSnapshot!.leadsUsed
+                : Number(effectiveSub?.leads_quantity_used ?? 0);
+              const leadsEntitled = snapReady
+                ? usageSnapshot!.leadsEntitled
+                : Number(effectiveSub?.leads_quantity ?? 0);
+              const pipeUsed = snapReady
+                ? usageSnapshot!.pipelineOpportunitiesUsed
+                : Number(effectiveSub?.pipeline_opportunities_quantity_used ?? 0);
+              const pipeEntitled = snapReady
+                ? usageSnapshot!.pipelineOpportunitiesEntitled
+                : Number(effectiveSub?.pipeline_opportunities_quantity ?? 0);
+              const veUsed = snapReady
+                ? usageSnapshot!.veBusinessCaseUsed
+                : effectiveSub?.ve_business_case_quantity_used ?? null;
+              const veEntitled = snapReady
+                ? usageSnapshot!.veBusinessCaseEntitled
+                : Number(effectiveSub?.ve_business_case_quantity ?? 0);
+              const retentionDaysVal = Number(
+                orgDetail?.retention_days ??
+                  effectiveSub?.retention_days ??
+                  org?.retention_days ??
+                  usageSnapshot?.dataRetentionDays ??
+                  7
+              );
+              const purchasedSeats = Number(
+                effectiveSub?.purchased_licenses ?? usageSnapshot?.purchasedLicenses ?? 1
+              );
+              const expDateStr =
+                (effectiveSub?.expires_at ? String(effectiveSub.expires_at).slice(0, 10) : null) ||
+                usageSnapshot?.expirationDate ||
+                null;
+              const periodMode = effectiveSub?.valid_period_mode;
+              const validDaysCount = effectiveSub?.valid_days;
+              const validPeriodSummary = expDateStr
+                ? `Expires ${expDateStr}${validDaysCount ? ` (${validDaysCount}d)` : ''}`
+                : periodMode === 'purchased_period'
+                  ? 'Purchased Period (No Expiration)'
+                  : periodMode === 'fixed_days' && validDaysCount
+                    ? `${validDaysCount} Days`
+                    : 'Configurable (No Expiration)';
+
+              return (
             <div className="p-5 rounded-2xl border border-border bg-bg-surface space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-text-primary">Subscription &amp; Quotas</h2>
                 <span className="text-xs font-mono font-bold text-accent">
-                  {subscription?.plan_name || 'Standard Plan'}
+                  {effectiveSub?.plan_name || (isEnterpriseWs ? 'Enterprise Plan' : 'Personal Plan')}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="p-3 rounded-xl bg-bg-primary/60 border border-border">
-                  <div className="text-[10px] font-mono uppercase text-text-secondary">Active Members</div>
-                  <div className="text-lg font-black font-mono tabular-nums text-text-primary mt-0.5">
-                    {activeMemberCount}
-                    {subscription ? ` / ${subscription.purchased_licenses}` : ''}
+                  <div className="text-[10px] font-mono uppercase text-text-secondary">
+                    User Seats {isEnterpriseWs ? '& Members' : ''}
+                  </div>
+                  <div className="text-base font-black font-mono tabular-nums text-text-primary mt-0.5">
+                    {isEnterpriseWs
+                      ? `${activeMemberCount} / ${purchasedSeats}`
+                      : '1 / 1'}
+                  </div>
+                  <div className="text-[10px] text-text-secondary mt-0.5">
+                    {isEnterpriseWs
+                      ? `License: ${licenseAllocated ? 'Allocated' : 'Not Allocated'} · ${activeUnitCount} org units`
+                      : 'Personal Workspace Seat'}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-bg-primary/60 border border-border">
-                  <div className="text-[10px] font-mono uppercase text-text-secondary">Org Units</div>
-                  <div className="text-lg font-black font-mono tabular-nums text-text-primary mt-0.5">
-                    {activeUnitCount}
+                  <div className="text-[10px] font-mono uppercase text-text-secondary">Monthly AI Credits</div>
+                  <div className="text-base font-black font-mono tabular-nums text-text-primary mt-0.5">
+                    {`${formatAiCreditCount(aiCreditsUsed)} / ${aiCreditsPool.toLocaleString()}`}
                   </div>
-                </div>
-                <div className="p-3 rounded-xl bg-bg-primary/60 border border-border">
-                  <div className="text-[10px] font-mono uppercase text-text-secondary">AI Credit Pool</div>
-                  <div className="text-sm font-bold font-mono tabular-nums text-text-primary mt-0.5">
-                    {subscription
-                      ? `${subscription.org_ai_credits_used.toLocaleString()} / ${subscription.org_ai_credit_pool.toLocaleString()}`
-                      : 'Personal Quota'}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-bg-primary/60 border border-border">
-                  <div className="text-[10px] font-mono uppercase text-text-secondary">My Seat License</div>
-                  <div className="text-sm font-bold text-text-primary mt-0.5">
-                    {licenseAllocated ? 'Allocated' : 'Not Allocated'}
+                  <div className="text-[10px] text-text-secondary mt-0.5">
+                    {isEnterpriseWs ? 'Shared Organization Pool' : 'Monthly Workspace Allowance'}
                   </div>
                 </div>
               </div>
 
-              {subscription && (
-                <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] font-mono">
-                  <div className="p-2 rounded-lg bg-bg-primary/40 border border-border/60">
-                    <span className="text-text-secondary block text-[9px]">RPM</span>
-                    <span className="font-bold tabular-nums">{subscription.org_rpm_limit}</span>
-                  </div>
-                  <div className="p-2 rounded-lg bg-bg-primary/40 border border-border/60">
-                    <span className="text-text-secondary block text-[9px]">RPD</span>
-                    <span className="font-bold tabular-nums">{subscription.org_rpd_limit}</span>
-                  </div>
+              <div className="grid grid-cols-2 gap-2.5 text-[11px] font-mono">
+                <div className="p-2.5 rounded-xl bg-bg-primary/40 border border-border/60">
+                  <span className="text-text-secondary block text-[9.5px] uppercase">GTMOS Campaigns</span>
+                  <span className="font-bold tabular-nums text-text-primary">
+                    {gtmosUsed.toLocaleString()} / {gtmosEntitled.toLocaleString()}
+                  </span>
                 </div>
-              )}
+                <div className="p-2.5 rounded-xl bg-bg-primary/40 border border-border/60">
+                  <span className="text-text-secondary block text-[9.5px] uppercase">Leads (MQL/SQL/OQ)</span>
+                  <span className="font-bold tabular-nums text-text-primary">
+                    {leadsUsed.toLocaleString()} / {leadsEntitled.toLocaleString()}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-bg-primary/40 border border-border/60">
+                  <span className="text-text-secondary block text-[9.5px] uppercase">Pipeline Opportunities</span>
+                  <span className="font-bold tabular-nums text-text-primary">
+                    {pipeUsed.toLocaleString()} / {pipeEntitled.toLocaleString()}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-bg-primary/40 border border-border/60">
+                  <span className="text-text-secondary block text-[9.5px] uppercase">VE-Business Case</span>
+                  {veUsed === null || veUsed === undefined ? (
+                    <>
+                      <span className="font-bold tabular-nums text-text-primary block">
+                        — / {veEntitled.toLocaleString()}
+                      </span>
+                      <span className="text-[9px] text-text-secondary block leading-tight mt-0.5">
+                        (Tracking Pending VE Storage)
+                      </span>
+                    </>
+                  ) : (
+                    <span className="font-bold tabular-nums text-text-primary">
+                      {veUsed.toLocaleString()} / {veEntitled.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] font-mono">
+                <div className="p-2 rounded-lg bg-bg-primary/40 border border-border/60">
+                  <span className="text-text-secondary block text-[9px]">RPM</span>
+                  <span className="font-bold tabular-nums text-text-primary">{rpmLimitVal.toLocaleString()}</span>
+                </div>
+                <div className="p-2 rounded-lg bg-bg-primary/40 border border-border/60">
+                  <span className="text-text-secondary block text-[9px]">RPD</span>
+                  <span className="font-bold tabular-nums text-text-primary">{rpdLimitVal.toLocaleString()}</span>
+                </div>
+                <div className="p-2 rounded-lg bg-bg-primary/40 border border-border/60">
+                  <span className="text-text-secondary block text-[9px]">RETENTION</span>
+                  <span className="font-bold tabular-nums text-text-primary">{retentionDaysVal} days</span>
+                </div>
+                <div className="p-2 rounded-lg bg-bg-primary/40 border border-border/60">
+                  <span className="text-text-secondary block text-[9px]">VALID PERIOD</span>
+                  <span className="font-bold text-[10px] text-text-primary leading-tight block mt-0.5">
+                    {validPeriodSummary}
+                  </span>
+                </div>
+              </div>
 
               <div className="border-t border-border/70 pt-3 space-y-2">
                 <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-text-secondary">
                   Enabled Intelligence Engines
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {Object.entries(ENGINE_LABELS).map(([key, label]) => {
-                    const enabled = engineEntitlements[key] !== false;
-                    return (
-                      <div
-                        key={key}
-                        className="px-2.5 py-1.5 rounded-lg border border-border/70 bg-bg-primary/40 flex items-center justify-between text-[11px]"
-                      >
-                        <span className="truncate text-text-primary">{label}</span>
-                        <span className={`font-mono font-bold ${enabled ? 'text-emerald-400' : 'text-red-400'}`}>
-                          {enabled ? 'ON' : 'OFF'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                {entitledFeatureGroups.length === 0 ? (
+                  <p className="text-xs text-text-secondary py-1">
+                    No intelligence engines or features are currently entitled for this workspace.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {entitledFeatureGroups.map((group) => {
+                      const isExpanded = Boolean(expandedFeatureCategories[group.key]);
+                      const CatIcon = group.icon;
+                      return (
+                        <div
+                          key={group.key}
+                          className="rounded-xl border border-border/70 bg-bg-primary/40 overflow-hidden"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleFeatureCategory(group.key)}
+                            aria-expanded={isExpanded}
+                            className="w-full flex items-center justify-between px-3 py-2 bg-bg-surface/40 hover:bg-bg-surface/70 transition-colors cursor-pointer text-left"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              {isExpanded ? (
+                                <ChevronDown size={13} className="text-text-secondary shrink-0" />
+                              ) : (
+                                <ChevronRight size={13} className="text-text-secondary shrink-0" />
+                              )}
+                              <CatIcon size={13} className="text-accent shrink-0" />
+                              <span className="text-xs font-bold text-text-primary truncate">
+                                {group.label}
+                              </span>
+                            </div>
+                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold bg-bg-primary border border-border text-emerald-400 shrink-0">
+                              {group.items.length} Entitled
+                            </span>
+                          </button>
+
+                          {isExpanded && (
+                            <div className="p-2 border-t border-border/50 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              {group.items.map((feat) => (
+                                <div
+                                  key={feat.id}
+                                  className="px-2.5 py-1.5 rounded-lg border border-border/60 bg-bg-primary/60 flex items-center justify-between gap-2 text-[11px]"
+                                >
+                                  <div className="min-w-0 flex-1 leading-tight">
+                                    <span className="block text-[9.5px] font-mono font-bold text-accent">
+                                      {feat.id}
+                                    </span>
+                                    <span className="block truncate text-text-primary font-medium">
+                                      {feat.feature_name}
+                                    </span>
+                                  </div>
+                                  <span className="font-mono text-[10px] font-bold text-emerald-400 shrink-0">
+                                    ON
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
+              );
+            })()}
 
             <div className="p-5 rounded-2xl border border-border bg-bg-surface space-y-3">
               <div className="flex items-center justify-between">

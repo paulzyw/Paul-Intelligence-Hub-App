@@ -48,6 +48,7 @@ import { useRevOS } from '../context/RevOSContext';
 import { RecordAccessModal } from '../components/RecordAccessModal';
 import { FeatureGate, useFeatureAccess } from '../components/FeatureGate';
 import { getActiveRevOSOrganizationId, subscribeRevOSOrgChange } from '../utils/userIsolation';
+import { checkRevosQuantityQuotaBackend } from '../services/authAdminService';
 import {
   RevOSVisibilityScope,
   RevOSVisibilityContext,
@@ -430,6 +431,8 @@ export function GTMOSModule() {
   const [newProjTitle, setNewProjTitle] = useState('');
   const [newProjSegment, setNewProjSegment] = useState('');
   const [newProjObj, setNewProjObj] = useState('');
+  const [createProjectError, setCreateProjectError] = useState<string | null>(null);
+  const [isCreatingProject, setIsCreatingProject] = useState(false);
 
   // Report Modal State
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -462,6 +465,7 @@ export function GTMOSModule() {
   }, [visibleProjects, currentProjectId]);
 
   const openCreateProjectDialog = () => {
+    setCreateProjectError(null);
     setShowNewProjDialog(true);
   };
 
@@ -879,12 +883,36 @@ export function GTMOSModule() {
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedTitle = newProjTitle.trim();
-    if (!trimmedTitle) return;
+    if (!trimmedTitle || isCreatingProject) return;
+
+    const activeOrgId = getActiveRevOSOrganizationId() || org?.id || null;
+    setCreateProjectError(null);
+    setIsCreatingProject(true);
+    try {
+      const quotaRes = await checkRevosQuantityQuotaBackend(
+        'gtmos_campaigns_quantity',
+        activeOrgId,
+        1
+      );
+      if (!quotaRes.allowed) {
+        setCreateProjectError(
+          quotaRes.message ||
+            `GTMOS Campaigns quota exceeded (${quotaRes.used} / ${quotaRes.limit}). Upgrade or contact an administrator.`
+        );
+        return;
+      }
+    } catch (quotaErr: any) {
+      if (quotaErr?.http_status === 429 || String(quotaErr?.message || '').toLowerCase().includes('quota')) {
+        setCreateProjectError(quotaErr?.message || 'GTMOS Campaigns quota limit reached.');
+        return;
+      }
+    } finally {
+      setIsCreatingProject(false);
+    }
 
     const newProjId = generateUUID();
     const trimmedSegment = newProjSegment.trim() || 'Enterprise SaaS';
     const trimmedObj = newProjObj.trim() || 'Grow pipeline volume';
-    const activeOrgId = getActiveRevOSOrganizationId() || org?.id || null;
     const fresh: GTMOSProject = {
       id: newProjId,
       org_id: activeOrgId,
@@ -2419,19 +2447,30 @@ export function GTMOSModule() {
                         </div>
                       </div>
 
+                      {createProjectError && (
+                        <div className="p-3 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 text-xs flex items-start gap-2">
+                          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                          <span>{createProjectError}</span>
+                        </div>
+                      )}
+
                       <div className="flex justify-end gap-3 pt-3 border-t border-border/40">
                         <button
                           type="button"
-                          onClick={() => setShowNewProjDialog(false)}
+                          onClick={() => {
+                            setCreateProjectError(null);
+                            setShowNewProjDialog(false);
+                          }}
                           className="px-4 py-2 border border-border text-text-secondary hover:text-text-primary text-xs font-bold rounded-xl transition-all cursor-pointer"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
-                          className="px-5 py-2 bg-accent text-black font-bold rounded-xl text-xs hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                          disabled={isCreatingProject}
+                          className="px-5 py-2 bg-accent text-black font-bold rounded-xl text-xs hover:scale-105 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
                         >
-                          Create blueprint
+                          {isCreatingProject ? 'Checking Quota...' : 'Create blueprint'}
                         </button>
                       </div>
                     </form>

@@ -200,9 +200,9 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ campaigns, onClo
         alert("No valid leads found to import. All rows were skipped because they are missing required fields or have empty values for required mapped columns.");
         setIsImporting(false);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Bulk import failed:", error);
-      alert("An error occurred during import.");
+      alert(error?.message || "An error occurred during import.");
       setIsImporting(false);
     }
   };

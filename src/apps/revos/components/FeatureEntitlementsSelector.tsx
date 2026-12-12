@@ -23,6 +23,7 @@ interface FeatureEntitlementsSelectorProps {
   onChange: (updated: Record<string, boolean>) => void;
   roleDefaults?: Record<string, boolean>;
   disabled?: boolean;
+  excludeCategories?: FeatureCategory[];
 }
 
 const CATEGORIES: Array<{ key: FeatureCategory; label: string; icon: React.FC<{ size?: number; className?: string }> }> = [
@@ -37,7 +38,8 @@ export const FeatureEntitlementsSelector: React.FC<FeatureEntitlementsSelectorPr
   entitlements,
   onChange,
   roleDefaults,
-  disabled = false
+  disabled = false,
+  excludeCategories = []
 }) => {
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({
     'Functional Engine': true,
@@ -102,7 +104,7 @@ export const FeatureEntitlementsSelector: React.FC<FeatureEntitlementsSelectorPr
       </div>
 
       <div className="space-y-2">
-        {CATEGORIES.map((cat) => {
+        {CATEGORIES.filter((cat) => !excludeCategories.includes(cat.key)).map((cat) => {
           const catFeatures = CANONICAL_FEATURE_CATALOG.filter((f) => f.category === cat.key);
           const enabledCount = catFeatures.filter(
             (f) => Boolean(entitlements[f.id] ?? entitlements[f.feature_key] ?? false)

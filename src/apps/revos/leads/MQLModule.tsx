@@ -605,9 +605,9 @@ export const MQLModule: React.FC = () => {
         setIcpExpanded(false);
         alert('Lead created successfully!');
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      alert('Failed to save lead');
+      alert(e?.message || 'Failed to save lead');
     }
   };
 
