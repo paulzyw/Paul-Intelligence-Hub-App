@@ -21,10 +21,18 @@ import {
   ArrowRight,
   AlertCircle,
   Ban,
-  Calendar
+  Calendar,
+  Lock
 } from 'lucide-react';
 import { PromotionDataService } from '../services/promotionDataService';
 import { FeatureGate } from '../../components/FeatureGate';
+import { useRevOS } from '../../context/RevOSContext';
+import {
+  checkRevosQuantityQuotaBackend,
+  fetchLeadCanvasColumnCountsBackend,
+  LeadCanvasColumnCounts,
+} from '../../services/authAdminService';
+import { LeadQuotaExceededModal } from './LeadQuotaExceededModal';
 
 export interface SQLQualificationResultData {
   qualification_summary: {
@@ -85,11 +93,35 @@ export const SQLQualificationResult: React.FC<SQLQualificationResultProps> = ({
   leadId,
   onPromote
 }) => {
+  const { profile, org, subscription } = useRevOS();
   const [isAuditsExpanded, setIsAuditsExpanded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isSuccessfullyPromoted, setIsSuccessfullyPromoted] = useState(false);
+  const [isPromoting, setIsPromoting] = useState(false);
   const [promotionDate, setPromotionDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [columnCounts, setColumnCounts] = useState<LeadCanvasColumnCounts | null>(null);
+  const [showSqlQuotaModal, setShowSqlQuotaModal] = useState(false);
+
+  const sqlLimit = Math.max(
+    1,
+    Number(columnCounts?.limit ?? subscription?.leads_quantity ?? (profile as any)?.leads_quantity ?? (org?.org_type === 'Enterprise' ? 200 : 5))
+  );
+  const sqlUsed = columnCounts?.sql_count ?? 0;
+  const isSqlColumnFull = !isSuccessfullyPromoted && columnCounts !== null && sqlUsed >= sqlLimit;
+
+  const refreshColumnCounts = async () => {
+    try {
+      const counts = await fetchLeadCanvasColumnCountsBackend(org?.id || null);
+      if (counts) setColumnCounts(counts);
+    } catch {
+      // Fallback safely if endpoint unavailable
+    }
+  };
+
+  useEffect(() => {
+    void refreshColumnCounts();
+  }, [leadId, org?.id]);
 
   // Safe data wrapper to avoid undefined errors
   const safeData = {
@@ -987,77 +1019,146 @@ export const SQLQualificationResult: React.FC<SQLQualificationResultProps> = ({
           : ((normalizedStatus.includes('qualified') && !normalizedStatus.includes('unqualified') && !normalizedStatus.includes('disqualified')) || normalizedStatus.includes('borderline'));
 
         const handlePromoteClick = async () => {
-          if (onPromote) {
-            const success = await onPromote();
-            if (success) {
-              if (leadId) await PromotionDataService.promoteLead(leadId, opportunityId, promotionDate);
+          if (!isRecommendYes || isSuccessfullyPromoted || isPromoting) return;
+          if (isSqlColumnFull) {
+            setShowSqlQuotaModal(true);
+            return;
+          }
+          setIsPromoting(true);
+          try {
+            const quotaCheck = await checkRevosQuantityQuotaBackend('sql_column', org?.id || null, 1);
+            if (!quotaCheck.allowed) {
+              void refreshColumnCounts();
+              setShowSqlQuotaModal(true);
+              return;
+            }
+
+            if (onPromote) {
+              const success = await onPromote();
+              if (success) {
+                if (leadId) await PromotionDataService.promoteLead(leadId, opportunityId, promotionDate);
+                setIsSuccessfullyPromoted(true);
+                void refreshColumnCounts();
+              }
+            } else if (leadId) {
+              const promoted = await PromotionDataService.promoteLead(leadId, opportunityId, promotionDate);
+              if (promoted) {
+                setIsSuccessfullyPromoted(true);
+                void refreshColumnCounts();
+              }
+            } else {
               setIsSuccessfullyPromoted(true);
             }
-          } else if (leadId) {
-            try {
-              await PromotionDataService.promoteLead(leadId, opportunityId, promotionDate);
-            } catch (e) {
-              console.error(e);
+          } catch (e: any) {
+            console.error(e);
+            const msg = String(e?.message || '');
+            if (
+              e?.code === 'P0001' ||
+              e?.http_status === 429 ||
+              /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED/i.test(msg)
+            ) {
+              void refreshColumnCounts();
+              setShowSqlQuotaModal(true);
             }
-            setIsSuccessfullyPromoted(true);
-          } else {
-            setIsSuccessfullyPromoted(true);
+          } finally {
+            setIsPromoting(false);
           }
         };
 
         return (
-          <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-accent" />
-                <label htmlFor="sql-promotion-date" className="text-xs font-bold text-text-secondary uppercase font-mono">
-                  Promotion Date:
-                </label>
-                <input 
-                  id="sql-promotion-date"
-                  type="date"
-                  value={promotionDate}
-                  onChange={(e) => setPromotionDate(e.target.value)}
-                  disabled={!isRecommendYes || isSuccessfullyPromoted}
-                  className="px-3 py-1.5 rounded-lg border border-border bg-bg-surface text-text-primary text-xs font-mono disabled:opacity-50 disabled:cursor-not-allowed focus:outline-hidden focus:border-accent"
-                />
+          <div className="mt-8 space-y-3">
+            {isRecommendYes && isSqlColumnFull && (
+              <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs flex items-center gap-2">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  SQL Column capacity reached ({sqlUsed}/{sqlLimit}). Upgrade your account tier or archive converted SQL records to unlock promotion.
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-accent" />
+                  <label htmlFor="sql-promotion-date" className="text-xs font-bold text-text-secondary uppercase font-mono">
+                    Promotion Date:
+                  </label>
+                  <input 
+                    id="sql-promotion-date"
+                    type="date"
+                    value={promotionDate}
+                    onChange={(e) => setPromotionDate(e.target.value)}
+                    disabled={!isRecommendYes || isSuccessfullyPromoted}
+                    className="px-3 py-1.5 rounded-lg border border-border bg-bg-surface text-text-primary text-xs font-mono disabled:opacity-50 disabled:cursor-not-allowed focus:outline-hidden focus:border-accent"
+                  />
+                </div>
+
+                {isSuccessfullyPromoted && (
+                  <div className="flex items-center gap-2 text-emerald-500 font-bold text-xs font-sans animate-fade-in bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/30">
+                    <CheckCircle className="w-4 h-4 fill-current text-emerald-500" />
+                    <span>Successfully promoted this opportunity to SQL.</span>
+                  </div>
+                )}
               </div>
 
-              {isSuccessfullyPromoted && (
-                <div className="flex items-center gap-2 text-emerald-500 font-bold text-xs font-sans animate-fade-in bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/30">
-                  <CheckCircle className="w-4 h-4 fill-current text-emerald-500" />
-                  <span>Successfully promoted this opportunity to SQL.</span>
-                </div>
-              )}
+              <button 
+                onClick={handlePromoteClick}
+                disabled={!isRecommendYes || isSuccessfullyPromoted || isPromoting}
+                className={`px-6 py-3 font-sans font-bold text-xs uppercase tracking-wider transition-all duration-150 flex items-center justify-center gap-2 rounded-xl shadow-lg group relative shrink-0 ${
+                  isSuccessfullyPromoted
+                    ? "bg-emerald-600 hover:bg-emerald-600 text-white border border-emerald-500 shadow-emerald-600/30 cursor-not-allowed"
+                    : !isRecommendYes
+                    ? "bg-neutral-300 dark:bg-neutral-800 text-neutral-400 dark:text-neutral-500 cursor-not-allowed shadow-none border-none"
+                    : isSqlColumnFull
+                    ? "bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-white hover:border-amber-500/50 cursor-pointer shadow-none"
+                    : "bg-accent hover:opacity-90 active:scale-[0.98] text-white shadow-accent/25 cursor-pointer"
+                }`}
+                title={
+                  isSuccessfullyPromoted
+                    ? "This opportunity is already promoted to SQL"
+                    : isRecommendYes && isSqlColumnFull
+                    ? `SQL Column capacity reached (${sqlUsed}/${sqlLimit}). Upgrade or archive SQL records.`
+                    : undefined
+                }
+              >
+                {isPromoting ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Promoting...</span>
+                  </>
+                ) : isSuccessfullyPromoted ? (
+                  <>
+                    <Ban className="w-4 h-4 text-white group-hover:rotate-12 transition-transform duration-200" />
+                    <span>Promoted to SQL</span>
+                  </>
+                ) : isRecommendYes && isSqlColumnFull ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Promote to SQL</span>
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                      Full
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Zap className="w-3.5 h-3.5 fill-current" />
+                    <span>Promote to SQL</span>
+                  </>
+                )}
+              </button>
             </div>
-
-            <button 
-              onClick={handlePromoteClick}
-              disabled={!isRecommendYes || isSuccessfullyPromoted}
-              className={`px-6 py-3 font-sans font-bold text-xs uppercase tracking-wider transition-all duration-150 flex items-center justify-center gap-2 rounded-xl shadow-lg group relative shrink-0 ${
-                isSuccessfullyPromoted
-                  ? "bg-emerald-600 hover:bg-emerald-600 text-white border border-emerald-500 shadow-emerald-600/30 cursor-not-allowed"
-                  : isRecommendYes
-                  ? "bg-accent hover:opacity-90 active:scale-[0.98] text-white shadow-accent/25 cursor-pointer"
-                  : "bg-neutral-300 dark:bg-neutral-800 text-neutral-400 dark:text-neutral-500 cursor-not-allowed shadow-none border-none"
-              }`}
-              title={isSuccessfullyPromoted ? "This opportunity is already promoted to SQL" : undefined}
-            >
-              {isSuccessfullyPromoted ? (
-                <>
-                  <Ban className="w-4 h-4 text-white group-hover:rotate-12 transition-transform duration-200" />
-                  <span>Promoted to SQL</span>
-                </>
-              ) : (
-                <>
-                  <Zap className="w-3.5 h-3.5 fill-current" />
-                  <span>Promote to SQL</span>
-                </>
-              )}
-            </button>
           </div>
         );
       })()}
+
+      <LeadQuotaExceededModal
+        isOpen={showSqlQuotaModal}
+        onClose={() => setShowSqlQuotaModal(false)}
+        stage="sql"
+        currentRole={profile?.role}
+        used={sqlUsed}
+        limit={sqlLimit}
+      />
     </div>
   );
 };

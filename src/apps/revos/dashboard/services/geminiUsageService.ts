@@ -3,6 +3,7 @@ import {
   getActiveRevOSOrganizationId,
   resolveAuthenticatedRevOSUserId
 } from '../../utils/userIsolation';
+import { fetchLeadCanvasColumnCountsBackend } from '../../services/authAdminService';
 import {
   ENGINE_DISPLAY_LABELS,
   GeminiResetTimeInfo,
@@ -94,6 +95,13 @@ export interface GeminiUsageSnapshot {
   gtmosCampaignsEntitled: number;
   leadsUsed: number;
   leadsEntitled: number;
+  leadCanvasColumns?: {
+    lead_count: number;
+    mql_count: number;
+    sql_count: number;
+    opportunity_count: number;
+    max_count: number;
+  };
   pipelineOpportunitiesUsed: number;
   pipelineOpportunitiesEntitled: number;
   veBusinessCaseUsed: number | null;
@@ -413,13 +421,24 @@ export async function fetchMyGeminiUsageSnapshot(
       )
     );
 
+    const colCounts = await fetchLeadCanvasColumnCountsBackend(resolvedOrgId || null).catch(() => null);
+    const leadCanvasColumns = colCounts && typeof colCounts === 'object' && 'max_count' in colCounts ? {
+      lead_count: Number(colCounts.lead_count || 0),
+      mql_count: Number(colCounts.mql_count || 0),
+      sql_count: Number(colCounts.sql_count || 0),
+      opportunity_count: Number(colCounts.opportunity_count || 0),
+      max_count: Number(colCounts.max_count || 0)
+    } : undefined;
+
     const gtmosCampaignsUsed = Math.max(
       0,
       Number(orgSub?.gtmos_campaigns_quantity_used ?? rp?.gtmos_campaigns_quantity_used ?? 0)
     );
     const leadsUsed = Math.max(
       0,
-      Number(orgSub?.leads_quantity_used ?? rp?.leads_quantity_used ?? 0)
+      leadCanvasColumns
+        ? leadCanvasColumns.max_count
+        : Number(orgSub?.leads_quantity_used ?? rp?.leads_quantity_used ?? 0)
     );
     const pipelineOpportunitiesUsed = Math.max(
       0,
@@ -558,6 +577,7 @@ export async function fetchMyGeminiUsageSnapshot(
       gtmosCampaignsEntitled,
       leadsUsed,
       leadsEntitled,
+      leadCanvasColumns,
       pipelineOpportunitiesUsed,
       pipelineOpportunitiesEntitled,
       veBusinessCaseUsed,

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { MQLConfigService } from '../services/mqlConfigLoader';
 import { MQLDataService } from '../services/mqlDataService';
-import { ChevronDown, ChevronUp, Layers, Check, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronUp, Layers, Check, Sparkles, Lock } from 'lucide-react';
 import TextareaAutosize from 'react-textarea-autosize';
 
 interface CampaignFormProps {
@@ -9,9 +9,18 @@ interface CampaignFormProps {
   onCreated: (campaign: any) => void;
   onUpdated: (campaign: any) => void;
   onCreateLead: () => void;
+  isLeadQuotaFull?: boolean;
+  leadQuotaTooltip?: string;
 }
 
-export const CampaignForm: React.FC<CampaignFormProps> = ({ selectedCampaign, onCreated, onUpdated, onCreateLead }) => {
+export const CampaignForm: React.FC<CampaignFormProps> = ({
+  selectedCampaign,
+  onCreated,
+  onUpdated,
+  onCreateLead,
+  isLeadQuotaFull = false,
+  leadQuotaTooltip
+}) => {
   const [industries, setIndustries] = useState<any[]>([]);
   const [gtmCampaigns, setGtmCampaigns] = useState<any[]>([]);
   const [importFromGTM, setImportFromGTM] = useState(false);
@@ -423,10 +432,21 @@ export const CampaignForm: React.FC<CampaignFormProps> = ({ selectedCampaign, on
           {selectedCampaign && (
             <button 
               type="button" 
-              onClick={onCreateLead} 
-              className="px-6 py-2.5 bg-bg-primary hover:bg-bg-primary/80 border border-border text-text-primary font-black text-xs rounded-xl transition-all shadow-sm"
+              onClick={onCreateLead}
+              title={isLeadQuotaFull ? (leadQuotaTooltip || 'Lead intake capacity reached. Upgrade or archive leads to add new ones.') : undefined}
+              className={`px-6 py-2.5 font-black text-xs rounded-xl transition-all shadow-sm flex items-center gap-2 cursor-pointer ${
+                isLeadQuotaFull
+                  ? 'bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-white hover:border-amber-500/50'
+                  : 'bg-bg-primary hover:bg-bg-primary/80 border border-border text-text-primary'
+              }`}
             >
-              Add Lead to Campaign
+              {isLeadQuotaFull && <Lock className="h-3.5 w-3.5 text-amber-500" />}
+              <span>Add Lead to Campaign</span>
+              {isLeadQuotaFull && (
+                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                  Full
+                </span>
+              )}
             </button>
           )}
         </div>

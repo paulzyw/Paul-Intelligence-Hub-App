@@ -3148,6 +3148,22 @@ EVALUATION INSTRUCTIONS:
         return jsonError(403, 'Forbidden: qualification session does not belong to target opportunity.');
       }
 
+      // Verify quota entitlement for Opportunity Column & Pipeline Portfolio capacity
+      if (typeof supabase.rpc === 'function') {
+        const { data: quotaRes } = await supabase.rpc('check_revos_quantity_quota', {
+          p_user_id: callerUserId,
+          p_resource_key: 'opportunity_column',
+          p_org_id: resolvedOrgId,
+          p_delta: 1
+        });
+        if (quotaRes && quotaRes.allowed === false) {
+          return jsonError(
+            quotaRes.http_status || 429,
+            quotaRes.message || 'Opportunity stage capacity or Pipeline deal portfolio limit reached.'
+          );
+        }
+      }
+
       // 1. Mark session as promoted
       await supabase.from('opportunity_qualification_sessions').update({
         is_promoted: true,

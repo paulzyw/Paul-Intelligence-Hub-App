@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Compass,
@@ -41,7 +41,9 @@ import {
   BrainCircuit,
   Zap,
   Share2,
-  Lock
+  Lock,
+  Archive,
+  Upload
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { useRevOS } from '../context/RevOSContext';
@@ -72,6 +74,13 @@ import { ExecutiveDashboard } from './ExecutiveDashboard';
 import { ExecutiveDashboardEngine } from './ExecutiveDashboardEngine';
 import { RevenueDecomposition } from './RevenueDecomposition';
 import { GTMReportReviewModal } from './components/GTMReportReviewModal';
+import { GTMOSExportArchiveModal, GTMOSImportArchiveModal } from './components/GTMOSArchiveModal';
+import {
+  buildGTMOSStrategyDbPayload,
+  type GTMOSArchiveBundle,
+  hydrateGTMOSProjectFromDbRow,
+  materializeImportedGTMOSProjects
+} from './services/gtmosArchiveService';
 import ReactMarkdown from 'react-markdown';
 
 import TextareaAutosize from 'react-textarea-autosize';
@@ -436,6 +445,8 @@ export function GTMOSModule() {
 
   // Report Modal State
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [isExportArchiveModalOpen, setIsExportArchiveModalOpen] = useState(false);
+  const [isImportArchiveModalOpen, setIsImportArchiveModalOpen] = useState(false);
 
   // Scoped visible project selection
   const visibleProjects = useMemo(() => {
@@ -617,42 +628,7 @@ export function GTMOSModule() {
               owner_membership_id: row.owner_membership_id ?? null,
               organizational_unit_id: row.organizational_unit_id ?? null
             };
-            const raw = row.raw_input || {};
-            const intel = row.structured_intelligence || {};
-            return {
-              id: row.id,
-              org_id: row.org_id ?? null,
-              creator_id: row.creator_id ?? null,
-              owner_membership_id: row.owner_membership_id ?? null,
-              organizational_unit_id: row.organizational_unit_id ?? null,
-              title: row.title || 'Untitled Sandbox GTM',
-              market_segment: row.market_segment || 'General B2B',
-              strategic_objective: row.strategic_objective || 'Scale pipeline ARR',
-              currentStep: raw.currentStep || 1,
-              onboarding: raw.onboarding || EMPTY_ONBOARDING_FIELDS,
-              aiReasoning: intel.aiReasoning || null,
-              aiVulnerabilities: intel.aiVulnerabilities || [],
-              readinessScore: intel.readinessScore || 70,
-              pillars: intel.pillars || null,
-              tasks: raw.tasks || [],
-              simulationData: raw.simulationData || null,
-              simulationConfig: raw.simulationConfig || {
-                marketingBudget: 15000,
-                pricingMultiplier: 1.0,
-                salesCycleSpeed: 1.0,
-                conversionRate: 2.2,
-                primaryGTMPath: 'hybrid'
-              },
-              risks: intel.risks || [],
-              recommendations: intel.recommendations || [],
-              gtmStrategyDraft: raw.gtmStrategyDraft || null,
-              gtmCanvas: raw.gtmCanvas || null,
-              gtmExecutionPlan: raw.gtmExecutionPlan || null,
-              archivedExecutionPlan: raw.archivedExecutionPlan || null,
-              revenueDecomposition: raw.revenueDecomposition || null,
-              executiveDashboardRollup: raw.executiveDashboardRollup || null,
-              updated_at: row.updated_at || new Date().toISOString()
-            };
+            return hydrateGTMOSProjectFromDbRow(row);
           });
 
           setProjectsList(formattedProjects);
@@ -746,39 +722,15 @@ export function GTMOSModule() {
         }
       }
 
+      const dbPayload = buildGTMOSStrategyDbPayload(target, {
+        org_id: effectiveOrgId,
+        creator_id: effectiveCreatorId,
+        owner_membership_id: effectiveOwnerMemId,
+        organizational_unit_id: effectiveUnitId
+      });
       const { error } = await supabase
         .from('revos_gtmos_strategies')
-        .upsert({
-          id: target.id,
-          org_id: effectiveOrgId,
-          creator_id: effectiveCreatorId,
-          ...(effectiveOwnerMemId ? { owner_membership_id: effectiveOwnerMemId } : {}),
-          ...(effectiveUnitId !== undefined ? { organizational_unit_id: effectiveUnitId } : {}),
-          title: target.title,
-          market_segment: target.market_segment,
-          strategic_objective: target.strategic_objective,
-          updated_at: target.updated_at,
-          raw_input: {
-            currentStep: target.currentStep,
-            onboarding: target.onboarding,
-            tasks: target.tasks,
-            simulationConfig: target.simulationConfig,
-            gtmStrategyDraft: target.gtmStrategyDraft || null,
-            gtmCanvas: target.gtmCanvas || null,
-            gtmExecutionPlan: target.gtmExecutionPlan || null,
-            archivedExecutionPlan: target.archivedExecutionPlan || null,
-            revenueDecomposition: target.revenueDecomposition || null,
-            executiveDashboardRollup: target.executiveDashboardRollup || null
-          },
-          structured_intelligence: {
-            aiReasoning: target.aiReasoning,
-            aiVulnerabilities: target.aiVulnerabilities,
-            readinessScore: target.readinessScore,
-            pillars: target.pillars,
-            risks: target.risks,
-            recommendations: target.recommendations
-          }
-        });
+        .upsert(dbPayload);
       if (error) throw error;
       projectOwnershipRef.current[target.id] = {
         creator_id: effectiveCreatorId,
@@ -815,36 +767,11 @@ export function GTMOSModule() {
           owner_membership_id: data.owner_membership_id ?? null,
           organizational_unit_id: data.organizational_unit_id ?? null
         };
-        const raw = data.raw_input || {};
-        const intel = data.structured_intelligence || {};
-        
-        const updatedProject: GTMOSProject = {
-          id: data.id,
-          org_id: data.org_id ?? null,
-          creator_id: data.creator_id ?? null,
-          owner_membership_id: data.owner_membership_id ?? null,
-          organizational_unit_id: data.organizational_unit_id ?? null,
-          title: data.title || 'Untitled Sandbox GTM',
-          market_segment: data.market_segment || 'General B2B',
-          strategic_objective: data.strategic_objective || 'Scale pipeline ARR',
-          currentStep: raw.currentStep || activeStep,
-          onboarding: raw.onboarding || EMPTY_ONBOARDING_FIELDS,
-          aiReasoning: intel.aiReasoning || null,
-          aiVulnerabilities: intel.aiVulnerabilities || [],
-          readinessScore: intel.readinessScore || 70,
-          pillars: intel.pillars || null,
-          tasks: raw.tasks || [],
-          simulationData: raw.simulationData || null,
-          simulationConfig: raw.simulationConfig || currentProject.simulationConfig,
-          risks: intel.risks || [],
-          recommendations: intel.recommendations || [],
-          gtmStrategyDraft: raw.gtmStrategyDraft || null,
-          gtmCanvas: raw.gtmCanvas || null,
-          gtmExecutionPlan: raw.gtmExecutionPlan || null,
-          archivedExecutionPlan: raw.archivedExecutionPlan || null,
-          revenueDecomposition: raw.revenueDecomposition || null,
-          updated_at: data.updated_at || new Date().toISOString()
-        };
+        const updatedProject = hydrateGTMOSProjectFromDbRow(
+          data,
+          currentProject.simulationConfig,
+          activeStep
+        );
 
         const nextList = projectsList.map(p => p.id === currentProjectId ? updatedProject : p);
         setProjectsList(nextList);
@@ -897,13 +824,16 @@ export function GTMOSModule() {
       if (!quotaRes.allowed) {
         setCreateProjectError(
           quotaRes.message ||
-            `GTMOS Campaigns quota exceeded (${quotaRes.used} / ${quotaRes.limit}). Upgrade or contact an administrator.`
+            `GTMOS Campaigns quota exceeded (${quotaRes.used} / ${quotaRes.limit}). Upgrade your plan or delete/archive an inactive GTMOS campaign to free capacity.`
         );
         return;
       }
     } catch (quotaErr: any) {
       if (quotaErr?.http_status === 429 || String(quotaErr?.message || '').toLowerCase().includes('quota')) {
-        setCreateProjectError(quotaErr?.message || 'GTMOS Campaigns quota limit reached.');
+        setCreateProjectError(
+          quotaErr?.message ||
+            'GTMOS Campaigns quota limit reached. Upgrade your plan or archive/delete an inactive GTMOS campaign to free capacity.'
+        );
         return;
       }
     } finally {
@@ -1025,6 +955,161 @@ export function GTMOSModule() {
       setDeleteProjectError(err?.message || 'Unable to delete project from Supabase. Please try again.');
     } finally {
       setIsDeletingProject(false);
+    }
+  };
+
+  const handleArchiveAndRemoveProjects = async (projectsToRemove: GTMOSProject[]) => {
+    if (projectsToRemove.length === 0) return;
+    if (!supabase || !profile?.id) {
+      throw new Error('Authentication required to remove archived campaigns.');
+    }
+
+    const deletableIds: string[] = [];
+    for (const proj of projectsToRemove) {
+      if (!canDeleteRevOSRecordClient(proj, visibilityCtx)) continue;
+      const canDeleteDb = await verifyRecordAccessRpc({
+        resourceType: 'gtmos_strategy',
+        resourceId: proj.id,
+        accessMode: 'delete'
+      });
+      if (!canDeleteDb) {
+        throw new Error(`Permission denied to remove "${proj.title}".`);
+      }
+      deletableIds.push(proj.id);
+    }
+
+    if (deletableIds.length === 0) return;
+
+    const { error: deleteErr } = await supabase
+      .from('revos_gtmos_strategies')
+      .delete()
+      .in('id', deletableIds);
+    if (deleteErr) throw deleteErr;
+
+    const removedSet = new Set(deletableIds);
+    for (const id of deletableIds) {
+      delete projectOwnershipRef.current[id];
+    }
+
+    const next = projectsList.filter((p) => !removedSet.has(p.id));
+    setProjectsList(next);
+    try {
+      localStorage.setItem(getCacheKey(), JSON.stringify(next));
+    } catch (err) {
+      console.warn(err);
+    }
+
+    if (next.length === 0) {
+      setCurrentProjectId('');
+      setActiveStep(1);
+      setSaveState('idle');
+      setDbStatusMsg('Connected with Supabase Cloud');
+    } else if (removedSet.has(currentProjectId)) {
+      setCurrentProjectId(next[0].id);
+      setActiveStep(1);
+      setSaveState('idle');
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gtmos_projects_updated'));
+    }
+  };
+
+  const handleImportArchiveProjects = async (
+    selections: Array<{ index: number; titleOverride: string }>,
+    bundle: GTMOSArchiveBundle
+  ) => {
+    if (!supabase || !profile?.id) {
+      throw new Error('Authentication required to import GTMOS campaigns.');
+    }
+    if (selections.length === 0) return;
+
+    const activeOrgId = getActiveRevOSOrganizationId() || org?.id || null;
+    const quotaRes = await checkRevosQuantityQuotaBackend(
+      'gtmos_campaigns_quantity',
+      activeOrgId,
+      selections.length
+    );
+    if (!quotaRes.allowed) {
+      throw new Error(
+        quotaRes.message ||
+          `GTMOS Campaigns quota exceeded (${quotaRes.used} / ${quotaRes.limit}).`
+      );
+    }
+
+    let ownerMembershipId = visibilityCtx?.membershipId ?? null;
+    let organizationalUnitId = visibilityCtx?.organizationalUnitId ?? null;
+    if (activeOrgId && !ownerMembershipId) {
+      const { data: mem } = await supabase
+        .from('organization_memberships')
+        .select('id, organizational_unit_id')
+        .eq('organization_id', activeOrgId)
+        .eq('user_id', profile.id)
+        .eq('status', 'active')
+        .maybeSingle();
+      if (mem?.id) {
+        ownerMembershipId = String(mem.id);
+        organizationalUnitId = mem.organizational_unit_id
+          ? String(mem.organizational_unit_id)
+          : null;
+      }
+    }
+
+    const entries = selections
+      .map((item) => {
+        const entry = bundle.campaigns[item.index];
+        return entry ? { entry, titleOverride: item.titleOverride } : null;
+      })
+      .filter((v): v is { entry: GTMOSArchiveBundle['campaigns'][number]; titleOverride: string } =>
+        Boolean(v)
+      );
+
+    const materialized = materializeImportedGTMOSProjects({
+      entries,
+      existingTitles: projectsList.map((p) => p.title),
+      importerUserId: profile.id,
+      activeOrgId,
+      ownerMembershipId,
+      organizationalUnitId
+    });
+
+    const dbRows = materialized.map((proj) =>
+      buildGTMOSStrategyDbPayload(proj, {
+        org_id: activeOrgId,
+        creator_id: profile.id,
+        owner_membership_id: ownerMembershipId,
+        organizational_unit_id: organizationalUnitId
+      })
+    );
+
+    const { error: insertErr } = await supabase.from('revos_gtmos_strategies').insert(dbRows);
+    if (insertErr) throw insertErr;
+
+    for (const proj of materialized) {
+      projectOwnershipRef.current[proj.id] = {
+        creator_id: profile.id,
+        org_id: activeOrgId,
+        owner_membership_id: ownerMembershipId,
+        organizational_unit_id: organizationalUnitId
+      };
+    }
+
+    const nextProjects = [...materialized, ...projectsList].sort(
+      (a, b) => new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime()
+    );
+    setProjectsList(nextProjects);
+    setCurrentProjectId(materialized[0].id);
+    setActiveStep(1);
+    setSaveState('idle');
+    setDbStatusMsg('Imported & Locked into Supabase Cloud');
+    try {
+      localStorage.setItem(getCacheKey(), JSON.stringify(nextProjects));
+    } catch (err) {
+      console.warn(err);
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gtmos_projects_updated'));
     }
   };
 
@@ -2202,20 +2287,41 @@ export function GTMOSModule() {
                 <div className="flex flex-col lg:grid lg:grid-cols-12 gap-4 sm:gap-6">
                   {/* Strategic context select rail */}
                   <div className="w-full lg:col-span-4 p-4 sm:p-5 rounded-2xl bg-bg-surface/50 border border-border flex flex-col">
-                    <div className="flex items-center justify-between border-b border-border pb-3 mb-3 sm:mb-4">
-                      <h3 className="font-bold text-[11px] sm:text-xs text-text-primary uppercase tracking-wider flex items-center gap-1.5">
-                        <FolderOpen className="h-4 w-4 text-accent" />
-                        GTM Strategy List
+                    <div className="flex items-center justify-between gap-2 border-b border-border pb-3 mb-3 sm:mb-4">
+                      <h3 className="font-bold text-[11px] sm:text-xs text-text-primary uppercase tracking-wider flex items-center gap-1.5 min-w-0 truncate">
+                        <FolderOpen className="h-4 w-4 text-accent shrink-0" />
+                        <span className="truncate">GTM Strategy List</span>
                       </h3>
-                      <button
-                        type="button"
-                        onClick={openCreateProjectDialog}
-                        className="p-1.5 sm:p-2 rounded-lg bg-accent/15 border border-accent/20 hover:bg-accent hover:text-black hover:border-accent text-accent transition-all shrink-0 cursor-pointer"
-                        title="Initialize fresh strategy blueprint"
-                        aria-label="Add new GTM project"
-                      >
-                        <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setIsImportArchiveModalOpen(true)}
+                          className="p-1.5 sm:p-2 rounded-lg border border-border bg-bg-primary/60 hover:border-accent/40 hover:text-accent text-text-secondary transition-all shrink-0 cursor-pointer"
+                          title="Import .gtmos campaign archive"
+                          aria-label="Import GTMOS campaign archive"
+                        >
+                          <Upload className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!hasProjects}
+                          onClick={() => setIsExportArchiveModalOpen(true)}
+                          className="p-1.5 sm:p-2 rounded-lg border border-border bg-bg-primary/60 hover:border-accent/40 hover:text-accent text-text-secondary transition-all shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={hasProjects ? 'Archive & export GTMOS campaigns' : 'No campaigns to export'}
+                          aria-label="Archive and export GTMOS campaigns"
+                        >
+                          <Archive className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openCreateProjectDialog}
+                          className="p-1.5 sm:p-2 rounded-lg bg-accent/15 border border-accent/20 hover:bg-accent hover:text-black hover:border-accent text-accent transition-all shrink-0 cursor-pointer"
+                          title="Initialize fresh strategy blueprint"
+                          aria-label="Add new GTM project"
+                        >
+                          <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                        </button>
+                      </div>
                     </div>
 
                     {isInitialLoading && !hasProjects ? (
@@ -2359,6 +2465,14 @@ export function GTMOSModule() {
                           <Plus className="h-4 w-4" />
                           Create New GTM Project
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsImportArchiveModalOpen(true)}
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 border border-border bg-bg-primary/60 text-text-primary font-bold rounded-2xl text-xs hover:border-accent/50 hover:text-accent transition-all cursor-pointer"
+                        >
+                          <Upload className="h-4 w-4" />
+                          Import .gtmos Archive
+                        </button>
                         <span className="text-[11px] font-mono text-text-secondary">
                           Or use the <span className="text-accent font-bold">+</span> icon in GTM Strategy List anytime to add blueprints.
                         </span>
@@ -2448,9 +2562,37 @@ export function GTMOSModule() {
                       </div>
 
                       {createProjectError && (
-                        <div className="p-3 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 text-xs flex items-start gap-2">
-                          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                          <span>{createProjectError}</span>
+                        <div className="p-3.5 rounded-xl border border-red-500/30 bg-red-500/10 text-red-300 text-xs space-y-2">
+                          <div className="flex items-start gap-2">
+                            <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+                            <div className="space-y-1">
+                              <p className="font-semibold text-red-200">{createProjectError}</p>
+                              <p className="text-[11px] text-red-200/80 leading-relaxed">
+                                {(() => {
+                                  const norm = String(profile?.role || '').toLowerCase();
+                                  const nextTier =
+                                    norm === 'paid_user'
+                                      ? 'Elite'
+                                      : norm === 'super_paid_user'
+                                      ? 'Enterprise'
+                                      : norm === 'enterprise_user' || norm === 'strategic_partner' || norm === 'revos_admin' || norm === 'super_admin'
+                                      ? 'Custom Enterprise Quota'
+                                      : 'Professional';
+                                  return `Upgrade to ${nextTier} to unlock more GTMOS campaigns, or delete/archive an inactive campaign first.`;
+                                })()}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex justify-end">
+                            <Link
+                              to="/product/revos/settings"
+                              onClick={() => setShowNewProjDialog(false)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-accent hover:underline"
+                            >
+                              <span>Manage Plan &amp; Quotas</span>
+                              <ArrowUpRight className="h-3 w-3" />
+                            </Link>
+                          </div>
                         </div>
                       )}
 
@@ -2556,6 +2698,24 @@ export function GTMOSModule() {
                     </div>
                   </div>
                 )}
+
+                <GTMOSExportArchiveModal
+                  isOpen={isExportArchiveModalOpen}
+                  projects={visibleProjects}
+                  initialSelectedProjectId={currentProject?.id}
+                  canDeleteProject={(proj) => canDeleteRevOSRecordClient(proj, visibilityCtx)}
+                  onClose={() => setIsExportArchiveModalOpen(false)}
+                  onArchiveAndRemove={handleArchiveAndRemoveProjects}
+                />
+
+                <GTMOSImportArchiveModal
+                  isOpen={isImportArchiveModalOpen}
+                  existingTitles={projectsList.map((p) => p.title)}
+                  activeOrgId={getActiveRevOSOrganizationId() || org?.id || null}
+                  userRole={profile?.role}
+                  onClose={() => setIsImportArchiveModalOpen(false)}
+                  onConfirmImport={handleImportArchiveProjects}
+                />
               </div>
             )}
 

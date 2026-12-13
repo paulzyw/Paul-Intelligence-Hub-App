@@ -2108,14 +2108,21 @@ export class PipelineDataService {
 
     const isObservedSupportingMode =
       (existing?.padif_package as any)?.evidence_source_mode === 'observed_supporting_evidence';
+    const isImportedArchiveOpp =
+      opportunity.source_system === 'RevOS_Pipeline_Archive_Import' ||
+      Boolean((opportunity.metadata as any)?.imported_archive);
     if (
       existing &&
       !forceRefresh &&
-      isObservedSupportingMode &&
+      (isObservedSupportingMode || isImportedArchiveOpp) &&
       existing.qualification_continuity &&
       existing.canonical_classification &&
       existing.upstream_handover_risks
     ) {
+      return existing;
+    }
+
+    if (existing && isImportedArchiveOpp && !opportunity.opportunity_id && !opportunity.lead_id) {
       return existing;
     }
 

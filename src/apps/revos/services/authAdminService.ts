@@ -908,15 +908,18 @@ export const restoreCanonicalEntitlementMatrixBackend = async (): Promise<{
   return invokeAuthAdmin('restore-canonical-entitlement-matrix');
 };
 
-export const checkRevosQuantityQuotaBackend = async (
-  resourceKey:
-    | 'gtmos_campaigns_quantity'
-    | 'leads_quantity'
-    | 'pipeline_opportunities_quantity'
-    | 've_business_case_quantity',
-  organizationId?: string | null,
-  delta = 1
-): Promise<{
+export type RevOSQuotaResourceKey =
+  | 'gtmos_campaigns_quantity'
+  | 'leads_quantity'
+  | 'pipeline_opportunities_quantity'
+  | 've_business_case_quantity'
+  | 'lead_column'
+  | 'mql_column'
+  | 'sql_column'
+  | 'opportunity_column'
+  | 'promote_to_opportunity';
+
+export interface RevOSQuotaCheckResult {
   allowed: boolean;
   http_status: number;
   code: string;
@@ -924,12 +927,46 @@ export const checkRevosQuantityQuotaBackend = async (
   limit: number;
   remaining?: number;
   message?: string;
-}> => {
+  stage?: 'lead' | 'mql' | 'sql' | 'opportunity' | 'pipeline';
+  lead_count?: number;
+  mql_count?: number;
+  sql_count?: number;
+  opportunity_count?: number;
+  max_count?: number;
+  active_deals_count?: number;
+  pipeline_limit?: number;
+}
+
+export interface LeadCanvasColumnCounts {
+  lead_count: number;
+  mql_count: number;
+  sql_count: number;
+  opportunity_count: number;
+  max_count: number;
+  active_deals_count: number;
+  limit: number;
+  pipeline_limit: number;
+}
+
+export const checkRevosQuantityQuotaBackend = async (
+  resourceKey: RevOSQuotaResourceKey,
+  organizationId?: string | null,
+  delta = 1
+): Promise<RevOSQuotaCheckResult> => {
   return invokeAuthAdmin('check-quantity-quota', {
     resource_key: resourceKey,
     ...(organizationId ? { organization_id: organizationId } : {}),
     delta
   });
 };
+
+export const fetchLeadCanvasColumnCountsBackend = async (
+  organizationId?: string | null
+): Promise<LeadCanvasColumnCounts> => {
+  return invokeAuthAdmin('get-lead-canvas-column-counts', {
+    ...(organizationId ? { organization_id: organizationId } : {})
+  });
+};
+
 
 

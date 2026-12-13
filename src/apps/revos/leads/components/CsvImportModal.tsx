@@ -3,11 +3,15 @@ import Papa from 'papaparse';
 import { MQLCampaign, MQLLead } from '../../types/mql';
 import { MQLDataService } from '../services/mqlDataService';
 import { X, Upload, FileText, CheckCircle, AlertTriangle, ArrowRight, Save, LayoutGrid } from 'lucide-react';
+import { useRevOS } from '../../context/RevOSContext';
+import { LeadQuotaExceededModal } from './LeadQuotaExceededModal';
 
 interface CsvImportModalProps {
   campaigns: MQLCampaign[];
   onClose: () => void;
   onImportComplete: (importedLeads: MQLLead[]) => void;
+  leadCount?: number;
+  leadLimit?: number;
 }
 
 const REQUIRED_FIELDS = ['company_name', 'name', 'email', 'industry', 'title'];
@@ -29,7 +33,14 @@ const FIELD_LABELS: Record<string, string> = {
   created_at: 'Creation Date'
 };
 
-export const CsvImportModal: React.FC<CsvImportModalProps> = ({ campaigns, onClose, onImportComplete }) => {
+export const CsvImportModal: React.FC<CsvImportModalProps> = ({
+  campaigns,
+  onClose,
+  onImportComplete,
+  leadCount,
+  leadLimit
+}) => {
+  const { profile, org, subscription } = useRevOS();
   const [step, setStep] = useState<1 | 2 | 3>(1); // 1: Upload, 2: Map Fields, 3: Summary
   const [file, setFile] = useState<File | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
@@ -40,8 +51,14 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ campaigns, onClo
   
   const [importStats, setImportStats] = useState({ imported: 0, skipped: 0, errors: 0 });
   const [isImporting, setIsImporting] = useState(false);
+  const [showQuotaModal, setShowQuotaModal] = useState(false);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const effectiveLimit =
+    leadLimit ??
+    Math.max(1, Number(subscription?.leads_quantity ?? (profile as any)?.leads_quantity ?? (org?.org_type === 'Enterprise' ? 200 : 5)));
+  const effectiveUsed = leadCount ?? effectiveLimit;
 
   // Auto-map headers based on similarity
   useEffect(() => {
@@ -202,7 +219,16 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ campaigns, onClo
       }
     } catch (error: any) {
       console.error("Bulk import failed:", error);
-      alert(error?.message || "An error occurred during import.");
+      const errMsg = String(error?.message || '');
+      if (
+        error?.code === 'P0001' ||
+        error?.http_status === 429 ||
+        /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED/i.test(errMsg)
+      ) {
+        setShowQuotaModal(true);
+      } else {
+        alert(errMsg || "An error occurred during import.");
+      }
       setIsImporting(false);
     }
   };
@@ -412,6 +438,15 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ campaigns, onClo
 
         </div>
       </div>
+
+      <LeadQuotaExceededModal
+        isOpen={showQuotaModal}
+        onClose={() => setShowQuotaModal(false)}
+        stage="lead"
+        currentRole={profile?.role}
+        used={effectiveUsed}
+        limit={effectiveLimit}
+      />
     </div>
   );
 };

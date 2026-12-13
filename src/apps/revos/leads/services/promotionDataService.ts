@@ -236,10 +236,6 @@ export class PromotionDataService {
     if (!userId) return false;
     try {
       const dateToSave = promotionDate || new Date().toISOString().split('T')[0];
-      setScopedStorageItem(`mql_promotion_date_${leadId}`, dateToSave, userId);
-      if (memoryPromotedLeadIds?.userId === userId && !memoryPromotedLeadIds.ids.includes(leadId)) {
-        memoryPromotedLeadIds.ids.push(leadId);
-      }
 
       const ownership = await this.resolveParentOwnership({ userId, leadId, opportunityId });
       const { data: existing } = await supabase
@@ -264,6 +260,12 @@ export class PromotionDataService {
           })
           .eq('id', existing.id);
         if (error) {
+          if (
+            (error as any).code === 'P0001' ||
+            /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED|PIPELINE_DEALS_QUOTA_EXCEEDED/i.test(error.message || '')
+          ) {
+            throw new Error(error.message);
+          }
           console.warn('Error updating promoted lead in Supabase:', error.message);
         }
       } else {
@@ -279,12 +281,26 @@ export class PromotionDataService {
             }
           ]);
         if (error) {
+          if (
+            (error as any).code === 'P0001' ||
+            /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED|PIPELINE_DEALS_QUOTA_EXCEEDED/i.test(error.message || '')
+          ) {
+            throw new Error(error.message);
+          }
           console.warn('Error promoting lead in Supabase (will succeed once migration runs):', error.message);
         }
       }
+
+      setScopedStorageItem(`mql_promotion_date_${leadId}`, dateToSave, userId);
+      if (memoryPromotedLeadIds?.userId === userId && !memoryPromotedLeadIds.ids.includes(leadId)) {
+        memoryPromotedLeadIds.ids.push(leadId);
+      }
       return true;
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to promote lead in Supabase:', err);
+      if (/quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED|PIPELINE_DEALS_QUOTA_EXCEEDED/i.test(err?.message || '')) {
+        throw err;
+      }
       return false;
     }
   }
@@ -537,7 +553,70 @@ export class PromotionDataService {
     if (!leadId && !opportunityId) return false;
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return false;
-    const activeOrgId = getActiveRevOSOrganizationId();
+
+    const ownership = await this.resolveParentOwnership({ userId, leadId, opportunityId });
+    const { data: existing } = isValidUuid(opportunityId)
+      ? await supabase
+          .from('sql_opportunity_promotions')
+          .select('id')
+          .eq('opportunity_id', opportunityId)
+          .maybeSingle()
+      : { data: null };
+
+    if (existing?.id) {
+      const { error } = await supabase
+        .from('sql_opportunity_promotions')
+        .update({
+          lead_id: leadId || null,
+          status: 'Promoted',
+          promoted_at: new Date().toISOString(),
+          promoted_by: 'Sales Representative',
+          notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
+          updated_at: new Date().toISOString(),
+          ...(ownership.owner_membership_id
+            ? {
+                owner_membership_id: ownership.owner_membership_id,
+                organizational_unit_id: ownership.organizational_unit_id ?? null
+              }
+            : {})
+        })
+        .eq('id', existing.id);
+      if (error) {
+        if (
+          (error as any).code === 'P0001' ||
+          /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED|PIPELINE_DEALS_QUOTA_EXCEEDED/i.test(error.message || '')
+        ) {
+          throw new Error(error.message);
+        }
+        console.warn('sql_opportunity_promotions update note:', error.message);
+      }
+    } else {
+      const { error } = await supabase
+        .from('sql_opportunity_promotions')
+        .insert({
+          lead_id: leadId || null,
+          opportunity_id: opportunityId || null,
+          status: 'Promoted',
+          promoted_at: new Date().toISOString(),
+          promoted_by: 'Sales Representative',
+          notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
+          updated_at: new Date().toISOString(),
+          ...ownership
+        });
+      if (error) {
+        if (
+          (error as any).code === 'P0001' ||
+          /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED|PIPELINE_DEALS_QUOTA_EXCEEDED/i.test(error.message || '')
+        ) {
+          throw new Error(error.message);
+        }
+        console.warn('sql_opportunity_promotions insert note (will succeed once SQL migration is run in Supabase):', error.message);
+      }
+    }
+
+    if (opportunityId) {
+      await this.promoteToOpportunity(opportunityId, new Date().toISOString().split('T')[0], undefined, notes);
+    }
 
     if (leadId) setScopedStorageItem(`sql_opp_promoted_lead_${leadId}`, 'true', userId);
     if (opportunityId) {
@@ -558,64 +637,6 @@ export class PromotionDataService {
       !memorySqlOpportunityPromotedLeadIds.ids.includes(leadId)
     ) {
       memorySqlOpportunityPromotedLeadIds.ids.push(leadId);
-    }
-
-    try {
-      const ownership = await this.resolveParentOwnership({ userId, leadId, opportunityId });
-      const { data: existing } = isValidUuid(opportunityId)
-        ? await supabase
-            .from('sql_opportunity_promotions')
-            .select('id')
-            .eq('opportunity_id', opportunityId)
-            .maybeSingle()
-        : { data: null };
-
-      if (existing?.id) {
-        const { error } = await supabase
-          .from('sql_opportunity_promotions')
-          .update({
-            lead_id: leadId || null,
-            status: 'Promoted',
-            promoted_at: new Date().toISOString(),
-            promoted_by: 'Sales Representative',
-            notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
-            updated_at: new Date().toISOString(),
-            ...(ownership.owner_membership_id
-              ? {
-                  owner_membership_id: ownership.owner_membership_id,
-                  organizational_unit_id: ownership.organizational_unit_id ?? null
-                }
-              : {})
-          })
-          .eq('id', existing.id);
-        if (error) {
-          console.warn('sql_opportunity_promotions update note:', error.message);
-        }
-      } else {
-        const { error } = await supabase
-          .from('sql_opportunity_promotions')
-          .insert({
-            lead_id: leadId || null,
-            opportunity_id: opportunityId || null,
-            status: 'Promoted',
-            promoted_at: new Date().toISOString(),
-            promoted_by: 'Sales Representative',
-            notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
-            updated_at: new Date().toISOString(),
-            ...ownership
-          });
-        if (error) {
-          console.warn('sql_opportunity_promotions insert note (will succeed once SQL migration is run in Supabase):', error.message);
-        }
-      }
-    } catch (e) {
-      console.warn('sql_opportunity_promotions upsert exception:', e);
-    }
-
-    if (opportunityId) {
-      try {
-        await this.promoteToOpportunity(opportunityId, new Date().toISOString().split('T')[0], undefined, notes);
-      } catch {}
     }
 
     return true;
@@ -723,62 +744,69 @@ export class PromotionDataService {
     if (!opportunityId) return false;
     const userId = await resolveAuthenticatedRevOSUserId();
     if (!userId) return false;
-    const activeOrgId = getActiveRevOSOrganizationId();
+
+    const ownership = await this.resolveParentOwnership({ userId, opportunityId });
+    const { data: existing } = isValidUuid(opportunityId)
+      ? await supabase
+          .from('opportunity_promotions')
+          .select('id')
+          .eq('opportunity_id', opportunityId)
+          .maybeSingle()
+      : { data: null };
+
+    if (existing?.id) {
+      const { error } = await supabase
+        .from('opportunity_promotions')
+        .update({
+          session_id: sessionId || null,
+          promotion_date: promotionDate,
+          promotion_status: 'Promoted to Opportunity',
+          promoted_by: 'Sales Representative',
+          notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
+          updated_at: new Date().toISOString(),
+          ...(ownership.owner_membership_id
+            ? {
+                owner_membership_id: ownership.owner_membership_id,
+                organizational_unit_id: ownership.organizational_unit_id ?? null
+              }
+            : {})
+        })
+        .eq('id', existing.id);
+      if (error) {
+        if (
+          (error as any).code === 'P0001' ||
+          /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED|PIPELINE_DEALS_QUOTA_EXCEEDED/i.test(error.message || '')
+        ) {
+          throw new Error(error.message);
+        }
+        console.warn('Direct opportunity_promotions update note:', error.message);
+      }
+    } else {
+      const { error } = await supabase
+        .from('opportunity_promotions')
+        .insert({
+          opportunity_id: opportunityId,
+          session_id: sessionId || null,
+          promotion_date: promotionDate,
+          promotion_status: 'Promoted to Opportunity',
+          promoted_by: 'Sales Representative',
+          notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
+          updated_at: new Date().toISOString(),
+          ...ownership
+        });
+      if (error) {
+        if (
+          (error as any).code === 'P0001' ||
+          /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED|PIPELINE_DEALS_QUOTA_EXCEEDED/i.test(error.message || '')
+        ) {
+          throw new Error(error.message);
+        }
+        console.warn('Direct opportunity_promotions insert note (will succeed once migration runs):', error.message);
+      }
+    }
 
     setScopedStorageItem(`oq_promoted_${opportunityId}`, 'true', userId);
     setScopedStorageItem(`oq_promotion_date_${opportunityId}`, promotionDate, userId);
-
-    try {
-      const ownership = await this.resolveParentOwnership({ userId, opportunityId });
-      const { data: existing } = isValidUuid(opportunityId)
-        ? await supabase
-            .from('opportunity_promotions')
-            .select('id')
-            .eq('opportunity_id', opportunityId)
-            .maybeSingle()
-        : { data: null };
-
-      if (existing?.id) {
-        const { error } = await supabase
-          .from('opportunity_promotions')
-          .update({
-            session_id: sessionId || null,
-            promotion_date: promotionDate,
-            promotion_status: 'Promoted to Opportunity',
-            promoted_by: 'Sales Representative',
-            notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
-            updated_at: new Date().toISOString(),
-            ...(ownership.owner_membership_id
-              ? {
-                  owner_membership_id: ownership.owner_membership_id,
-                  organizational_unit_id: ownership.organizational_unit_id ?? null
-                }
-              : {})
-          })
-          .eq('id', existing.id);
-        if (error) {
-          console.warn('Direct opportunity_promotions update note:', error.message);
-        }
-      } else {
-        const { error } = await supabase
-          .from('opportunity_promotions')
-          .insert({
-            opportunity_id: opportunityId,
-            session_id: sessionId || null,
-            promotion_date: promotionDate,
-            promotion_status: 'Promoted to Opportunity',
-            promoted_by: 'Sales Representative',
-            notes: notes || 'Promoted via RevOS Opportunity Qualification Engine',
-            updated_at: new Date().toISOString(),
-            ...ownership
-          });
-        if (error) {
-          console.warn('Direct opportunity_promotions insert note (will succeed once migration runs):', error.message);
-        }
-      }
-    } catch (e) {
-      console.warn('opportunity_promotions upsert exception:', e);
-    }
 
     try {
       const { data: opp } = await supabase

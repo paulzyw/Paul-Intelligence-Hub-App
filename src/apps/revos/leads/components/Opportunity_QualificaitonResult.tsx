@@ -29,11 +29,19 @@ import {
   Info,
   Sparkles,
   TrendingUp,
-  BookmarkCheck
+  BookmarkCheck,
+  Lock
 } from 'lucide-react';
 import { OpportunityDataService } from '../services/opportunityDataService';
 import { PromotionDataService } from '../services/promotionDataService';
 import { OpportunitySession, OpportunityQualificationResult as LegacyResult } from '../../types/opportunity_qualification';
+import { useRevOS } from '../../context/RevOSContext';
+import {
+  checkRevosQuantityQuotaBackend,
+  fetchLeadCanvasColumnCountsBackend,
+  LeadCanvasColumnCounts,
+} from '../../services/authAdminService';
+import { LeadQuotaExceededModal, LeadQuotaStageType } from './LeadQuotaExceededModal';
 import oqRulesJson from '../../../../config/Opportunity_qualification_rules.json';
 import oqKbJson from '../../../../config/Opportunity_evidence_knowledge_base.json';
 
@@ -136,6 +144,7 @@ export const OpportunityQualificaitonResult: React.FC<OpportunityQualificaitonRe
   promoting = false,
   onNavigateToEvidence
 }) => {
+  const { profile, org, subscription } = useRevOS();
   const opportunityId = propOppId || opportunity?.id || session?.opportunity_id;
   const sessionId = session?.id || result?.session_id;
   const leadId = propLeadId || opportunity?.mql_reference_id || opportunity?.lead_id;
@@ -148,8 +157,42 @@ export const OpportunityQualificaitonResult: React.FC<OpportunityQualificaitonRe
   const [promotionDate, setPromotionDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
   const [isPromoting, setIsPromoting] = useState(false);
   const [historyRecords, setHistoryRecords] = useState<any[]>([]);
+  const [columnCounts, setColumnCounts] = useState<LeadCanvasColumnCounts | null>(null);
+  const [quotaModalStage, setQuotaModalStage] = useState<LeadQuotaStageType | null>(null);
 
   const [activeResult, setActiveResult] = useState<any>(() => result?.result || result);
+
+  const oppLimit = Math.max(
+    1,
+    Number(columnCounts?.limit ?? subscription?.leads_quantity ?? (profile as any)?.leads_quantity ?? (org?.org_type === 'Enterprise' ? 200 : 5))
+  );
+  const oppUsed = columnCounts?.opportunity_count ?? 0;
+  const pipelineLimit = Math.max(
+    1,
+    Number(columnCounts?.pipeline_limit ?? subscription?.pipeline_opportunities_quantity ?? (profile as any)?.pipeline_opportunities_quantity ?? (org?.org_type === 'Enterprise' ? 100 : 2))
+  );
+  const pipelineUsed = columnCounts?.active_deals_count ?? 0;
+
+  const isOppColumnFull = !isSuccessfullyPromoted && columnCounts !== null && oppUsed >= oppLimit;
+  const isPipelineFull = !isSuccessfullyPromoted && columnCounts !== null && pipelineUsed >= pipelineLimit;
+  const dualBlockStage: 'opportunity' | 'pipeline' | null = isOppColumnFull
+    ? 'opportunity'
+    : isPipelineFull
+    ? 'pipeline'
+    : null;
+
+  const refreshColumnCounts = async () => {
+    try {
+      const counts = await fetchLeadCanvasColumnCountsBackend(org?.id || null);
+      if (counts) setColumnCounts(counts);
+    } catch {
+      // Fallback safely if endpoint unavailable
+    }
+  };
+
+  useEffect(() => {
+    void refreshColumnCounts();
+  }, [opportunityId, org?.id]);
 
   // Prevent background window scrolling and support ESC key to close Audit Toolkit
   useEffect(() => {
@@ -491,9 +534,24 @@ export const OpportunityQualificaitonResult: React.FC<OpportunityQualificaitonRe
 
   // Handle Promote to Opportunity
   const handlePromoteClick = async () => {
-    if (!opportunityId || isSuccessfullyPromoted) return;
+    if (!opportunityId || isSuccessfullyPromoted || isPromoting) return;
+    if (dualBlockStage) {
+      setQuotaModalStage(dualBlockStage);
+      return;
+    }
     setIsPromoting(true);
     try {
+      const quotaCheck = await checkRevosQuantityQuotaBackend('opportunity_column', org?.id || null, 1);
+      if (!quotaCheck.allowed) {
+        const isPipeBlock =
+          quotaCheck.stage === 'pipeline' ||
+          quotaCheck.code === 'PIPELINE_DEALS_QUOTA_EXCEEDED' ||
+          /pipeline|active deal|portfolio/i.test(String(quotaCheck.message || ''));
+        void refreshColumnCounts();
+        setQuotaModalStage(isPipeBlock ? 'pipeline' : 'opportunity');
+        return;
+      }
+
       let resolvedLeadId = leadId || opportunity?.lead_id || opportunity?.mql_reference_id;
       if (!resolvedLeadId) {
         resolvedLeadId = await PromotionDataService.resolveLeadIdForOpportunity(opportunityId);
@@ -512,8 +570,22 @@ export const OpportunityQualificaitonResult: React.FC<OpportunityQualificaitonRe
       );
 
       setIsSuccessfullyPromoted(true);
-    } catch (err) {
+      void refreshColumnCounts();
+    } catch (err: any) {
       console.error('Error promoting to opportunity:', err);
+      const msg = String(err?.message || '');
+      if (
+        err?.code === 'P0001' ||
+        err?.code === 'PIPELINE_DEALS_QUOTA_EXCEEDED' ||
+        err?.http_status === 429 ||
+        /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED|PIPELINE_DEALS_QUOTA_EXCEEDED/i.test(msg)
+      ) {
+        const isPipeBlock =
+          err?.code === 'PIPELINE_DEALS_QUOTA_EXCEEDED' ||
+          /pipeline|active deal|portfolio/i.test(msg);
+        void refreshColumnCounts();
+        setQuotaModalStage(isPipeBlock ? 'pipeline' : 'opportunity');
+      }
     } finally {
       setIsPromoting(false);
     }
@@ -1468,6 +1540,18 @@ export const OpportunityQualificaitonResult: React.FC<OpportunityQualificaitonRe
           </div>
         </div>
 
+        {/* Dual Quota Warning Banner if Opportunity Column or Pipeline Deals Portfolio is Full */}
+        {isEligibleForPromotion && dualBlockStage && (
+          <div className="mt-4 p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs flex items-center gap-2.5">
+            <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              {dualBlockStage === 'pipeline'
+                ? `Pipeline active deal portfolio is full (${pipelineUsed}/${pipelineLimit}). Upgrade your tier or mark active deals Closed Won / Closed Lost in Pipeline Canvas to promote this opportunity.`
+                : `Opportunity Column capacity is full (${oppUsed}/${oppLimit}). Upgrade your tier or archive completed opportunities to unlock promotion.`}
+            </span>
+          </div>
+        )}
+
         {/* Promotion Action Row: Calendar Date Input & Promote to Opportunity Button */}
         <div className="mt-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
           
@@ -1505,11 +1589,21 @@ export const OpportunityQualificaitonResult: React.FC<OpportunityQualificaitonRe
             className={`group relative px-6 py-3 font-sans font-bold text-xs uppercase tracking-wider transition-all duration-150 flex items-center justify-center gap-2 rounded-xl shadow-lg shrink-0 ${
               isSuccessfullyPromoted
                 ? "bg-emerald-600 hover:bg-emerald-600 text-white border border-emerald-500 shadow-emerald-600/30 cursor-not-allowed"
-                : isEligibleForPromotion
-                ? "bg-accent hover:opacity-90 active:scale-[0.98] text-white shadow-accent/25 cursor-pointer"
-                : "bg-neutral-300 dark:bg-neutral-800 text-neutral-400 dark:text-neutral-500 cursor-not-allowed shadow-none border-none"
+                : !isEligibleForPromotion
+                ? "bg-neutral-300 dark:bg-neutral-800 text-neutral-400 dark:text-neutral-500 cursor-not-allowed shadow-none border-none"
+                : dualBlockStage
+                ? "bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-white hover:border-amber-500/50 cursor-pointer shadow-none"
+                : "bg-accent hover:opacity-90 active:scale-[0.98] text-white shadow-accent/25 cursor-pointer"
             }`}
-            title={isSuccessfullyPromoted ? "This opportunity is already promoted to Opportunity" : undefined}
+            title={
+              isSuccessfullyPromoted
+                ? "This opportunity is already promoted to Opportunity"
+                : isEligibleForPromotion && dualBlockStage === 'pipeline'
+                ? `Active Pipeline deal limit reached (${pipelineUsed}/${pipelineLimit}).`
+                : isEligibleForPromotion && dualBlockStage === 'opportunity'
+                ? `Opportunity Column capacity reached (${oppUsed}/${oppLimit}).`
+                : undefined
+            }
           >
             {isPromoting ? (
               <>
@@ -1524,6 +1618,14 @@ export const OpportunityQualificaitonResult: React.FC<OpportunityQualificaitonRe
                 </span>
                 <span>Promoted to Opportunity</span>
               </>
+            ) : isEligibleForPromotion && dualBlockStage ? (
+              <>
+                <Lock className="w-3.5 h-3.5 text-amber-500" />
+                <span>Promote to Opportunity</span>
+                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                  Full
+                </span>
+              </>
             ) : (
               <>
                 <Zap className="w-3.5 h-3.5 fill-current" />
@@ -1535,6 +1637,17 @@ export const OpportunityQualificaitonResult: React.FC<OpportunityQualificaitonRe
         </div>
 
       </div>
+
+      <LeadQuotaExceededModal
+        isOpen={quotaModalStage !== null}
+        onClose={() => setQuotaModalStage(null)}
+        stage={quotaModalStage || 'opportunity'}
+        currentRole={profile?.role}
+        used={oppUsed}
+        limit={oppLimit}
+        pipelineUsed={pipelineUsed}
+        pipelineLimit={pipelineLimit}
+      />
 
     </div>
   );

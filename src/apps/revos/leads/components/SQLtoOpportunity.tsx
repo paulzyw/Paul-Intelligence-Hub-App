@@ -150,6 +150,7 @@ export const SQLtoOpportunity: React.FC<SQLtoOpportunityProps> = ({
       onPromotedStatusChanged();
     } catch (e) {
       console.error("Pipeline promotion failed:", e);
+      throw e;
     } finally {
       setPromoting(false);
     }

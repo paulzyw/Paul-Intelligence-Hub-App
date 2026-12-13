@@ -479,7 +479,28 @@ export class OpportunityDataService {
         ...(activeOrgId ? { organization_id: activeOrgId } : {})
       }
     });
-    if (error) throw error;
+    if (error) {
+      let enrichedMsg = error.message || 'Opportunity promotion failed.';
+      let code: string | undefined;
+      let httpStatus: number | undefined;
+      try {
+        const ctx = (error as any).context;
+        if (ctx) {
+          httpStatus = typeof ctx.status === 'number' ? ctx.status : undefined;
+          const payload = typeof ctx.clone === 'function' ? await ctx.clone().json() : await ctx.json?.();
+          if (payload && typeof payload === 'object') {
+            if (payload.error || payload.message) enrichedMsg = String(payload.error || payload.message);
+            if (payload.code) code = String(payload.code);
+          }
+        }
+      } catch {
+        // Ignore parse failure and fall back to error.message
+      }
+      const enrichedErr: any = new Error(enrichedMsg);
+      if (code) enrichedErr.code = code;
+      if (httpStatus) enrichedErr.http_status = httpStatus;
+      throw enrichedErr;
+    }
     return data;
   }
 

@@ -1,4 +1,4 @@
-import { useState, lazy, Suspense, Component, type ErrorInfo, type ReactNode, type ComponentType } from 'react';
+import { useState, useEffect, lazy, Suspense, Component, type ErrorInfo, type ReactNode, type ComponentType } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -540,12 +540,53 @@ function RevOSContent() {
 }
 
 export function RevOSApp() {
+  const location = useLocation();
+  const isConsole = location.pathname.includes('/product/revos/console');
+  const [isConsoleFullWidth, setIsConsoleFullWidth] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('revos_console_full_width') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const handleWidthChange = (e: Event) => {
+      const customEvent = e as CustomEvent<boolean>;
+      if (typeof customEvent?.detail === 'boolean') {
+        setIsConsoleFullWidth(customEvent.detail);
+      } else {
+        try {
+          setIsConsoleFullWidth(localStorage.getItem('revos_console_full_width') === 'true');
+        } catch {}
+      }
+    };
+    window.addEventListener('revos-console-full-width', handleWidthChange);
+    window.addEventListener('storage', handleWidthChange);
+    return () => {
+      window.removeEventListener('revos-console-full-width', handleWidthChange);
+      window.removeEventListener('storage', handleWidthChange);
+    };
+  }, []);
+
+  const showFullWidth = isConsole && isConsoleFullWidth;
+
   return (
     <RevOSProvider>
       <GeminiQuotaNoticeToast />
       <FloatingUsageMonitor />
-      <div className="max-w-7xl mx-auto px-1.5 sm:px-6 lg:px-8 w-full my-3 sm:my-8 md:my-10">
-        <div className="rounded-2xl sm:rounded-3xl border border-border bg-bg-surface overflow-hidden shadow-2xl relative w-full">
+      <div className={cn(
+        "w-full transition-all duration-300",
+        showFullWidth
+          ? "max-w-none px-2 sm:px-4 lg:px-6 my-2 sm:my-4"
+          : "max-w-7xl mx-auto px-1.5 sm:px-6 lg:px-8 my-3 sm:my-8 md:my-10"
+      )}>
+        <div className={cn(
+          "border border-border bg-bg-surface overflow-hidden shadow-2xl relative w-full transition-all duration-300",
+          showFullWidth
+            ? "rounded-xl sm:rounded-2xl"
+            : "rounded-2xl sm:rounded-3xl"
+        )}>
           <div className="absolute inset-0 bg-gradient-to-tr from-accent/5 via-transparent to-blue-500/5 pointer-events-none" />
           <RevOSContent />
         </div>

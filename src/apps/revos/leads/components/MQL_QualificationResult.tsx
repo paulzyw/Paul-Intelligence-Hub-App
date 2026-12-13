@@ -25,7 +25,8 @@ import {
   Loader2, 
   Send,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Lock
 } from 'lucide-react';
 import { MQLDataService } from '../services/mqlDataService';
 import { supabase } from '@/src/lib/supabase';
@@ -38,6 +39,13 @@ import {
 } from '../../utils/userIsolation';
 import { verifyRecordAccessRpc } from '../../utils/visibilityScope';
 import { FeatureGate } from '../../components/FeatureGate';
+import { useRevOS } from '../../context/RevOSContext';
+import {
+  checkRevosQuantityQuotaBackend,
+  fetchLeadCanvasColumnCountsBackend,
+  LeadCanvasColumnCounts,
+} from '../../services/authAdminService';
+import { LeadQuotaExceededModal } from './LeadQuotaExceededModal';
 
 interface MQL_QualificationResultProps {
   result: MQLQualificationResult;
@@ -46,10 +54,13 @@ interface MQL_QualificationResultProps {
 }
 
 export const MQL_QualificationResult: React.FC<MQL_QualificationResultProps> = ({ result, onSave, saving }) => {
+  const { profile, org, subscription } = useRevOS();
   const [handoverExpanded, setHandoverExpanded] = useState(false);
   const [auditExpanded, setAuditExpanded] = useState(false);
   const [submittingHandover, setSubmittingHandover] = useState(false);
   const [handoverTicket, setHandoverTicket] = useState<any | null>(null);
+  const [columnCounts, setColumnCounts] = useState<LeadCanvasColumnCounts | null>(null);
+  const [quotaModalOpen, setQuotaModalOpen] = useState(false);
 
   // Gemini and User Handover States
   const [generatingHandover, setGeneratingHandover] = useState(false);
@@ -65,6 +76,28 @@ export const MQL_QualificationResult: React.FC<MQL_QualificationResultProps> = (
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [showUnlockConfirm, setShowUnlockConfirm] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+
+  const mqlLimit = Math.max(
+    1,
+    Number(columnCounts?.limit ?? subscription?.leads_quantity ?? (profile as any)?.leads_quantity ?? (org?.org_type === 'Enterprise' ? 200 : 5))
+  );
+  const mqlUsed = columnCounts?.mql_count ?? 0;
+  const isMqlColumnFull = !isHandedOver && columnCounts !== null && mqlUsed >= mqlLimit;
+
+  const refreshColumnCounts = async () => {
+    try {
+      const counts = await fetchLeadCanvasColumnCountsBackend(org?.id || getActiveRevOSOrganizationId() || null);
+      if (counts) {
+        setColumnCounts(counts);
+      }
+    } catch {
+      // Fallback safely if endpoint unavailable
+    }
+  };
+
+  useEffect(() => {
+    void refreshColumnCounts();
+  }, [result?.lead_id, org?.id]);
 
   // Helper to format date as dd/mm/yyyy
   const formatDateToDDMMYYYY = (dateStr: string) => {
@@ -260,11 +293,22 @@ export const MQL_QualificationResult: React.FC<MQL_QualificationResultProps> = (
 
   const handleConfirmHandover = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isMqlColumnFull) {
+      setQuotaModalOpen(true);
+      return;
+    }
     setSubmittingHandover(true);
     try {
       await verifyOwnedLead(result.lead_id);
-      await new Promise(resolve => setTimeout(resolve, 800));
-      
+
+      const activeOrgId = org?.id || getActiveRevOSOrganizationId() || null;
+      const quotaRes = await checkRevosQuantityQuotaBackend('mql_column', activeOrgId, 1);
+      if (!quotaRes.allowed) {
+        void refreshColumnCounts();
+        setQuotaModalOpen(true);
+        return;
+      }
+
       const ticket = {
         lead_id: result.lead_id,
         qualification_summary: qualificationSummary,
@@ -276,25 +320,56 @@ export const MQL_QualificationResult: React.FC<MQL_QualificationResultProps> = (
         is_handed_over: true,
         handed_over_at: new Date().toISOString()
       };
-      
+
+      const { error: dbErr } = await supabase
+        .from('mql_qualification_results')
+        .update({
+          recommendations: { handover_ticket: ticket } as any
+        })
+        .eq('lead_id', result.lead_id);
+
+      if (dbErr) {
+        const msg = String(dbErr.message || '');
+        if (
+          (dbErr as any).code === 'P0001' ||
+          /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED/i.test(msg)
+        ) {
+          void refreshColumnCounts();
+          setQuotaModalOpen(true);
+          return;
+        }
+        console.warn('Could not update qualification result handover in DB:', msg);
+      }
+
+      try {
+        await MQLDataService.updateLead(result.lead_id, { status: 'Qualified' });
+      } catch (leadErr: any) {
+        const msg = String(leadErr?.message || '');
+        if (
+          leadErr?.code === 'P0001' ||
+          /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED/i.test(msg)
+        ) {
+          void refreshColumnCounts();
+          setQuotaModalOpen(true);
+          return;
+        }
+        console.warn('Could not update lead status in DB:', msg);
+      }
+
       setScopedStorageItem(`mql_handover_${result.lead_id}`, JSON.stringify(ticket));
       setHandoverTicket(ticket);
       setIsHandedOver(true);
-      
-      try {
-        await MQLDataService.updateLead(result.lead_id, { status: 'Qualified' });
-        
-        await supabase
-          .from('mql_qualification_results')
-          .update({
-            recommendations: { handover_ticket: ticket } as any
-          })
-          .eq('lead_id', result.lead_id);
-      } catch (dbErr) {
-        console.warn("Could not update lead status in DB:", dbErr);
-      }
-    } catch (err) {
+      void refreshColumnCounts();
+    } catch (err: any) {
       console.error(err);
+      if (
+        err?.code === 'P0001' ||
+        err?.http_status === 429 ||
+        /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED/i.test(String(err?.message || ''))
+      ) {
+        void refreshColumnCounts();
+        setQuotaModalOpen(true);
+      }
     } finally {
       setSubmittingHandover(false);
     }
@@ -725,24 +800,53 @@ export const MQL_QualificationResult: React.FC<MQL_QualificationResultProps> = (
 
             {/* Sales Handover Action Button and collapsible form */}
             <div className="pt-4 border-t border-border/50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <p className="text-[11px] text-text-secondary leading-relaxed max-w-xl">
-                {!isReady 
-                  ? 'The sales handover workflow is locked because this lead does not meet standard qualification thresholds.' 
-                  : 'Transmit intelligence context, assign an owner, coordinate high-priority SLAs, and log alignment briefs.'
-                }
-              </p>
+              <div className="space-y-1 max-w-xl">
+                <p className="text-[11px] text-text-secondary leading-relaxed">
+                  {!isReady 
+                    ? 'The sales handover workflow is locked because this lead does not meet standard qualification thresholds.' 
+                    : isMqlColumnFull
+                    ? `MQL column capacity reached (${mqlUsed}/${mqlLimit}). Upgrade your tier or archive completed MQL records to transmit a new handover.`
+                    : 'Transmit intelligence context, assign an owner, coordinate high-priority SLAs, and log alignment briefs.'
+                  }
+                </p>
+              </div>
               <button
                 type="button"
                 disabled={!isReady}
-                onClick={handleToggleHandover}
+                onClick={() => {
+                  if (isMqlColumnFull) {
+                    setQuotaModalOpen(true);
+                    return;
+                  }
+                  handleToggleHandover();
+                }}
+                title={
+                  isReady && isMqlColumnFull
+                    ? `MQL Column capacity reached (${mqlUsed}/${mqlLimit}). Upgrade or free up MQL slots.`
+                    : undefined
+                }
                 className={`px-5 py-2.5 rounded-xl font-bold text-xs tracking-tight transition-all shadow-sm select-none flex items-center gap-2 shrink-0 ${
-                  isReady 
-                    ? 'bg-accent hover:bg-accent/90 text-white cursor-pointer active:scale-[0.98]' 
-                    : 'bg-bg-primary border border-border text-text-secondary/40 cursor-not-allowed opacity-60'
+                  !isReady
+                    ? 'bg-bg-primary border border-border text-text-secondary/40 cursor-not-allowed opacity-60'
+                    : isMqlColumnFull
+                    ? 'bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-white hover:border-amber-500/50 cursor-pointer'
+                    : 'bg-accent hover:bg-accent/90 text-white cursor-pointer active:scale-[0.98]'
                 }`}
               >
-                <UserCheck className="w-4 h-4" />
-                {handoverExpanded ? 'Hide Sales Handover' : 'Sales Handover'}
+                {isReady && isMqlColumnFull ? (
+                  <>
+                    <Lock className="w-4 h-4 text-amber-500" />
+                    <span>Sales Handover</span>
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                      Full
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <UserCheck className="w-4 h-4" />
+                    {handoverExpanded ? 'Hide Sales Handover' : 'Sales Handover'}
+                  </>
+                )}
               </button>
             </div>
 
@@ -1129,6 +1233,15 @@ export const MQL_QualificationResult: React.FC<MQL_QualificationResultProps> = (
           </div>
         );
       })()}
+
+      <LeadQuotaExceededModal
+        isOpen={quotaModalOpen}
+        onClose={() => setQuotaModalOpen(false)}
+        stage="mql"
+        currentRole={profile?.role}
+        used={mqlUsed}
+        limit={mqlLimit}
+      />
     </div>
   );
 };

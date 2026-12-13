@@ -281,7 +281,10 @@ export const FloatingUsageMonitor: React.FC = () => {
     },
     {
       key: 'leads',
-      label: 'Leads',
+      label: 'Leads (Peak Stage)',
+      sublabel: effectiveUsage.leadCanvasColumns
+        ? `L: ${effectiveUsage.leadCanvasColumns.lead_count} · M: ${effectiveUsage.leadCanvasColumns.mql_count} · S: ${effectiveUsage.leadCanvasColumns.sql_count} · O: ${effectiveUsage.leadCanvasColumns.opportunity_count}`
+        : 'Across Lead, MQL, SQL, Opportunity',
       used: effectiveUsage.leadsUsed,
       entitled: effectiveUsage.leadsEntitled
     },
@@ -610,9 +613,16 @@ export const FloatingUsageMonitor: React.FC = () => {
                 return (
                   <div key={item.key} className="space-y-1">
                     <div className="flex items-baseline justify-between gap-2 text-[11px]">
-                      <span className="font-medium text-slate-700 dark:text-slate-200 truncate">
-                        {item.label}
-                      </span>
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-medium text-slate-700 dark:text-slate-200 truncate">
+                          {item.label}
+                        </span>
+                        {(item as any).sublabel && (
+                          <span className="text-[9px] font-mono text-slate-400 dark:text-slate-500 truncate">
+                            {(item as any).sublabel}
+                          </span>
+                        )}
+                      </div>
                       <span className="font-mono font-semibold text-slate-800 dark:text-slate-100 tabular-nums shrink-0">
                         {usedLabel} / {entitledLabel}
                       </span>

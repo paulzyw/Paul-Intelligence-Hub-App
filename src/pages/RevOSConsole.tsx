@@ -29,7 +29,9 @@ import {
   PlayCircle,
   Building2,
   Layers,
-  Ticket
+  Ticket,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import {
   DEFAULT_GEMINI_LIMITS,
@@ -133,6 +135,45 @@ export function RevOSConsole() {
   const [liveMatrixRows, setLiveMatrixRows] = useState<FeatureMatrixRow[] | null>(null);
   const [liveEntitlementMatrix, setLiveEntitlementMatrix] = useState<EntitlementMatrixRow[] | null>(null);
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
+
+  // Full-width view toggle state with browser preference persistence
+  const [isFullWidth, setIsFullWidth] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('revos_console_full_width') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleFullWidth = () => {
+    setIsFullWidth((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('revos_console_full_width', String(next));
+      } catch {}
+      window.dispatchEvent(new CustomEvent('revos-console-full-width', { detail: next }));
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const handleSync = (e: Event) => {
+      const customEvent = e as CustomEvent<boolean>;
+      if (typeof customEvent?.detail === 'boolean') {
+        setIsFullWidth(customEvent.detail);
+      } else {
+        try {
+          setIsFullWidth(localStorage.getItem('revos_console_full_width') === 'true');
+        } catch {}
+      }
+    };
+    window.addEventListener('revos-console-full-width', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('revos-console-full-width', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
+  }, []);
 
   // Component states
   const [usersList, setUsersList] = useState<AdminUser[]>([]);
@@ -1010,7 +1051,7 @@ export function RevOSConsole() {
 
   return (
     <div className="min-h-screen bg-bg-primary text-text-primary">
-      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-6 sm:py-8">
+      <div className={`transition-all duration-300 ${isFullWidth ? 'w-full max-w-none px-2 sm:px-4 lg:px-6 py-4 sm:py-6' : 'max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-6 sm:py-8'}`}>
         
         {/* Top Header Row with Back button */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 sm:mb-8">
@@ -1036,6 +1077,30 @@ export function RevOSConsole() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleFullWidth}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-all cursor-pointer whitespace-nowrap shadow-sm ${
+                isFullWidth
+                  ? 'border-accent bg-accent/15 text-accent font-semibold shadow-accent/10'
+                  : 'border-border text-text-secondary hover:text-accent hover:border-accent/40 hover:bg-accent/5'
+              }`}
+              title={isFullWidth ? "Collapse to standard width" : "Expand to full screen width"}
+              aria-label={isFullWidth ? "Switch to standard width" : "Switch to full width"}
+            >
+              {isFullWidth ? (
+                <>
+                  <Minimize2 size={13} className="text-accent shrink-0" />
+                  <span>Standard View</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 size={13} className="text-accent shrink-0" />
+                  <span>Full Width</span>
+                </>
+              )}
+            </button>
+
             <button
               onClick={handleResetSandbox}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs text-text-secondary hover:text-accent hover:bg-accent/5 transition-all"

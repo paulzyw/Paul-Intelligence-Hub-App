@@ -679,6 +679,7 @@ interface EngineQuantitiesDatasets {
   pipes: any[];
   assessments: any[];
   handovers: any[];
+  mqlResults: any[];
 }
 
 const safeFetchRows = async (queryPromise: Promise<any>): Promise<any[]> => {
@@ -699,7 +700,7 @@ const fetchEngineQuantitiesDatasets = async (
     return orgId ? q.eq("org_id", orgId) : q;
   };
 
-  const [strategies, leads, opps, sqlPromos, mqlPromos, pipes, assessments, handovers] =
+  const [strategies, leads, opps, sqlPromos, mqlPromos, pipes, assessments, handovers, mqlResults] =
     await Promise.all([
       safeFetchRows(withOrgFilter("revos_gtmos_strategies", "id, org_id, creator_id")),
       safeFetchRows(withOrgFilter("mql_leads", "id, org_id, created_by, status")),
@@ -717,10 +718,11 @@ const fetchEngineQuantitiesDatasets = async (
         adminSupabase
           .from("pipeline_opportunity_handover_details")
           .select("pipeline_id, summary_status, initial_opportunity_context_summary, padif_package")
-      )
+      ),
+      safeFetchRows(adminSupabase.from("mql_qualification_results").select("lead_id, recommendations"))
     ]);
 
-  return { strategies, leads, opps, sqlPromos, mqlPromos, pipes, assessments, handovers };
+  return { strategies, leads, opps, sqlPromos, mqlPromos, pipes, assessments, handovers, mqlResults };
 };
 
 const computeEngineQuantitiesUsedForScope = (
@@ -914,11 +916,58 @@ const computeEngineQuantitiesUsedForScope = (
     }
   }
 
+  const handoverLeadIds = new Set<string>();
+  for (const r of ds.mqlResults || []) {
+    const rec = r?.recommendations;
+    if (
+      rec?.handover_ticket?.is_handed_over === true ||
+      rec?.handover_ticket?.handed_over_at ||
+      rec?.is_handed_over === "true" ||
+      rec?.is_handed_over === true
+    ) {
+      if (r?.lead_id) handoverLeadIds.add(String(r.lead_id));
+    }
+  }
+
+  const sqlPromoLeadIds = new Set<string>();
+  for (const p of ds.mqlPromos || []) {
+    if (p?.lead_id) sqlPromoLeadIds.add(String(p.lead_id));
+  }
+
+  const leadColCount = scopedLeads.length;
+  let mqlColCount = 0;
+  let sqlColCount = 0;
+  let oppColCount = 0;
+
+  for (const l of scopedLeads) {
+    const lid = String(l?.id || "");
+    if (!lid) continue;
+    if (handoverLeadIds.has(lid) || l.handover_status === "Handover to Sales") {
+      mqlColCount++;
+    }
+    if (l.status === "SQL" || sqlPromoLeadIds.has(lid)) {
+      sqlColCount++;
+    }
+    if (oppColLeadIds.has(lid) || l.status === "Opportunity" || l.is_opportunity === true) {
+      oppColCount++;
+    }
+  }
+
+  const maxLeadCount = Math.max(leadColCount, mqlColCount, sqlColCount, oppColCount);
+
   return {
     gtmos_campaigns_quantity_used: scopedStrategies.length,
-    leads_quantity_used: scopedLeads.length,
+    leads_quantity_used: maxLeadCount,
     pipeline_opportunities_quantity_used: activeDealsCount,
-    ve_business_case_quantity_used: null
+    ve_business_case_quantity_used: null,
+    lead_canvas_columns: {
+      lead_count: leadColCount,
+      mql_count: mqlColCount,
+      sql_count: sqlColCount,
+      opportunity_count: oppColCount,
+      max_count: maxLeadCount,
+      active_deals_count: activeDealsCount
+    }
   };
 };
 
@@ -2256,14 +2305,96 @@ serve(async (req: Request) => {
       const key = resourceKey.toLowerCase();
       let limit = 0;
       let used = 0;
+      const cols = usedMap.lead_canvas_columns;
+      const leadLimit = Number(sub?.leads_quantity ?? rp?.leads_quantity ?? 5);
+      const pipeLimit = Number(sub?.pipeline_opportunities_quantity ?? rp?.pipeline_opportunities_quantity ?? 2);
+
       if (key.includes("gtmos")) {
         limit = Number(sub?.gtmos_campaigns_quantity ?? rp?.gtmos_campaigns_quantity ?? 1);
         used = usedMap.gtmos_campaigns_quantity_used;
-      } else if (key.includes("lead")) {
-        limit = Number(sub?.leads_quantity ?? rp?.leads_quantity ?? 5);
-        used = usedMap.leads_quantity_used;
+      } else if (key === "lead_column" || key === "leads" || key === "leads_quantity" || key === "lead") {
+        limit = leadLimit;
+        used = cols.lead_count;
+        if (used + delta > limit) {
+          return jsonResponse({
+            allowed: false,
+            http_status: 429,
+            code: "QUANTITY_QUOTA_EXCEEDED",
+            resource_key: "lead_column",
+            stage: "lead",
+            used,
+            limit,
+            ...cols,
+            message: `Lead intake capacity reached (${used} / ${limit} in Lead column). Upgrade your plan or archive/delete inactive leads to create space for new leads.`
+          }, 429);
+        }
+      } else if (key === "mql_column" || key === "mql" || key === "mql_handover") {
+        limit = leadLimit;
+        used = cols.mql_count;
+        if (used + delta > limit) {
+          return jsonResponse({
+            allowed: false,
+            http_status: 429,
+            code: "QUANTITY_QUOTA_EXCEEDED",
+            resource_key: "mql_column",
+            stage: "mql",
+            used,
+            limit,
+            ...cols,
+            message: `MQL Sales Handover quota reached (${used} / ${limit} in MQL column). Upgrade your plan or archive existing MQLs to transmit this handover.`
+          }, 429);
+        }
+      } else if (key === "sql_column" || key === "sql" || key === "sql_promotion") {
+        limit = leadLimit;
+        used = cols.sql_count;
+        if (used + delta > limit) {
+          return jsonResponse({
+            allowed: false,
+            http_status: 429,
+            code: "QUANTITY_QUOTA_EXCEEDED",
+            resource_key: "sql_column",
+            stage: "sql",
+            used,
+            limit,
+            ...cols,
+            message: `SQL capacity reached (${used} / ${limit} in SQL column). Upgrade your plan or archive converted/stale SQLs to allocate space for promotion.`
+          }, 429);
+        }
+      } else if (key === "opportunity_column" || key === "opp_column" || key === "promote_to_opportunity") {
+        limit = leadLimit;
+        used = cols.opportunity_count;
+        if (used + delta > limit) {
+          return jsonResponse({
+            allowed: false,
+            http_status: 429,
+            code: "QUANTITY_QUOTA_EXCEEDED",
+            resource_key: "opportunity_column",
+            stage: "opportunity",
+            used,
+            limit,
+            ...cols,
+            active_deals_count: usedMap.pipeline_opportunities_quantity_used,
+            pipeline_limit: pipeLimit,
+            message: `Opportunity stage capacity reached (${used} / ${limit} in Opportunity column). Upgrade your plan or archive existing opportunities to promote.`
+          }, 429);
+        }
+        if (usedMap.pipeline_opportunities_quantity_used + delta > pipeLimit) {
+          return jsonResponse({
+            allowed: false,
+            http_status: 429,
+            code: "PIPELINE_DEALS_QUOTA_EXCEEDED",
+            resource_key: "pipeline_opportunities_quantity",
+            stage: "pipeline",
+            used: usedMap.pipeline_opportunities_quantity_used,
+            limit: pipeLimit,
+            ...cols,
+            active_deals_count: usedMap.pipeline_opportunities_quantity_used,
+            pipeline_limit: pipeLimit,
+            message: `Pipeline deal portfolio reached (${usedMap.pipeline_opportunities_quantity_used} / ${pipeLimit} active deals). Upgrade your plan or mark deals Closed Won/Lost to release capacity.`
+          }, 429);
+        }
       } else if (key.includes("pipeline") || key.includes("opp")) {
-        limit = Number(sub?.pipeline_opportunities_quantity ?? rp?.pipeline_opportunities_quantity ?? 2);
+        limit = pipeLimit;
         used = usedMap.pipeline_opportunities_quantity_used;
       } else if (key.includes("ve")) {
         limit = Number(sub?.ve_business_case_quantity ?? rp?.ve_business_case_quantity ?? 1);
@@ -2277,10 +2408,45 @@ serve(async (req: Request) => {
           code: allowed ? "OK" : "QUANTITY_QUOTA_EXCEEDED",
           used,
           limit,
+          ...cols,
           message: allowed ? "Within quota" : `Entitlement limit reached (${used} / ${limit} used).`
         },
         allowed ? 200 : 429
       );
+    }
+
+    if (action === "get-lead-canvas-column-counts") {
+      const auth = await authenticateRequestUser(req, adminSupabase, anonKey);
+      if (!auth.ok || !auth.user) {
+        return jsonResponse({ error: auth.error }, auth.status);
+      }
+      const orgId = body?.organization_id ? String(body.organization_id).trim() : null;
+      if (typeof adminSupabase.rpc === "function") {
+        try {
+          const { data, error } = await adminSupabase.rpc("compute_revos_lead_canvas_column_counts", {
+            p_org_id: orgId,
+            p_user_id: auth.user.id
+          });
+          if (!error && data && typeof data === "object") {
+            const [{ data: rp }, { data: sub }] = await Promise.all([
+              adminSupabase.from("revos_profiles").select("leads_quantity, pipeline_opportunities_quantity").eq("id", auth.user.id).maybeSingle(),
+              orgId ? adminSupabase.from("organization_subscriptions").select("leads_quantity, pipeline_opportunities_quantity").eq("organization_id", orgId).maybeSingle() : { data: null }
+            ]);
+            const leadLimit = Number(sub?.leads_quantity ?? rp?.leads_quantity ?? 5);
+            const pipeLimit = Number(sub?.pipeline_opportunities_quantity ?? rp?.pipeline_opportunities_quantity ?? 2);
+            return jsonResponse({ ...data, limit: leadLimit, pipeline_limit: pipeLimit });
+          }
+        } catch {}
+      }
+      const engineDs = await fetchEngineQuantitiesDatasets(adminSupabase, orgId || null);
+      const usedMap = computeEngineQuantitiesUsedForScope(engineDs, { orgId, userId: auth.user.id });
+      const [{ data: rp }, { data: sub }] = await Promise.all([
+        adminSupabase.from("revos_profiles").select("leads_quantity, pipeline_opportunities_quantity").eq("id", auth.user.id).maybeSingle(),
+        orgId ? adminSupabase.from("organization_subscriptions").select("leads_quantity, pipeline_opportunities_quantity").eq("organization_id", orgId).maybeSingle() : { data: null }
+      ]);
+      const leadLimit = Number(sub?.leads_quantity ?? rp?.leads_quantity ?? 5);
+      const pipeLimit = Number(sub?.pipeline_opportunities_quantity ?? rp?.pipeline_opportunities_quantity ?? 2);
+      return jsonResponse({ ...usedMap.lead_canvas_columns, limit: leadLimit, pipeline_limit: pipeLimit });
     }
 
     // =========================================================================

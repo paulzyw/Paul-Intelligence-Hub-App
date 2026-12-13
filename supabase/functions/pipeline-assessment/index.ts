@@ -8651,6 +8651,1366 @@ ${JSON.stringify(assembled.structuredInput, null, 2)}`;
       );
     }
 
+    // -----------------------------------------------------------------------
+    // ACTION 14: EXPORT PIPELINE ARCHIVE (MULTI-SELECT, 13-TABLE + UNMATERIALIZED READ-ONLY)
+    // -----------------------------------------------------------------------
+    if (action === 'export-pipeline-archive') {
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'pipeline_assessment', requestedOrgId);
+      if (!caller.authorized) {
+        return new Response(
+          JSON.stringify({
+            error: caller.error,
+            code: caller.code || (caller.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
+          }),
+          { status: caller.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const activeOrgId = caller.orgId || requestedOrgId || null;
+      const rawItems = Array.isArray(body?.items)
+        ? body.items
+        : Array.isArray(body?.pipeline_ids)
+          ? body.pipeline_ids.map((id: string) => ({ pipeline_id: id }))
+          : [];
+
+      if (rawItems.length === 0) {
+        return new Response(
+          JSON.stringify({ error: 'Select at least one opportunity to export.', code: 'INVALID_REQUEST' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      if (rawItems.length > 100) {
+        return new Response(
+          JSON.stringify({ error: 'Cannot export more than 100 opportunities per batch.', code: 'BATCH_LIMIT_EXCEEDED' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const stripSystemIdentityKeys = (row: Record<string, any> | null | undefined, extraDropKeys: string[] = []) => {
+        if (!row || typeof row !== 'object') return null;
+        const drop = new Set([
+          'id',
+          'created_by',
+          'owner_email',
+          'org_id',
+          'owner_membership_id',
+          'organizational_unit_id',
+          'lead_id',
+          'opportunity_id',
+          'tenant_id',
+          'source_session_id',
+          'source_result_id',
+          'source_qualification_id',
+          'initial_intelligence_source_id',
+          ...extraDropKeys
+        ]);
+        const out: Record<string, any> = {};
+        for (const [k, v] of Object.entries(row)) {
+          if (!drop.has(k) && v !== undefined) {
+            out[k] = v;
+          }
+        }
+        return out;
+      };
+
+      const isClosedDeal = (row: any): boolean => {
+        const life = String(row?.lifecycle_status || '').trim().toUpperCase();
+        const stage = String(row?.pipeline_stage || '').trim();
+        return (
+          life === 'CLOSED_WON' ||
+          life === 'CLOSED_LOST' ||
+          stage === 'Closed Won' ||
+          stage === 'Closed Lost'
+        );
+      };
+
+      const isLeadLinkedPipelineRecord = (row: any): boolean => {
+        if (!row) return true;
+        if (normalizeTextField(row.lead_id) || normalizeTextField(row.opportunity_id)) {
+          return true;
+        }
+        const isImported =
+          row.source_system === 'RevOS_Pipeline_Archive_Import' ||
+          Boolean(row.metadata && typeof row.metadata === 'object' && row.metadata.imported_archive);
+        const srcNorm = String(row.source || '').trim().toLowerCase();
+        if (srcNorm === 'inherited' && !isImported) {
+          return true;
+        }
+        return false;
+      };
+
+      const findScopedPipelineOpp = async (reqItem: any): Promise<any | null> => {
+        const pipeId = normalizeTextField(reqItem?.pipeline_id || reqItem?.pipelineId);
+        const itemId = normalizeTextField(reqItem?.item_id || reqItem?.itemId || reqItem?.id);
+
+        if (pipeId) {
+          const { data: byPipe } = await supabase
+            .from('pipeline_opportunities')
+            .select('*')
+            .eq('pipeline_id', pipeId)
+            .maybeSingle();
+          if (byPipe) return byPipe;
+        }
+
+        if (itemId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId)) {
+          const { data: byUuid } = await supabase
+            .from('pipeline_opportunities')
+            .select('*')
+            .eq('id', itemId)
+            .maybeSingle();
+          if (byUuid) return byUuid;
+        }
+
+        if (itemId) {
+          let oppQuery = supabase.from('pipeline_opportunities').select('*').eq('opportunity_id', itemId);
+          if (activeOrgId) oppQuery = oppQuery.eq('org_id', activeOrgId);
+          else if (caller.userId) oppQuery = oppQuery.eq('created_by', caller.userId);
+          const { data: byOppList } = await oppQuery.order('created_at', { ascending: false }).limit(1);
+          if (byOppList?.[0]) return byOppList[0];
+
+          let leadQuery = supabase.from('pipeline_opportunities').select('*').eq('lead_id', itemId);
+          if (activeOrgId) leadQuery = leadQuery.eq('org_id', activeOrgId);
+          else if (caller.userId) leadQuery = leadQuery.eq('created_by', caller.userId);
+          const { data: byLeadList } = await leadQuery.order('created_at', { ascending: false }).limit(1);
+          if (byLeadList?.[0]) return byLeadList[0];
+        }
+
+        return null;
+      };
+
+      const verifyUpstreamOwnerOrOrg = async (row: any): Promise<{ ok: boolean; status: number; error?: string }> => {
+        if (caller.isServiceRole) return { ok: true, status: 200 };
+        const rowOrg = row?.org_id ? String(row.org_id) : null;
+        if (rowOrg) {
+          if (requestedOrgId && rowOrg !== requestedOrgId) {
+            return {
+              ok: false,
+              status: 403,
+              error: 'Forbidden: upstream opportunity belongs to a different organization.'
+            };
+          }
+          const vis = await resolvePipelineVisibilityContext(supabase, String(caller.userId), rowOrg);
+          if (!vis.authorized) {
+            return { ok: false, status: vis.status || 403, error: vis.error || 'Forbidden' };
+          }
+          if (vis.isOrgWide) return { ok: true, status: 200 };
+          const ownerMem = row?.owner_membership_id ? String(row.owner_membership_id) : null;
+          const isOwner = ownerMem
+            ? ownerMem === vis.membershipId
+            : String(row?.created_by || '') === String(caller.userId);
+          if (isOwner) return { ok: true, status: 200 };
+          const isDesc = Boolean(ownerMem && vis.reportingDescIds.has(ownerMem));
+          const recUnit = row?.organizational_unit_id ? String(row.organizational_unit_id) : null;
+          const inUnit = Boolean(
+            (recUnit && vis.unitSubtreeIds.has(recUnit)) || (ownerMem && vis.unitSubtreeMemberIds.has(ownerMem))
+          );
+          if ((vis.isManager && isDesc) || (vis.isDeptAdmin && (isDesc || inUnit))) {
+            return { ok: true, status: 200 };
+          }
+          const { data: shareRow } = await supabase
+            .from('record_access_shares')
+            .select('id, expires_at')
+            .eq('organization_id', rowOrg)
+            .in('resource_type', ['opportunity', 'lead', 'pipeline_opportunity'])
+            .eq('resource_id', row.id)
+            .eq('target_membership_id', vis.membershipId || '')
+            .maybeSingle();
+          if (shareRow && (!shareRow.expires_at || new Date(shareRow.expires_at).getTime() > Date.now())) {
+            return { ok: true, status: 200 };
+          }
+          return {
+            ok: false,
+            status: 403,
+            error: 'Forbidden: you do not have permission to export this opportunity.'
+          };
+        }
+
+        const rowCreator = normalizeTextField(row?.created_by);
+        if (rowCreator && rowCreator !== caller.userId) {
+          return {
+            ok: false,
+            status: 403,
+            error: 'Forbidden: you do not have permission to export another user’s opportunity.'
+          };
+        }
+        return { ok: true, status: 200 };
+      };
+
+      const exportedEntries: any[] = [];
+
+      for (const reqItem of rawItems) {
+        const oppRow = await findScopedPipelineOpp(reqItem);
+        const fallbackSummary =
+          reqItem?.fallback_summary && typeof reqItem.fallback_summary === 'object'
+            ? reqItem.fallback_summary
+            : {};
+
+        if (oppRow) {
+          if (!caller.isServiceRole) {
+            const viewAuth = await evaluatePipelineOppAccess(
+              supabase,
+              String(caller.userId),
+              caller.email,
+              oppRow,
+              'view',
+              requestedOrgId
+            );
+            if (!viewAuth.authorized) {
+              return new Response(
+                JSON.stringify({ error: viewAuth.error, code: viewAuth.code || 'FORBIDDEN' }),
+                { status: viewAuth.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+              );
+            }
+          }
+
+          let canArchiveRemove = false;
+          if (!isLeadLinkedPipelineRecord(oppRow)) {
+            if (caller.isServiceRole) {
+              canArchiveRemove = true;
+            } else {
+              const delAuth = await evaluatePipelineOppAccess(
+                supabase,
+                String(caller.userId),
+                caller.email,
+                oppRow,
+                'delete',
+                requestedOrgId
+              );
+              canArchiveRemove = Boolean(delAuth.authorized);
+            }
+          }
+
+          const pid = oppRow.pipeline_id;
+          const [
+            formRes,
+            handoverRes,
+            inhRes,
+            evRes,
+            evRelRes,
+            assessRes,
+            padfRes,
+            swotRes,
+            riskRes,
+            stratRes,
+            actRes,
+            snapRes
+          ] = await Promise.all([
+            supabase.from('pipeline_form_records').select('*').eq('pipeline_id', pid).maybeSingle(),
+            supabase.from('pipeline_opportunity_handover_details').select('*').eq('pipeline_id', pid).maybeSingle(),
+            supabase.from('pipeline_inheritance').select('*').eq('pipeline_id', pid),
+            supabase.from('pipeline_evidence').select('*').eq('pipeline_id', pid),
+            supabase.from('pipeline_evidence_relationships').select('*').eq('pipeline_id', pid),
+            supabase.from('pipeline_assessments').select('*').eq('pipeline_id', pid).order('assessment_sequence', { ascending: true }),
+            supabase.from('pipeline_padf_results').select('*').eq('pipeline_id', pid),
+            supabase.from('pipeline_swot_results').select('*').eq('pipeline_id', pid),
+            supabase.from('pipeline_risks').select('*').eq('pipeline_id', pid),
+            supabase.from('pipeline_strategies').select('*').eq('pipeline_id', pid),
+            supabase.from('pipeline_actions').select('*').eq('pipeline_id', pid),
+            supabase.from('pipeline_assessment_snapshots').select('*').eq('pipeline_id', pid).order('snapshot_sequence', { ascending: true })
+          ]);
+
+          const normalizedSource: 'Created' | 'Inherited' =
+            String(oppRow.source || '').trim().toLowerCase() === 'created' ||
+            oppRow.source_system === 'RevOS_Pipeline_Direct_Creation'
+              ? 'Created'
+              : 'Inherited';
+
+          const cleanOpp = stripSystemIdentityKeys(oppRow)!;
+          cleanOpp.source = normalizedSource;
+          cleanOpp.source_system = 'RevOS_Pipeline_Archive_Import';
+          cleanOpp.metadata = {
+            ...(cleanOpp.metadata && typeof cleanOpp.metadata === 'object' ? cleanOpp.metadata : {}),
+            imported_archive: true,
+            original_source: normalizedSource,
+            creation_origin:
+              normalizedSource === 'Created'
+                ? (cleanOpp.metadata?.creation_origin || 'RevOS_Pipeline_Direct_Creation')
+                : undefined
+          };
+
+          const cleanForm = formRes.data ? stripSystemIdentityKeys(formRes.data) : null;
+          if (cleanForm) {
+            cleanForm.source = normalizedSource;
+          }
+
+          const cleanHandover = handoverRes.data ? stripSystemIdentityKeys(handoverRes.data) : null;
+          if (cleanHandover) {
+            cleanHandover.source = normalizedSource;
+          }
+
+          const assessments = (assessRes.data || []).map((a: any) => stripSystemIdentityKeys(a));
+          const latestAssessment = assessments.length > 0 ? assessments[assessments.length - 1] : null;
+          const closed = isClosedDeal(oppRow);
+
+          exportedEntries.push({
+            pipeline_id: pid,
+            can_archive_remove: canArchiveRemove,
+            summary: {
+              companyName: oppRow.customer_name || fallbackSummary.companyName || 'Enterprise Customer',
+              opportunityName: oppRow.opportunity_name || fallbackSummary.opportunityName || 'Pipeline Opportunity',
+              source: normalizedSource,
+              pipelineStage: oppRow.pipeline_stage || fallbackSummary.pipelineStage || 'Qualification',
+              opportunityStage: oppRow.sales_stage || fallbackSummary.opportunityStage || 'Emerging Opportunity',
+              lifecycleStatus: oppRow.lifecycle_status || 'ACTIVE',
+              dealValue: Number(oppRow.deal_value ?? fallbackSummary.dealValue ?? 0) || 0,
+              currency: oppRow.currency || 'USD',
+              industry: oppRow.industry_name || fallbackSummary.industry || 'Enterprise Software & Cloud Platforms',
+              revenueMotion: oppRow.revenue_motion_name || fallbackSummary.revenueMotion || 'Digital Solution Selling',
+              businessSegment: oppRow.business_segment || cleanForm?.business_segment || fallbackSummary.businessSegment || null,
+              isClosed: closed,
+              consumesActiveSlot: !closed,
+              materializedInPipelineDb: true,
+              evidenceCount: (evRes.data || []).length,
+              assessmentCount: assessments.length,
+              snapshotCount: (snapRes.data || []).length,
+              latestWinability:
+                latestAssessment?.risk_adjusted_winability !== undefined
+                  ? Number(latestAssessment.risk_adjusted_winability)
+                  : null,
+              latestHealth: latestAssessment?.pipeline_health || null
+            },
+            data: {
+              opportunity: cleanOpp,
+              form_record: cleanForm,
+              handover_detail: cleanHandover,
+              inheritance: (inhRes.data || []).map((r: any) => stripSystemIdentityKeys(r)),
+              evidence: (evRes.data || []).map((r: any) => stripSystemIdentityKeys(r)),
+              evidence_relationships: (evRelRes.data || []).map((r: any) => stripSystemIdentityKeys(r)),
+              assessments,
+              padf_results: (padfRes.data || []).map((r: any) => stripSystemIdentityKeys(r)),
+              swot_results: (swotRes.data || []).map((r: any) => stripSystemIdentityKeys(r)),
+              risks: (riskRes.data || []).map((r: any) => stripSystemIdentityKeys(r)),
+              strategies: (stratRes.data || []).map((r: any) => stripSystemIdentityKeys(r)),
+              actions: (actRes.data || []).map((r: any) => stripSystemIdentityKeys(r)),
+              snapshots: (snapRes.data || []).map((r: any) => {
+                const cleanSnap = stripSystemIdentityKeys(r);
+                if (cleanSnap?.full_snapshot_payload && typeof cleanSnap.full_snapshot_payload === 'object') {
+                  const payload = stripSystemIdentityKeys(cleanSnap.full_snapshot_payload)!;
+                  if (payload.assessment && typeof payload.assessment === 'object') {
+                    payload.assessment = stripSystemIdentityKeys(payload.assessment);
+                  }
+                  if (Array.isArray(payload.padf_results)) {
+                    payload.padf_results = payload.padf_results.map((pr: any) => stripSystemIdentityKeys(pr));
+                  }
+                  if (Array.isArray(payload.swot_results)) {
+                    payload.swot_results = payload.swot_results.map((sr: any) => stripSystemIdentityKeys(sr));
+                  }
+                  if (Array.isArray(payload.risks)) {
+                    payload.risks = payload.risks.map((rk: any) => stripSystemIdentityKeys(rk));
+                  }
+                  if (Array.isArray(payload.strategies)) {
+                    payload.strategies = payload.strategies.map((st: any) => stripSystemIdentityKeys(st));
+                  }
+                  cleanSnap.full_snapshot_payload = payload;
+                }
+                return cleanSnap;
+              })
+            }
+          });
+          continue;
+        }
+
+        // Unmaterialized Inherited Opportunity on Canvas (read-only lookup from upstream Lead/Opportunity)
+        const itemId = normalizeTextField(reqItem?.item_id || reqItem?.itemId || reqItem?.id);
+        if (!itemId) {
+          return new Response(
+            JSON.stringify({ error: 'Opportunity identifier is missing or not found.', code: 'NOT_FOUND' }),
+            { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId);
+        let upstreamOpp: any = null;
+        let upstreamLead: any = null;
+
+        if (isUuid) {
+          const { data: oppData } = await supabase.from('opportunities').select('*').eq('id', itemId).maybeSingle();
+          upstreamOpp = oppData || null;
+          if (!upstreamOpp) {
+            const { data: leadData } = await supabase.from('mql_leads').select('*').eq('id', itemId).maybeSingle();
+            upstreamLead = leadData || null;
+          }
+        }
+
+        const upstreamTarget = upstreamOpp || upstreamLead;
+        if (!upstreamTarget) {
+          return new Response(
+            JSON.stringify({ error: `Opportunity "${itemId}" could not be found.`, code: 'NOT_FOUND' }),
+            { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const upAuth = await verifyUpstreamOwnerOrOrg(upstreamTarget);
+        if (!upAuth.ok) {
+          return new Response(
+            JSON.stringify({ error: upAuth.error, code: 'FORBIDDEN' }),
+            { status: upAuth.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const resolvedOppId = upstreamOpp?.id || null;
+        const resolvedLeadId = upstreamLead?.id || upstreamOpp?.mql_reference_id || null;
+
+        const [oppFormRes, sessRes, sqlHandoverRes, leadExtraRes] = await Promise.all([
+          resolvedOppId
+            ? supabase.from('opportunity_form_records').select('*').eq('opportunity_id', resolvedOppId).maybeSingle()
+            : Promise.resolve({ data: null }),
+          resolvedOppId
+            ? supabase
+                .from('opportunity_qualification_sessions')
+                .select('*')
+                .eq('opportunity_id', resolvedOppId)
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+          resolvedOppId
+            ? supabase.from('opportunity_sql_handover_details').select('*').eq('opportunity_id', resolvedOppId).maybeSingle()
+            : Promise.resolve({ data: null }),
+          resolvedLeadId && !upstreamLead
+            ? supabase.from('mql_leads').select('*').eq('id', resolvedLeadId).maybeSingle()
+            : Promise.resolve({ data: upstreamLead })
+        ]);
+
+        const effectiveLead = leadExtraRes.data || upstreamLead || {};
+        const formRec: any = oppFormRes.data || {};
+        const qualSess: any = sessRes.data || {};
+        const sqlHo: any = sqlHandoverRes.data || {};
+        let oqRes: any = null;
+        if (qualSess?.id) {
+          const { data: resRow } = await supabase
+            .from('opportunity_qualification_results')
+            .select('*')
+            .eq('session_id', qualSess.id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          oqRes = resRow || null;
+        }
+
+        const companyName = String(
+          fallbackSummary.companyName ||
+            formRec.company_name ||
+            upstreamOpp?.account_name ||
+            effectiveLead.company_name ||
+            'Enterprise Customer'
+        );
+        const opportunityName = String(
+          fallbackSummary.opportunityName ||
+            formRec.opportunity_name ||
+            upstreamOpp?.opportunity_name ||
+            `${companyName} Opportunity`
+        );
+        const dealValue = Number(
+          fallbackSummary.dealValue ??
+            formRec.estimated_revenue ??
+            upstreamOpp?.estimated_value ??
+            effectiveLead.estimated_deal_value ??
+            0
+        ) || 0;
+        const pipelineStage = String(fallbackSummary.pipelineStage || formRec.pipeline_stage || 'Qualification');
+        const opportunityStage = String(
+          fallbackSummary.opportunityStage || formRec.opportunity_stage || upstreamOpp?.sales_stage || 'Emerging Opportunity'
+        );
+        const lifecycleStatus: 'ACTIVE' | 'CLOSED_WON' | 'CLOSED_LOST' =
+          pipelineStage === 'Closed Won'
+            ? 'CLOSED_WON'
+            : pipelineStage === 'Closed Lost'
+              ? 'CLOSED_LOST'
+              : 'ACTIVE';
+        const industry = String(
+          fallbackSummary.industry || formRec.industry || upstreamOpp?.industry || effectiveLead.industry || 'Enterprise Software & Cloud Platforms'
+        );
+        const revenueMotion = String(
+          fallbackSummary.revenueMotion || formRec.revenue_motion || 'Digital Solution Selling'
+        );
+        const businessSegment =
+          fallbackSummary.businessSegment || formRec.business_segment || upstreamOpp?.business_segment || null;
+        const syntheticPipeId = `PIPE_EXPORT_${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+
+        const syntheticOpp: Record<string, any> = {
+          pipeline_id: syntheticPipeId,
+          customer_name: companyName,
+          opportunity_name: opportunityName,
+          industry_id: 'IND_01',
+          industry_name: industry,
+          revenue_motion_id: 'RM01_Digital_Solution_Selling',
+          revenue_motion_name: revenueMotion,
+          business_segment: businessSegment,
+          country: formRec.country || effectiveLead.country || null,
+          campaign_assignment: formRec.campaign_assignment || effectiveLead.campaign_assignment || null,
+          product_solution: formRec.product_solution || effectiveLead.product_solution || null,
+          deal_value: dealValue,
+          currency: 'USD',
+          sales_stage: opportunityStage,
+          pipeline_stage: pipelineStage,
+          forecast_category: lifecycleStatus === 'CLOSED_WON' ? 'Closed' : 'Pipeline',
+          expected_close_date: fallbackSummary.expectedCloseDate || formRec.expected_close_date || upstreamOpp?.expected_close_date || null,
+          opportunity_owner: fallbackSummary.opportunityOwner || formRec.opportunity_owner || 'Senior Enterprise AE',
+          lifecycle_status: lifecycleStatus,
+          source: 'Inherited',
+          source_system: 'RevOS_Pipeline_Archive_Import',
+          metadata: {
+            imported_archive: true,
+            original_source: 'Inherited',
+            unmaterialized_canvas_export: true
+          }
+        };
+
+        const syntheticForm: Record<string, any> = {
+          pipeline_id: syntheticPipeId,
+          company_name: companyName,
+          opportunity_name: opportunityName,
+          opportunity_owner: syntheticOpp.opportunity_owner,
+          opportunity_stage: opportunityStage,
+          estimated_revenue: `$${dealValue.toLocaleString('en-US')}`,
+          currency_symbol: '$',
+          deal_value: dealValue,
+          pipeline_stage: pipelineStage,
+          expected_close_date: syntheticOpp.expected_close_date,
+          industry,
+          revenue_motion: revenueMotion,
+          business_segment: businessSegment,
+          country: syntheticOpp.country,
+          campaign_assignment: syntheticOpp.campaign_assignment,
+          product_solution: syntheticOpp.product_solution,
+          source: 'Inherited',
+          form_status: 'Saved'
+        };
+
+        const hasUpstreamPayload = Boolean(sqlHo?.id || qualSess?.id || oqRes?.id);
+        const syntheticHandover: Record<string, any> | null = hasUpstreamPayload
+          ? {
+              pipeline_id: syntheticPipeId,
+              source: 'Inherited',
+              source_module: 'RevOS_Opportunity_Qualification',
+              framework_version: 'PADIF_v1.0',
+              handover_lifecycle_state: 'INHERITED',
+              qualification_continuity: {
+                qualification_decision: oqRes?.qualification_decision || upstreamOpp?.qualification_decision || 'QUALIFIED',
+                qualification_score: Number(oqRes?.overall_score || upstreamOpp?.qualification_score || 0),
+                qualification_confidence: Number(oqRes?.confidence_score || 0),
+                executive_brief: oqRes?.executive_summary || qualSess?.session_summary || '',
+                sql_handover_snapshot: sqlHo?.sql_handover_payload || {}
+              },
+              canonical_classification: {
+                industry,
+                revenue_motion: revenueMotion,
+                business_segment: businessSegment
+              },
+              upstream_handover_risks: {
+                risk_register: Array.isArray(oqRes?.key_risks) ? oqRes.key_risks : [],
+                identified_gaps: Array.isArray(oqRes?.missing_evidence) ? oqRes.missing_evidence : []
+              },
+              padif_package: {
+                source: 'Inherited',
+                oq_result: oqRes || null,
+                sql_handover: sqlHo || null
+              },
+              summary_status: 'READY'
+            }
+          : null;
+
+        const closed = isClosedDeal(syntheticOpp);
+
+        exportedEntries.push({
+          pipeline_id: null,
+          can_archive_remove: false,
+          summary: {
+            companyName,
+            opportunityName,
+            source: 'Inherited',
+            pipelineStage,
+            opportunityStage,
+            lifecycleStatus,
+            dealValue,
+            currency: 'USD',
+            industry,
+            revenueMotion,
+            businessSegment,
+            isClosed: closed,
+            consumesActiveSlot: !closed,
+            materializedInPipelineDb: false,
+            evidenceCount: 0,
+            assessmentCount: 0,
+            snapshotCount: 0,
+            latestWinability: null,
+            latestHealth: null
+          },
+          data: {
+            opportunity: syntheticOpp,
+            form_record: syntheticForm,
+            handover_detail: syntheticHandover,
+            inheritance: [],
+            evidence: [],
+            evidence_relationships: [],
+            assessments: [],
+            padf_results: [],
+            swot_results: [],
+            risks: [],
+            strategies: [],
+            actions: [],
+            snapshots: []
+          }
+        });
+      }
+
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          exported_count: exportedEntries.length,
+          entries: exportedEntries
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // ACTION 15: IMPORT PIPELINE ARCHIVE (CROSS-USER, 13-TABLE + CLOSED 0-SLOT)
+    // -----------------------------------------------------------------------
+    if (action === 'import-pipeline-archive') {
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'pipeline_assessment', requestedOrgId);
+      if (!caller.authorized || !caller.userId) {
+        return new Response(
+          JSON.stringify({
+            error: caller.error || 'Unauthorized: user authentication required to import opportunities.',
+            code: caller.code || (caller.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
+          }),
+          { status: caller.status || 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const activeOrgId = caller.orgId || requestedOrgId || null;
+      const entries = Array.isArray(body?.entries) ? body.entries : [];
+      if (entries.length === 0) {
+        return new Response(
+          JSON.stringify({ error: 'Select at least one opportunity from the archive to import.', code: 'INVALID_REQUEST' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      if (entries.length > 100) {
+        return new Response(
+          JSON.stringify({ error: 'Cannot import more than 100 opportunities per batch.', code: 'BATCH_LIMIT_EXCEEDED' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      let ownerMembershipId: string | null = null;
+      let organizationalUnitId: string | null = null;
+
+      if (activeOrgId) {
+        const { data: mem } = await supabase
+          .from('organization_memberships')
+          .select('id, organizational_unit_id, status')
+          .eq('organization_id', activeOrgId)
+          .eq('user_id', caller.userId)
+          .maybeSingle();
+
+        if (!mem || mem.status !== 'active') {
+          return new Response(
+            JSON.stringify({
+              error: 'Forbidden: active organization membership required to import opportunities.',
+              code: 'ORGANIZATION_ACCESS_DENIED'
+            }),
+            { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const { data: canInsert, error: canInsertErr } = await supabase.rpc('uoam_can_insert_in_org', {
+          p_organization_id: activeOrgId,
+          p_user_id: caller.userId
+        });
+        if (!canInsertErr && canInsert === false) {
+          return new Response(
+            JSON.stringify({
+              error: 'Forbidden: your organization role does not hold revenue_record.create permission.',
+              code: 'FORBIDDEN'
+            }),
+            { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        ownerMembershipId = String(mem.id);
+        organizationalUnitId = mem.organizational_unit_id ? String(mem.organizational_unit_id) : null;
+      }
+
+      const isClosedImportEntry = (entryData: any): boolean => {
+        const opp = entryData?.opportunity || entryData?.data?.opportunity || {};
+        const life = String(opp.lifecycle_status || '').trim().toUpperCase();
+        const stage = String(opp.pipeline_stage || '').trim();
+        return (
+          life === 'CLOSED_WON' ||
+          life === 'CLOSED_LOST' ||
+          stage === 'Closed Won' ||
+          stage === 'Closed Lost'
+        );
+      };
+
+      const activeSlotsNeeded = entries.filter((item: any) => !isClosedImportEntry(item)).length;
+
+      // Closed opportunities consume 0 active slots and NEVER hit pipeline_opportunities_quantity
+      if (activeSlotsNeeded > 0 && !caller.isServiceRole) {
+        const { data: quotaCheck, error: quotaErr } = await supabase.rpc('check_revos_quantity_quota', {
+          p_user_id: caller.userId,
+          p_resource_key: 'pipeline_opportunities_quantity',
+          p_org_id: activeOrgId,
+          p_delta: activeSlotsNeeded
+        });
+        if (!quotaErr && quotaCheck && quotaCheck.allowed === false) {
+          return new Response(
+            JSON.stringify({
+              ...quotaCheck,
+              stage: 'pipeline',
+              active_slots_needed: activeSlotsNeeded
+            }),
+            {
+              status: Number(quotaCheck.http_status || 429),
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            }
+          );
+        }
+      }
+
+      // Fetch existing titles in recipient workspace for collision-safe naming
+      const { data: existingOppRows } = activeOrgId
+        ? await supabase
+            .from('pipeline_opportunities')
+            .select('opportunity_name')
+            .eq('org_id', activeOrgId)
+        : await supabase
+            .from('pipeline_opportunities')
+            .select('opportunity_name')
+            .eq('created_by', caller.userId);
+
+      const usedTitleSet = new Set<string>(
+        (existingOppRows || [])
+          .map((r: any) => String(r?.opportunity_name || '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+
+      const resolveUniqueOpportunityName = (desired: string): string => {
+        const base = desired.trim() || 'Imported Pipeline Opportunity';
+        if (!usedTitleSet.has(base.toLowerCase())) {
+          usedTitleSet.add(base.toLowerCase());
+          return base;
+        }
+        const importedBase = `${base} (Imported)`;
+        if (!usedTitleSet.has(importedBase.toLowerCase())) {
+          usedTitleSet.add(importedBase.toLowerCase());
+          return importedBase;
+        }
+        let counter = 2;
+        while (usedTitleSet.has(`${base} (Imported ${counter})`.toLowerCase())) {
+          counter += 1;
+        }
+        const resolved = `${base} (Imported ${counter})`;
+        usedTitleSet.add(resolved.toLowerCase());
+        return resolved;
+      };
+
+      const remapStringIdArray = (arr: any, map: Map<string, string>): any[] => {
+        if (!Array.isArray(arr)) return [];
+        return arr.map((item) => {
+          if (typeof item === 'string') {
+            return map.get(item) || item;
+          }
+          if (item && typeof item === 'object' && typeof item.evidence_instance_id === 'string') {
+            return {
+              ...item,
+              evidence_instance_id: map.get(item.evidence_instance_id) || item.evidence_instance_id
+            };
+          }
+          return item;
+        });
+      };
+
+      const stripSystemCols = (obj: Record<string, any> | null | undefined, extra: string[] = []): Record<string, any> => {
+        const drop = new Set([
+          'id',
+          'created_by',
+          'owner_email',
+          'org_id',
+          'owner_membership_id',
+          'organizational_unit_id',
+          'lead_id',
+          'opportunity_id',
+          'tenant_id',
+          'source_session_id',
+          'source_result_id',
+          'source_qualification_id',
+          'initial_intelligence_source_id',
+          ...extra
+        ]);
+        const res: Record<string, any> = {};
+        if (!obj || typeof obj !== 'object') return res;
+        for (const [k, v] of Object.entries(obj)) {
+          if (!drop.has(k) && v !== undefined) {
+            res[k] = v;
+          }
+        }
+        return res;
+      };
+
+      const insertedOpportunities: any[] = [];
+      const createdPipelineIdsForRollback: string[] = [];
+
+      const rollbackAllCreated = async () => {
+        for (const pid of createdPipelineIdsForRollback) {
+          try {
+            await supabase.from('pipeline_opportunities').delete().eq('pipeline_id', pid);
+          } catch {}
+        }
+      };
+
+      try {
+        for (const rawEntry of entries) {
+          const graph = rawEntry?.data || rawEntry;
+          const srcOpp = graph?.opportunity || {};
+          const uuidSeed = crypto.randomUUID().replace(/-/g, '').toUpperCase();
+          const isCreatedCategory =
+            String(srcOpp.source || '').trim().toLowerCase() === 'created' ||
+            srcOpp.metadata?.original_source === 'Created' ||
+            srcOpp.metadata?.creation_origin === 'RevOS_Pipeline_Direct_Creation';
+          const normalizedSource: 'Created' | 'Inherited' = isCreatedCategory ? 'Created' : 'Inherited';
+          const newPipelineId = isCreatedCategory
+            ? `PIPE_DIRECT_${uuidSeed.slice(0, 12)}`
+            : `PIPE_ARCHIVE_${uuidSeed.slice(0, 12)}`;
+
+          const requestedName = normalizeTextField(
+            rawEntry?.title_override || rawEntry?.titleOverride || srcOpp.opportunity_name
+          );
+          const resolvedOppName = resolveUniqueOpportunityName(requestedName || 'Imported Pipeline Opportunity');
+          const nowIso = new Date().toISOString();
+
+          const cleanOppBase = stripSystemCols(srcOpp, ['pipeline_id', 'created_at', 'updated_at']);
+          const closedFlag = isClosedImportEntry({ opportunity: srcOpp });
+          const effectiveLifecycle =
+            cleanOppBase.lifecycle_status === 'CLOSED_WON' ||
+            cleanOppBase.lifecycle_status === 'CLOSED_LOST' ||
+            cleanOppBase.pipeline_stage === 'Closed Won' ||
+            cleanOppBase.pipeline_stage === 'Closed Lost'
+              ? cleanOppBase.pipeline_stage === 'Closed Lost' || cleanOppBase.lifecycle_status === 'CLOSED_LOST'
+                ? 'CLOSED_LOST'
+                : 'CLOSED_WON'
+              : cleanOppBase.lifecycle_status || 'ACTIVE';
+
+          const oppInsertPayload: Record<string, any> = {
+            ...cleanOppBase,
+            pipeline_id: newPipelineId,
+            lead_id: null,
+            opportunity_id: null,
+            tenant_id: null,
+            customer_name: cleanOppBase.customer_name || 'Enterprise Customer',
+            opportunity_name: resolvedOppName,
+            deal_value: Number(cleanOppBase.deal_value ?? 0) || 0,
+            lifecycle_status: closedFlag ? effectiveLifecycle : (cleanOppBase.lifecycle_status || 'ACTIVE'),
+            source: normalizedSource,
+            source_system: 'RevOS_Pipeline_Archive_Import',
+            metadata: {
+              ...(cleanOppBase.metadata && typeof cleanOppBase.metadata === 'object' ? cleanOppBase.metadata : {}),
+              imported_archive: true,
+              imported_at: nowIso,
+              original_source: normalizedSource
+            },
+            created_by: caller.userId,
+            owner_email: caller.email || null,
+            org_id: activeOrgId,
+            owner_membership_id: ownerMembershipId,
+            organizational_unit_id: organizationalUnitId,
+            updated_at: nowIso
+          };
+
+          const { data: insertedOpp, error: oppInsErr } = await supabase
+            .from('pipeline_opportunities')
+            .insert(oppInsertPayload)
+            .select('*')
+            .single();
+
+          if (oppInsErr || !insertedOpp) {
+            throw oppInsErr || new Error(`Failed to insert imported opportunity "${resolvedOppName}".`);
+          }
+          createdPipelineIdsForRollback.push(newPipelineId);
+
+          // Build per-opportunity deterministic ID remapping tables
+          const evidenceIdMap = new Map<string, string>();
+          const assessmentIdMap = new Map<string, string>();
+          const riskIdMap = new Map<string, string>();
+          const strategyIdMap = new Map<string, string>();
+
+          const srcEvidence = Array.isArray(graph.evidence) ? graph.evidence : [];
+          srcEvidence.forEach((ev: any, idx: number) => {
+            const oldId = String(ev?.evidence_instance_id || `EV_OLD_${idx}`);
+            evidenceIdMap.set(oldId, `EV_${uuidSeed.slice(0, 8)}_${idx + 1}_${crypto.randomUUID().slice(0, 4).toUpperCase()}`);
+          });
+
+          const srcAssessments = Array.isArray(graph.assessments) ? graph.assessments : [];
+          srcAssessments.forEach((asmt: any, idx: number) => {
+            const oldId = String(asmt?.assessment_id || `ASMT_OLD_${idx}`);
+            assessmentIdMap.set(oldId, `ASMT_${uuidSeed.slice(0, 8)}_${idx + 1}_${crypto.randomUUID().slice(0, 4).toUpperCase()}`);
+          });
+
+          const srcRisks = Array.isArray(graph.risks) ? graph.risks : [];
+          srcRisks.forEach((r: any, idx: number) => {
+            const oldId = String(r?.risk_instance_id || `RSK_OLD_${idx}`);
+            riskIdMap.set(oldId, `RSK_${uuidSeed.slice(0, 8)}_${idx + 1}_${crypto.randomUUID().slice(0, 4).toUpperCase()}`);
+          });
+
+          const srcStrategies = Array.isArray(graph.strategies) ? graph.strategies : [];
+          srcStrategies.forEach((s: any, idx: number) => {
+            const oldId = String(s?.strategy_instance_id || `STRAT_OLD_${idx}`);
+            strategyIdMap.set(oldId, `STRAT_${uuidSeed.slice(0, 8)}_${idx + 1}_${crypto.randomUUID().slice(0, 4).toUpperCase()}`);
+          });
+
+          // 1. pipeline_form_records
+          if (graph.form_record && typeof graph.form_record === 'object') {
+            const cleanForm = stripSystemCols(graph.form_record, ['pipeline_id', 'created_at', 'updated_at']);
+            const { error } = await supabase.from('pipeline_form_records').insert({
+              ...cleanForm,
+              pipeline_id: newPipelineId,
+              lead_id: null,
+              opportunity_id: null,
+              company_name: cleanForm.company_name || oppInsertPayload.customer_name,
+              opportunity_name: resolvedOppName,
+              source: normalizedSource,
+              created_by: caller.userId,
+              org_id: activeOrgId,
+              owner_membership_id: ownerMembershipId,
+              organizational_unit_id: organizationalUnitId,
+              updated_at: nowIso
+            });
+            if (error) throw error;
+          }
+
+          // 2. pipeline_opportunity_handover_details
+          if (graph.handover_detail && typeof graph.handover_detail === 'object') {
+            const cleanHo = stripSystemCols(graph.handover_detail, ['pipeline_id', 'created_at', 'updated_at']);
+            const { error } = await supabase.from('pipeline_opportunity_handover_details').insert({
+              ...cleanHo,
+              pipeline_id: newPipelineId,
+              lead_id: null,
+              opportunity_id: null,
+              source_session_id: null,
+              source_result_id: null,
+              source: normalizedSource,
+              created_by: caller.userId,
+              org_id: activeOrgId,
+              owner_membership_id: ownerMembershipId,
+              organizational_unit_id: organizationalUnitId,
+              updated_at: nowIso
+            });
+            if (error) throw error;
+          }
+
+          // 3. pipeline_inheritance
+          const srcInh = Array.isArray(graph.inheritance) ? graph.inheritance : [];
+          if (srcInh.length > 0) {
+            const rows = srcInh.map((r: any, idx: number) => ({
+              ...stripSystemCols(r, ['inheritance_id', 'pipeline_id', 'created_at', 'updated_at']),
+              inheritance_id: `INH_${uuidSeed.slice(0, 8)}_${idx + 1}_${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
+              pipeline_id: newPipelineId,
+              lead_id: null,
+              opportunity_id: null,
+              source_qualification_id: null,
+              updated_at: nowIso
+            }));
+            const { error } = await supabase.from('pipeline_inheritance').insert(rows);
+            if (error) throw error;
+          }
+
+          // 4. pipeline_evidence
+          if (srcEvidence.length > 0) {
+            const rows = srcEvidence.map((ev: any, idx: number) => ({
+              ...stripSystemCols(ev, ['evidence_instance_id', 'pipeline_id', 'created_at', 'updated_at']),
+              evidence_instance_id:
+                evidenceIdMap.get(String(ev?.evidence_instance_id || `EV_OLD_${idx}`)) ||
+                `EV_${uuidSeed.slice(0, 8)}_${idx + 1}`,
+              pipeline_id: newPipelineId,
+              updated_at: nowIso
+            }));
+            const { error } = await supabase.from('pipeline_evidence').insert(rows);
+            if (error) throw error;
+          }
+
+          // 5. pipeline_evidence_relationships
+          const srcRels = Array.isArray(graph.evidence_relationships) ? graph.evidence_relationships : [];
+          if (srcRels.length > 0) {
+            const validRels = srcRels
+              .map((rel: any, idx: number) => {
+                const remappedEv = evidenceIdMap.get(String(rel?.evidence_instance_id || ''));
+                if (!remappedEv) return null;
+                return {
+                  ...stripSystemCols(rel, ['relationship_id', 'evidence_instance_id', 'pipeline_id', 'created_at']),
+                  relationship_id: `REL_${uuidSeed.slice(0, 8)}_${idx + 1}_${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
+                  evidence_instance_id: remappedEv,
+                  pipeline_id: newPipelineId
+                };
+              })
+              .filter(Boolean);
+            if (validRels.length > 0) {
+              const { error } = await supabase.from('pipeline_evidence_relationships').insert(validRels);
+              if (error) throw error;
+            }
+          }
+
+          // 6. pipeline_assessments
+          if (srcAssessments.length > 0) {
+            const rows = srcAssessments.map((asmt: any, idx: number) => {
+              const cleanAsmt = stripSystemCols(asmt, ['assessment_id', 'pipeline_id', 'created_at', 'updated_at']);
+              const newAsmtId =
+                assessmentIdMap.get(String(asmt?.assessment_id || `ASMT_OLD_${idx}`)) ||
+                `ASMT_${uuidSeed.slice(0, 8)}_${idx + 1}`;
+              const rawReasoning =
+                cleanAsmt.raw_reasoning_output && typeof cleanAsmt.raw_reasoning_output === 'object'
+                  ? {
+                      ...cleanAsmt.raw_reasoning_output,
+                      ...(Array.isArray(cleanAsmt.raw_reasoning_output.evidence_assessments)
+                        ? {
+                            evidence_assessments: remapStringIdArray(
+                              cleanAsmt.raw_reasoning_output.evidence_assessments,
+                              evidenceIdMap
+                            )
+                          }
+                        : {})
+                    }
+                  : {};
+              return {
+                ...cleanAsmt,
+                assessment_id: newAsmtId,
+                pipeline_id: newPipelineId,
+                initial_intelligence_source_id: null,
+                raw_reasoning_output: rawReasoning,
+                created_by: caller.email || caller.userId || 'System',
+                updated_at: nowIso
+              };
+            });
+            const { error } = await supabase.from('pipeline_assessments').insert(rows);
+            if (error) throw error;
+          }
+
+          // Helper for tables requiring a valid parent assessment_id FK
+          const resolveAssessmentFk = (oldAssessId: any): string | null => {
+            const mapped = assessmentIdMap.get(String(oldAssessId || ''));
+            if (mapped) return mapped;
+            const first = assessmentIdMap.values().next();
+            return first && !first.done ? first.value : null;
+          };
+
+          // 7. pipeline_padf_results
+          const srcPadf = Array.isArray(graph.padf_results) ? graph.padf_results : [];
+          if (srcPadf.length > 0) {
+            const rows = srcPadf
+              .map((row: any) => {
+                const asmtFk = resolveAssessmentFk(row?.assessment_id);
+                if (!asmtFk) return null;
+                return {
+                  ...stripSystemCols(row, ['assessment_id', 'pipeline_id', 'created_at']),
+                  assessment_id: asmtFk,
+                  pipeline_id: newPipelineId,
+                  evidence_references: remapStringIdArray(row?.evidence_references, evidenceIdMap)
+                };
+              })
+              .filter(Boolean);
+            if (rows.length > 0) {
+              const { error } = await supabase.from('pipeline_padf_results').insert(rows);
+              if (error) throw error;
+            }
+          }
+
+          // 8. pipeline_swot_results
+          const srcSwot = Array.isArray(graph.swot_results) ? graph.swot_results : [];
+          if (srcSwot.length > 0) {
+            const rows = srcSwot
+              .map((row: any) => {
+                const asmtFk = resolveAssessmentFk(row?.assessment_id);
+                if (!asmtFk) return null;
+                return {
+                  ...stripSystemCols(row, ['assessment_id', 'pipeline_id', 'created_at']),
+                  assessment_id: asmtFk,
+                  pipeline_id: newPipelineId,
+                  supporting_evidence_ids: remapStringIdArray(row?.supporting_evidence_ids, evidenceIdMap),
+                  contradicting_evidence_ids: remapStringIdArray(row?.contradicting_evidence_ids, evidenceIdMap)
+                };
+              })
+              .filter(Boolean);
+            if (rows.length > 0) {
+              const { error } = await supabase.from('pipeline_swot_results').insert(rows);
+              if (error) throw error;
+            }
+          }
+
+          // 9. pipeline_risks
+          if (srcRisks.length > 0) {
+            const rows = srcRisks
+              .map((row: any, idx: number) => {
+                const asmtFk = resolveAssessmentFk(row?.assessment_id);
+                if (!asmtFk) return null;
+                return {
+                  ...stripSystemCols(row, ['risk_instance_id', 'assessment_id', 'pipeline_id', 'created_at', 'updated_at']),
+                  risk_instance_id:
+                    riskIdMap.get(String(row?.risk_instance_id || `RSK_OLD_${idx}`)) ||
+                    `RSK_${uuidSeed.slice(0, 8)}_${idx + 1}`,
+                  assessment_id: asmtFk,
+                  pipeline_id: newPipelineId,
+                  triggering_evidence: remapStringIdArray(row?.triggering_evidence, evidenceIdMap),
+                  updated_at: nowIso
+                };
+              })
+              .filter(Boolean);
+            if (rows.length > 0) {
+              const { error } = await supabase.from('pipeline_risks').insert(rows);
+              if (error) throw error;
+            }
+          }
+
+          // 10. pipeline_strategies
+          if (srcStrategies.length > 0) {
+            const rows = srcStrategies
+              .map((row: any, idx: number) => {
+                const asmtFk = resolveAssessmentFk(row?.assessment_id);
+                if (!asmtFk) return null;
+                return {
+                  ...stripSystemCols(row, ['strategy_instance_id', 'assessment_id', 'pipeline_id', 'created_at', 'updated_at']),
+                  strategy_instance_id:
+                    strategyIdMap.get(String(row?.strategy_instance_id || `STRAT_OLD_${idx}`)) ||
+                    `STRAT_${uuidSeed.slice(0, 8)}_${idx + 1}`,
+                  assessment_id: asmtFk,
+                  pipeline_id: newPipelineId,
+                  supporting_evidence_ids: remapStringIdArray(row?.supporting_evidence_ids, evidenceIdMap),
+                  related_risk_ids: remapStringIdArray(row?.related_risk_ids, riskIdMap),
+                  updated_at: nowIso
+                };
+              })
+              .filter(Boolean);
+            if (rows.length > 0) {
+              const { error } = await supabase.from('pipeline_strategies').insert(rows);
+              if (error) throw error;
+            }
+          }
+
+          // 11. pipeline_actions
+          const srcActions = Array.isArray(graph.actions) ? graph.actions : [];
+          if (srcActions.length > 0) {
+            const rows = srcActions.map((row: any, idx: number) => ({
+              ...stripSystemCols(row, ['action_id', 'strategy_instance_id', 'pipeline_id', 'created_at', 'updated_at']),
+              action_id: `ACT_${uuidSeed.slice(0, 8)}_${idx + 1}_${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
+              strategy_instance_id: row?.strategy_instance_id
+                ? strategyIdMap.get(String(row.strategy_instance_id)) || null
+                : null,
+              pipeline_id: newPipelineId,
+              updated_at: nowIso
+            }));
+            const { error } = await supabase.from('pipeline_actions').insert(rows);
+            if (error) throw error;
+          }
+
+          // 12. pipeline_assessment_snapshots
+          const srcSnaps = Array.isArray(graph.snapshots) ? graph.snapshots : [];
+          if (srcSnaps.length > 0) {
+            const rows = srcSnaps
+              .map((row: any, idx: number) => {
+                const asmtFk = resolveAssessmentFk(row?.assessment_id);
+                if (!asmtFk) return null;
+                const payload =
+                  row?.full_snapshot_payload && typeof row.full_snapshot_payload === 'object'
+                    ? JSON.parse(JSON.stringify(row.full_snapshot_payload))
+                    : {};
+                if (payload.assessment && typeof payload.assessment === 'object') {
+                  payload.assessment.assessment_id = asmtFk;
+                  payload.assessment.pipeline_id = newPipelineId;
+                  payload.assessment.initial_intelligence_source_id = null;
+                }
+                if (Array.isArray(payload.padf_results)) {
+                  payload.padf_results = payload.padf_results.map((pr: any) => ({
+                    ...pr,
+                    assessment_id: asmtFk,
+                    pipeline_id: newPipelineId,
+                    evidence_references: remapStringIdArray(pr?.evidence_references, evidenceIdMap)
+                  }));
+                }
+                if (Array.isArray(payload.swot_results)) {
+                  payload.swot_results = payload.swot_results.map((sr: any) => ({
+                    ...sr,
+                    assessment_id: asmtFk,
+                    pipeline_id: newPipelineId,
+                    supporting_evidence_ids: remapStringIdArray(sr?.supporting_evidence_ids, evidenceIdMap),
+                    contradicting_evidence_ids: remapStringIdArray(sr?.contradicting_evidence_ids, evidenceIdMap)
+                  }));
+                }
+                if (Array.isArray(payload.risks)) {
+                  payload.risks = payload.risks.map((rk: any) => ({
+                    ...rk,
+                    assessment_id: asmtFk,
+                    pipeline_id: newPipelineId,
+                    risk_instance_id: riskIdMap.get(String(rk?.risk_instance_id || '')) || rk?.risk_instance_id,
+                    triggering_evidence: remapStringIdArray(rk?.triggering_evidence, evidenceIdMap)
+                  }));
+                }
+                if (Array.isArray(payload.strategies)) {
+                  payload.strategies = payload.strategies.map((st: any) => ({
+                    ...st,
+                    assessment_id: asmtFk,
+                    pipeline_id: newPipelineId,
+                    strategy_instance_id:
+                      strategyIdMap.get(String(st?.strategy_instance_id || '')) || st?.strategy_instance_id,
+                    supporting_evidence_ids: remapStringIdArray(st?.supporting_evidence_ids, evidenceIdMap),
+                    related_risk_ids: remapStringIdArray(st?.related_risk_ids, riskIdMap)
+                  }));
+                }
+                return {
+                  ...stripSystemCols(row, ['snapshot_id', 'assessment_id', 'pipeline_id', 'created_at']),
+                  snapshot_id: `SNAP_${uuidSeed.slice(0, 8)}_${idx + 1}_${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
+                  assessment_id: asmtFk,
+                  pipeline_id: newPipelineId,
+                  full_snapshot_payload: payload
+                };
+              })
+              .filter(Boolean);
+            if (rows.length > 0) {
+              const { error } = await supabase.from('pipeline_assessment_snapshots').insert(rows);
+              if (error) throw error;
+            }
+          }
+
+          insertedOpportunities.push(insertedOpp);
+        }
+      } catch (importErr: any) {
+        await rollbackAllCreated();
+        const msg = String(importErr?.message || importErr || 'Import failed.');
+        if (msg.includes('QUOTA_EXCEEDED')) {
+          return new Response(
+            JSON.stringify({
+              error: msg,
+              code: 'QUANTITY_QUOTA_EXCEEDED',
+              stage: 'pipeline'
+            }),
+            { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+        throw importErr;
+      }
+
+      try {
+        await supabase.rpc('refresh_revos_engine_quantities_used', {
+          p_org_id: activeOrgId,
+          p_user_id: caller.userId
+        });
+      } catch {
+        // Non-blocking usage sync
+      }
+
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          imported_count: insertedOpportunities.length,
+          active_slots_consumed: activeSlotsNeeded,
+          opportunities: insertedOpportunities
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // ACTION 16: ARCHIVE & FREE SLOT (STRICTLY PIPELINE-ONLY DELETE)
+    // -----------------------------------------------------------------------
+    if (action === 'archive-remove-pipeline-opportunities') {
+      const caller = await verifyAuthenticatedCaller(req, supabase, 'pipeline_assessment', requestedOrgId);
+      if (!caller.authorized || !caller.userId) {
+        return new Response(
+          JSON.stringify({
+            error: caller.error || 'Unauthorized',
+            code: caller.code || (caller.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN')
+          }),
+          { status: caller.status || 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const activeOrgId = caller.orgId || requestedOrgId || null;
+      const rawPipeIds: string[] = Array.isArray(body?.pipeline_ids)
+        ? body.pipeline_ids.map((id: any) => String(id || '').trim()).filter(Boolean)
+        : [];
+
+      if (rawPipeIds.length === 0) {
+        return new Response(
+          JSON.stringify({ error: 'pipeline_ids array is required.', code: 'INVALID_REQUEST' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const removedPipelineIds: string[] = [];
+
+      for (const pid of rawPipeIds) {
+        const { data: oppRow } = await supabase
+          .from('pipeline_opportunities')
+          .select('*')
+          .eq('pipeline_id', pid)
+          .maybeSingle();
+
+        if (!oppRow) continue;
+
+        const authCheck = await verifyCreatedOpportunityAuthorization(
+          req,
+          supabase,
+          oppRow,
+          requestedOrgId,
+          'delete'
+        );
+        if (!authCheck.authorized) {
+          return new Response(
+            JSON.stringify({
+              error: authCheck.error || 'Forbidden: you cannot delete this pipeline opportunity.',
+              code: authCheck.code || 'FORBIDDEN'
+            }),
+            { status: authCheck.status || 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        // Strict Boundary: Never allow deleting Lead-to-Opportunity linked records from Pipeline Engine
+        const isImportedArchive =
+          oppRow.source_system === 'RevOS_Pipeline_Archive_Import' ||
+          Boolean(oppRow.metadata && typeof oppRow.metadata === 'object' && oppRow.metadata.imported_archive);
+        const isLeadLinked =
+          Boolean(normalizeTextField(oppRow.lead_id) || normalizeTextField(oppRow.opportunity_id)) ||
+          (String(oppRow.source || '').trim().toLowerCase() === 'inherited' && !isImportedArchive);
+
+        if (isLeadLinked) {
+          return new Response(
+            JSON.stringify({
+              error:
+                'Inherited Lead-linked opportunities cannot be deleted from Pipeline Assessment Engine. Use Export Backup Copy instead.',
+              code: 'LEAD_LINKED_DELETE_FORBIDDEN',
+              pipeline_id: oppRow.pipeline_id
+            }),
+            { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const { error: delErr } = await supabase
+          .from('pipeline_opportunities')
+          .delete()
+          .eq('pipeline_id', oppRow.pipeline_id);
+
+        if (delErr) throw delErr;
+        removedPipelineIds.push(oppRow.pipeline_id);
+      }
+
+      try {
+        await supabase.rpc('refresh_revos_engine_quantities_used', {
+          p_org_id: activeOrgId,
+          p_user_id: caller.userId
+        });
+      } catch {
+        // Non-blocking usage sync
+      }
+
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          removed_pipeline_ids: removedPipelineIds
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     // Unknown action
     return new Response(JSON.stringify({ error: `Unknown action: ${action}` }), {
       status: 400,

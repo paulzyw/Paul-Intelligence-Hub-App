@@ -15,7 +15,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
-  Target
+  Target,
+  Upload,
+  Archive
 } from 'lucide-react';
 import { PipelineOpportunity } from '../../types/pipeline';
 import { PipelineDataService } from '../services/PipelineDataService';
@@ -25,6 +27,10 @@ import {
   IsolatedPipelineCardEdits
 } from './PipelineCard';
 import { PipelineDirectoryTable } from './PipelineDirectoryTable';
+import {
+  PipelineExportArchiveModal,
+  PipelineImportArchiveModal
+} from './PipelineArchiveModal';
 import {
   CanvasColumnKey,
   resolveCanvasColumn,
@@ -38,6 +44,7 @@ import { useRevOS } from '../../context/RevOSContext';
 import { RecordAccessModal } from '../../components/RecordAccessModal';
 import type { RecordShareResourceType } from '../../types/uoam';
 import {
+  canDeleteRevOSRecordClient,
   canEditRevOSRecordClient,
   isRecordVisibleInScope,
   loadRevOSVisibilityContext,
@@ -67,7 +74,7 @@ export interface PipelineOverviewCanvasProps {
 }
 
 export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ embedded = false }) => {
-  const { org, orgRoleKeys, hasOrgPermission } = useRevOS();
+  const { profile, org, orgRoleKeys, hasOrgPermission } = useRevOS();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const highlightId = searchParams.get('highlight') || '';
@@ -98,6 +105,8 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
     'Negotiation/Commit': 1,
     Closed: 1
   });
+  const [isExportArchiveModalOpen, setIsExportArchiveModalOpen] = useState(false);
+  const [isImportArchiveModalOpen, setIsImportArchiveModalOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -419,26 +428,28 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
         </div>
       </div>
 
-      {/* Filter & View Controls (Unchanged) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
+      {/* Filter & View Controls */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 flex-1 min-w-0 max-w-sm">
           {viewMode === 'canvas' && (
-            <div className="relative">
+            <div className="relative w-full">
               <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-text-secondary" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="Search company, opportunity, or industry..."
-                className="pl-10 pr-4 py-2 bg-bg-surface border border-border rounded-xl text-xs text-text-primary focus:outline-none focus:border-accent w-64 sm:w-72"
+                className="w-full pl-10 pr-4 py-2 bg-bg-surface border border-border rounded-xl text-xs text-text-primary focus:outline-none focus:border-accent"
               />
             </div>
           )}
+        </div>
 
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 xl:pb-0 scrollbar-none flex-nowrap self-start xl:self-auto">
           <select
             value={healthFilter}
             onChange={(e) => setHealthFilter(e.target.value as any)}
-            className="px-3 py-2 bg-bg-surface border border-border rounded-xl text-xs text-text-primary focus:outline-none focus:border-accent"
+            className="px-3 py-2 bg-bg-surface border border-border rounded-xl text-xs text-text-primary focus:outline-none focus:border-accent shrink-0"
           >
             <option value="ALL">All Health States</option>
             <option value="STRONG">Strong</option>
@@ -452,7 +463,7 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
             <select
               value={visibilityScope}
               onChange={(e) => setVisibilityScope(e.target.value as RevOSVisibilityScope)}
-              className="px-3 py-2 bg-bg-surface border border-border rounded-xl text-xs text-text-primary focus:outline-none focus:border-accent"
+              className="px-3 py-2 bg-bg-surface border border-border rounded-xl text-xs text-text-primary focus:outline-none focus:border-accent shrink-0"
               aria-label="Visibility Scope"
             >
               {VISIBILITY_SCOPE_OPTIONS.filter((opt) =>
@@ -464,10 +475,8 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
               ))}
             </select>
           )}
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-          <div className="flex items-center gap-1 p-1 bg-bg-surface border border-border rounded-xl">
+          <div className="flex items-center gap-1 p-1 bg-bg-surface border border-border rounded-xl shrink-0">
             <button
               type="button"
               onClick={() => setViewMode('canvas')}
@@ -496,8 +505,29 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
 
           <button
             type="button"
+            onClick={() => setIsImportArchiveModalOpen(true)}
+            aria-label="Import pipeline opportunity archive"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Upload className="h-3.5 w-3.5 text-accent" />
+            <span>Import</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={scopeFilteredItems.length === 0}
+            onClick={() => setIsExportArchiveModalOpen(true)}
+            aria-label="Archive and export pipeline opportunities"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent/50 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
+          >
+            <Archive className="h-3.5 w-3.5 text-accent" />
+            <span>Export</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => navigate('/product/revos/pipeline?create=true')}
-            className="group relative overflow-hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-text-primary text-text-primary bg-transparent text-xs font-semibold transition-colors duration-300 hover:border-accent hover:text-black cursor-pointer whitespace-nowrap"
+            className="group relative overflow-hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-text-primary text-text-primary bg-transparent text-xs font-semibold transition-colors duration-300 hover:border-accent hover:text-black cursor-pointer whitespace-nowrap shrink-0"
           >
             <span
               className="absolute inset-0 bg-accent -translate-x-full group-hover:translate-x-0 transition-transform duration-300 ease-out"
@@ -563,6 +593,15 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
             >
               <Plus className="h-4 w-4" />
               Create Opportunity
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsImportArchiveModalOpen(true)}
+              aria-label="Import Opportunity (.revos-pipeline)"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 bg-bg-primary/60 border border-border hover:border-accent/50 text-text-primary font-bold rounded-2xl text-xs transition-colors cursor-pointer"
+            >
+              <Upload className="h-4 w-4 text-accent" />
+              <span>Import Opportunity (.revos-pipeline)</span>
             </button>
             <span className="text-[11px] font-mono text-text-secondary">
               Or promote qualified SQL leads directly from <Link to="/product/revos/leads" className="text-accent font-bold hover:underline">Lead Canvas</Link>.
@@ -838,6 +877,43 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
           onReassigned={() => loadPipelinePortfolio(true)}
         />
       )}
+
+      <PipelineExportArchiveModal
+        isOpen={isExportArchiveModalOpen}
+        items={scopeFilteredItems}
+        canDeletePipelineItem={(it) => {
+          if (org?.org_type === 'Enterprise') {
+            if (!it.pipeline_opp) return false;
+            return canDeleteRevOSRecordClient(it.pipeline_opp, visibilityCtx);
+          }
+          return Boolean(it.pipeline_opp?.pipeline_id);
+        }}
+        onClose={() => setIsExportArchiveModalOpen(false)}
+        onArchiveRemoved={(removedPipelineIds) => {
+          const removedSet = new Set(removedPipelineIds);
+          const filterRemoved = (prev: PipelineCardItem[]) =>
+            prev.filter(
+              (it) =>
+                !it.pipeline_opp?.pipeline_id || !removedSet.has(it.pipeline_opp.pipeline_id)
+            );
+          setItems(filterRemoved);
+          updateCachedCanonicalPipelinePortfolio(filterRemoved);
+          invalidatePipelinePortfolioCache();
+          void loadPipelinePortfolio(true);
+        }}
+      />
+
+      <PipelineImportArchiveModal
+        isOpen={isImportArchiveModalOpen}
+        existingTitles={scopeFilteredItems.map((i) => i.opportunity_name)}
+        activeOrgId={org?.id || null}
+        userRole={profile?.role}
+        onClose={() => setIsImportArchiveModalOpen(false)}
+        onImportSuccess={() => {
+          invalidatePipelinePortfolioCache();
+          void loadPipelinePortfolio(true);
+        }}
+      />
     </div>
   );
 };

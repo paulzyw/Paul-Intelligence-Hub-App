@@ -1171,8 +1171,15 @@ export const MQLToSQLDetailsPage: React.FC<MQLToSQLDetailsPageProps> = ({
                 await PromotionDataService.promoteLead(lead.id, oppId);
 
                 return true;
-              } catch (err) {
+              } catch (err: any) {
                 console.error("Promotion failed:", err);
+                if (
+                  err?.code === 'P0001' ||
+                  err?.http_status === 429 ||
+                  /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED/i.test(String(err?.message || ''))
+                ) {
+                  throw err;
+                }
                 return false;
               }
             }}

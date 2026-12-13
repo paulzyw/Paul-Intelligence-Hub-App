@@ -1015,7 +1015,7 @@ test('getMonthlyAiCreditResetInfo computes 24:00 month-end PST reset instant and
   assert.match(monitorSrc, />\s*RPD\s*</);
   assert.match(monitorSrc, /localResetTimeLabel/);
   assert.match(monitorSrc, /GTMOS Campaigns/);
-  assert.match(monitorSrc, /label:\s*'Leads'/);
+  assert.match(monitorSrc, /label:\s*'Leads \(Peak Stage\)'/);
   assert.match(monitorSrc, /Pipeline Opportunities/);
   assert.match(monitorSrc, /VE Business Cases/);
   assert.match(monitorSrc, /getMiniBarColor\(\s*rpdPct,\s*'bg-accent'/);

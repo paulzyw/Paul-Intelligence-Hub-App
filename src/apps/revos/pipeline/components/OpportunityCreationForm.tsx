@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -27,6 +27,8 @@ import {
   Eye
 } from 'lucide-react';
 import { useAuth } from '../../../../context/AuthContext';
+import { useRevOS } from '../../context/RevOSContext';
+import { checkRevosQuantityQuotaBackend } from '../../services/authAdminService';
 import { STANDARD_COUNTRIES } from '../../leads/constants/countries';
 import { PipelineDataService } from '../services/PipelineDataService';
 import { PipelineConfigService } from '../services/PipelineConfigService';
@@ -167,6 +169,7 @@ export const OpportunityCreationForm: React.FC<OpportunityCreationFormProps> = (
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, profile, loading: authLoading } = useAuth();
+  const { org } = useRevOS();
 
   const [activeSection, setActiveSection] = useState<SectionKey>('A');
 
@@ -975,6 +978,21 @@ export const OpportunityCreationForm: React.FC<OpportunityCreationFormProps> = (
         additional_information: additionalInformation.trim()
       };
 
+      if (!savedPipelineId && !isDraftSave && pipelineStage !== 'Closed Won' && pipelineStage !== 'Closed Lost') {
+        const quotaRes = await checkRevosQuantityQuotaBackend(
+          'pipeline_opportunities_quantity',
+          org?.id || null,
+          1
+        );
+        if (!quotaRes.allowed) {
+          setSaveError(
+            quotaRes.message ||
+              `Active Pipeline deal quota reached (${quotaRes.used} / ${quotaRes.limit}).`
+          );
+          return;
+        }
+      }
+
       const { opportunity, isNew } = await PipelineDataService.saveCreatedOpportunity(payload, user);
       setSavedPipelineId(opportunity.pipeline_id);
       setSavedSections(mergedSavedSections);
@@ -1436,10 +1454,44 @@ export const OpportunityCreationForm: React.FC<OpportunityCreationFormProps> = (
         )}
 
         {saveError && (
-          <div className="p-3.5 bg-red-500/10 border border-red-500/25 text-red-500 text-xs font-medium rounded-xl flex items-center gap-2.5 animate-in fade-in duration-200">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{saveError}</span>
-          </div>
+          /quota|capacity|limit|exceeded|PIPELINE_DEALS_QUOTA_EXCEEDED/i.test(saveError) ? (
+            <div className="p-4 bg-amber-500/10 border border-amber-500/35 text-amber-200 text-xs rounded-xl space-y-2 animate-in fade-in duration-200">
+              <div className="flex items-start gap-2.5">
+                <Lock className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-bold text-amber-300">{saveError}</p>
+                  <p className="text-[11px] text-amber-200/85 leading-relaxed">
+                    {(() => {
+                      const norm = String(profile?.role || '').toLowerCase();
+                      const nextTier =
+                        norm === 'paid_user'
+                          ? 'Elite'
+                          : norm === 'super_paid_user'
+                          ? 'Enterprise'
+                          : norm === 'enterprise_user' || norm === 'strategic_partner' || norm === 'revos_admin' || norm === 'super_admin'
+                          ? 'Custom Enterprise Quota'
+                          : 'Professional';
+                      return `Upgrade to ${nextTier} to expand active Pipeline deal slots, or mark existing active deals as 'Closed Won' or 'Closed Lost' in Pipeline Canvas to free capacity.`;
+                    })()}
+                  </p>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <Link
+                  to="/product/revos/settings"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-bold text-accent hover:underline"
+                >
+                  <span>Upgrade Plan &amp; Quotas</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3.5 bg-red-500/10 border border-red-500/25 text-red-500 text-xs font-medium rounded-xl flex items-center gap-2.5 animate-in fade-in duration-200">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{saveError}</span>
+            </div>
+          )
         )}
 
         {savedPipelineId && hasUnsavedChanges && (

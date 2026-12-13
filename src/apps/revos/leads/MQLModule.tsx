@@ -24,7 +24,10 @@ import {
   subscribeRevOSOrgChange,
   subscribeRevOSUserChange,
 } from '../utils/userIsolation';
-import { Plus, FolderOpen, Cpu, Users, Settings, PlusCircle, ArrowLeft, Bot, Sparkles, Activity, Check, ChevronDown, ChevronUp, Trash, Trash2, Download, RefreshCw, AlertTriangle, Target, CheckCircle2 } from 'lucide-react';
+import { useRevOS } from '../context/RevOSContext';
+import { LeadQuotaExceededModal } from './components/LeadQuotaExceededModal';
+import { fetchLeadCanvasColumnCountsBackend, LeadCanvasColumnCounts } from '../services/authAdminService';
+import { Plus, FolderOpen, Cpu, Users, Settings, PlusCircle, ArrowLeft, Bot, Sparkles, Activity, Check, ChevronDown, ChevronUp, Trash, Trash2, Download, RefreshCw, AlertTriangle, Target, CheckCircle2, Lock } from 'lucide-react';
 
 const MiniScorePieChart: React.FC<{ score: number; status?: string }> = ({ score, status }) => {
   const roundedScore = Math.round(score);
@@ -79,12 +82,22 @@ const MiniScorePieChart: React.FC<{ score: number; status?: string }> = ({ score
 };
 
 export const MQLModule: React.FC = () => {
+  const { profile, org, subscription } = useRevOS();
   const [searchParams, setSearchParams] = useSearchParams();
   const [campaigns, setCampaigns] = useState<MQLCampaign[]>([]);
   const [selectedCampaign, setSelectedCampaign] = useState<MQLCampaign | null>(null);
   const [leads, setLeads] = useState<MQLLead[]>([]);
   const [selectedLead, setSelectedLead] = useState<MQLLead | null>(null);
   const [selectedLeadColumnType, setSelectedLeadColumnType] = useState<'lead' | 'mql' | 'sql' | 'opp' | null>(null);
+  const [quotaModalStage, setQuotaModalStage] = useState<'lead' | 'mql' | 'sql' | 'opportunity' | 'pipeline' | null>(null);
+  const [columnCounts, setColumnCounts] = useState<LeadCanvasColumnCounts | null>(null);
+
+  const leadsLimit = Math.max(
+    1,
+    Number(columnCounts?.limit ?? subscription?.leads_quantity ?? (profile as any)?.leads_quantity ?? (org?.org_type === 'Enterprise' ? 200 : 5))
+  );
+  const leadColumnUsed = columnCounts?.lead_count ?? leads.length;
+  const isLeadColumnFull = leadColumnUsed >= leadsLimit;
   const [oqOpportunity, setOqOpportunity] = useState<any | null>(null);
   const [campaignFilterId, setCampaignFilterId] = useState<string>('all');
   const [targetCampaignId, setTargetCampaignId] = useState<string>('');
@@ -244,6 +257,17 @@ export const MQLModule: React.FC = () => {
     }
   }, [searchParams, loading, leads, campaigns]);
 
+  const refreshColumnCounts = async () => {
+    try {
+      const counts = await fetchLeadCanvasColumnCountsBackend(org?.id || null);
+      if (counts) {
+        setColumnCounts(counts);
+      }
+    } catch {
+      // Fallback to local count if endpoint unavailable
+    }
+  };
+
   const loadInitialData = async () => {
     setLoading(true);
     try {
@@ -255,6 +279,8 @@ export const MQLModule: React.FC = () => {
       
       const qualResults = await MQLDataService.getAllQualificationResults();
       setCampaignQualResults(qualResults);
+
+      void refreshColumnCounts();
 
       if (data.length > 0) {
         setTargetCampaignId(data[0].id);
@@ -305,6 +331,10 @@ export const MQLModule: React.FC = () => {
 
   const openManualAddLead = (sourceTab?: 'campaign') => {
     setShowAddOptions(false);
+    if (isLeadColumnFull) {
+      setQuotaModalStage('lead');
+      return;
+    }
     setSelectedLead(null);
     setQualResult(null);
     setAssessmentData([]);
@@ -603,11 +633,22 @@ export const MQLModule: React.FC = () => {
         setQualResult(null);
         setSelectedLead(created);
         setIcpExpanded(false);
+        void refreshColumnCounts();
         alert('Lead created successfully!');
       }
     } catch (e: any) {
       console.error(e);
-      alert(e?.message || 'Failed to save lead');
+      const errMsg = String(e?.message || '');
+      if (
+        e?.code === 'P0001' ||
+        e?.http_status === 429 ||
+        /quota|capacity|limit|exceeded|QUANTITY_QUOTA_EXCEEDED/i.test(errMsg)
+      ) {
+        void refreshColumnCounts();
+        setQuotaModalStage('lead');
+      } else {
+        alert(errMsg || 'Failed to save lead');
+      }
     }
   };
 
@@ -737,30 +778,9 @@ export const MQLModule: React.FC = () => {
               setCampaigns(campaigns.map(camp => camp.id === c.id ? c : camp));
               setSelectedCampaign(c);
             }}
-            onCreateLead={() => {
-              setSelectedLead(null);
-              setQualResult(null);
-              setAssessmentData([]);
-              setNewLead({
-                name: '',
-                email: '',
-                company_name: '',
-                job_title: '',
-                website: '',
-                lead_industry: '',
-                employee_size: '',
-                location: '',
-                country: '',
-                state_province: '',
-                annual_revenue: '',
-                product_solution: '',
-                phone: '',
-                department: '',
-                lead_date: ''
-              });
-              setActiveTab('lead');
-              setView('lead_create');
-            }}
+            onCreateLead={() => openManualAddLead('campaign')}
+            isLeadQuotaFull={isLeadColumnFull}
+            leadQuotaTooltip={`Lead intake capacity reached (${leadColumnUsed}/${leadsLimit}). Upgrade or archive leads to add new ones.`}
           />
         </div>
       );
@@ -1094,6 +1114,7 @@ export const MQLModule: React.FC = () => {
           
           setSelectedLeadIds([]);
           setShowPermanentDeleteConfirm(false);
+          void refreshColumnCounts();
         } catch (err) {
           console.error('Failed to permanently delete leads:', err);
           alert('Failed to permanently delete leads.');
@@ -1156,12 +1177,29 @@ export const MQLModule: React.FC = () => {
 
               <div className="relative">
                 <button 
-                  onClick={() => setShowAddOptions(!showAddOptions)}
-                  className="px-4 py-2 bg-accent text-black dark:text-black hover:opacity-90 font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-1.5 select-none justify-center whitespace-nowrap"
+                  onClick={() => {
+                    if (isLeadColumnFull) {
+                      setQuotaModalStage('lead');
+                      return;
+                    }
+                    setShowAddOptions(!showAddOptions);
+                  }}
+                  title={isLeadColumnFull ? `Lead intake capacity reached (${leadColumnUsed}/${leadsLimit}). Upgrade or archive leads to add new ones.` : undefined}
+                  className={`px-4 py-2 font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-1.5 select-none justify-center whitespace-nowrap cursor-pointer ${
+                    isLeadColumnFull
+                      ? 'bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-white hover:border-amber-500/50'
+                      : 'bg-accent text-black dark:text-black hover:opacity-90'
+                  }`}
                 >
-                  <PlusCircle className="h-4 w-4" />
-                  Add New Lead
-                  <ChevronDown className="h-3.5 w-3.5 ml-1 opacity-70" />
+                  {isLeadColumnFull ? <Lock className="h-4 w-4 text-amber-500" /> : <PlusCircle className="h-4 w-4" />}
+                  <span>Add New Lead</span>
+                  {isLeadColumnFull ? (
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                      Full
+                    </span>
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 ml-1 opacity-70" />
+                  )}
                 </button>
                 
                 {showAddOptions && (
@@ -1201,6 +1239,10 @@ export const MQLModule: React.FC = () => {
                       <button
                         onClick={() => {
                           setShowAddOptions(false);
+                          if (isLeadColumnFull) {
+                            setQuotaModalStage('lead');
+                            return;
+                          }
                           setShowCsvImport(true);
                         }}
                         className="w-full text-left px-4 py-2.5 text-xs font-bold text-text-primary hover:bg-bg-primary/50 transition-colors flex items-center gap-2"
@@ -2255,6 +2297,7 @@ export const MQLModule: React.FC = () => {
             try {
               const fetchedLeads = await MQLDataService.getLeads();
               setLeads(fetchedLeads);
+              void refreshColumnCounts();
             } catch (err) {
               console.error(err);
             }
@@ -2282,6 +2325,7 @@ export const MQLModule: React.FC = () => {
             try {
               const fetchedLeads = await MQLDataService.getLeads();
               setLeads(fetchedLeads);
+              void refreshColumnCounts();
             } catch (err) {
               console.error(err);
             }
@@ -2483,18 +2527,44 @@ export const MQLModule: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => openManualAddLead('campaign')}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-accent text-black font-black text-xs rounded-xl hover:opacity-90 transition-all shadow-sm cursor-pointer"
+                        title={isLeadColumnFull ? `Lead intake capacity reached (${leadColumnUsed}/${leadsLimit}). Upgrade or archive leads to add new ones.` : undefined}
+                        className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 font-black text-xs rounded-xl transition-all shadow-sm cursor-pointer ${
+                          isLeadColumnFull
+                            ? 'bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-white hover:border-amber-500/50'
+                            : 'bg-accent text-black hover:opacity-90'
+                        }`}
                       >
-                        <PlusCircle className="h-3.5 w-3.5" />
-                        Manual Add Lead
+                        {isLeadColumnFull ? <Lock className="h-3.5 w-3.5 text-amber-500" /> : <PlusCircle className="h-3.5 w-3.5" />}
+                        <span>Manual Add Lead</span>
+                        {isLeadColumnFull && (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                            Full
+                          </span>
+                        )}
                       </button>
                       <button
                         type="button"
-                        onClick={() => setShowCsvImport(true)}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-bg-surface border border-border text-text-primary font-bold text-xs rounded-xl hover:border-accent/50 transition-all cursor-pointer"
+                        onClick={() => {
+                          if (isLeadColumnFull) {
+                            setQuotaModalStage('lead');
+                            return;
+                          }
+                          setShowCsvImport(true);
+                        }}
+                        title={isLeadColumnFull ? `Lead intake capacity reached (${leadColumnUsed}/${leadsLimit}). Upgrade or archive leads to add new ones.` : undefined}
+                        className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 font-bold text-xs rounded-xl transition-all cursor-pointer ${
+                          isLeadColumnFull
+                            ? 'bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-white hover:border-amber-500/50'
+                            : 'bg-bg-surface border border-border text-text-primary hover:border-accent/50'
+                        }`}
                       >
-                        <Download className="h-3.5 w-3.5 rotate-180" />
-                        Import CSV
+                        {isLeadColumnFull ? <Lock className="h-3.5 w-3.5 text-amber-500" /> : <Download className="h-3.5 w-3.5 rotate-180" />}
+                        <span>Import CSV</span>
+                        {isLeadColumnFull && (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                            Full
+                          </span>
+                        )}
                       </button>
                     </div>
                   ) : (
@@ -2510,12 +2580,29 @@ export const MQLModule: React.FC = () => {
           <div className="flex justify-end">
             <div className="relative">
               <button
-                onClick={() => setShowAddOptions(!showAddOptions)}
-                className="px-4 py-2 bg-accent text-black dark:text-black hover:opacity-90 font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-1.5 select-none justify-center whitespace-nowrap"
+                onClick={() => {
+                  if (isLeadColumnFull) {
+                    setQuotaModalStage('lead');
+                    return;
+                  }
+                  setShowAddOptions(!showAddOptions);
+                }}
+                title={isLeadColumnFull ? `Lead intake capacity reached (${leadColumnUsed}/${leadsLimit}). Upgrade or archive leads to add new ones.` : undefined}
+                className={`px-4 py-2 font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-1.5 select-none justify-center whitespace-nowrap cursor-pointer ${
+                  isLeadColumnFull
+                    ? 'bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-white hover:border-amber-500/50'
+                    : 'bg-accent text-black dark:text-black hover:opacity-90'
+                }`}
               >
-                <PlusCircle className="h-4 w-4" />
-                Add New Lead
-                <ChevronDown className="h-3.5 w-3.5 ml-1 opacity-70" />
+                {isLeadColumnFull ? <Lock className="h-4 w-4 text-amber-500" /> : <PlusCircle className="h-4 w-4" />}
+                <span>Add New Lead</span>
+                {isLeadColumnFull ? (
+                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                    Full
+                  </span>
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 ml-1 opacity-70" />
+                )}
               </button>
 
               {showAddOptions && (
@@ -2537,6 +2624,10 @@ export const MQLModule: React.FC = () => {
                     <button
                       onClick={() => {
                         setShowAddOptions(false);
+                        if (isLeadColumnFull) {
+                          setQuotaModalStage('lead');
+                          return;
+                        }
                         setShowCsvImport(true);
                       }}
                       disabled={campaigns.length === 0}
@@ -2621,12 +2712,26 @@ export const MQLModule: React.FC = () => {
       {showCsvImport && (
         <CsvImportModal
           campaigns={campaigns}
+          leadCount={leadColumnUsed}
+          leadLimit={leadsLimit}
           onClose={() => setShowCsvImport(false)}
           onImportComplete={(importedLeads) => {
             setLeads(prev => [...importedLeads, ...prev]);
+            void refreshColumnCounts();
           }}
         />
       )}
+
+      <LeadQuotaExceededModal
+        isOpen={quotaModalStage !== null}
+        onClose={() => setQuotaModalStage(null)}
+        stage={quotaModalStage || 'lead'}
+        currentRole={profile?.role}
+        used={leadColumnUsed}
+        limit={leadsLimit}
+        pipelineUsed={columnCounts?.active_deals_count}
+        pipelineLimit={columnCounts?.pipeline_limit}
+      />
     </div>
   );
 };

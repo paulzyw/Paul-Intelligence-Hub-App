@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Clock, ShieldOff, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, ArrowRight, Clock, ShieldOff, Sparkles, X } from 'lucide-react';
 import {
   GeminiQuotaNoticeEvent,
   dismissGeminiQuotaNotice,
@@ -8,8 +9,19 @@ import {
   subscribeGeminiQuotaNotice
 } from '../services/geminiQuotaNotice';
 import { subscribeRevOSUserChange } from '../utils/userIsolation';
+import { useRevOS } from '../context/RevOSContext';
+
+function resolveNextAiTierLabel(role?: string | null): string | null {
+  const norm = String(role || '').toLowerCase();
+  if (norm === 'free_user') return 'Professional (500 AI Credits/mo · 50 RPD)';
+  if (norm === 'paid_user') return 'Elite (1,000 AI Credits/mo · 6 RPM)';
+  if (norm === 'super_paid_user') return 'Enterprise (1,500 AI Credits/mo)';
+  if (norm === 'enterprise_user') return 'Custom Enterprise Quota';
+  return null;
+}
 
 export const GeminiQuotaNoticeToast: React.FC = () => {
+  const { profile } = useRevOS();
   const [notice, setNotice] = useState<GeminiQuotaNoticeEvent | null>(() =>
     getActiveGeminiQuotaNotice()
   );
@@ -113,6 +125,29 @@ export const GeminiQuotaNoticeToast: React.FC = () => {
                 </span>
               )}
             </div>
+
+            {!isLicense &&
+              (notice.limitType === 'ai_credit_pool' || notice.limitType === 'rpd') &&
+              (() => {
+                const nextTier = resolveNextAiTierLabel(profile?.role);
+                if (!nextTier) return null;
+                return (
+                  <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                    <span className="inline-flex items-center gap-1 text-text-secondary truncate">
+                      <Sparkles className="h-3 w-3 text-accent shrink-0" />
+                      <span className="truncate">Upgrade to {nextTier}</span>
+                    </span>
+                    <Link
+                      to="/product/revos/settings"
+                      onClick={() => dismissGeminiQuotaNotice()}
+                      className="inline-flex items-center gap-1 text-accent font-bold hover:underline shrink-0"
+                    >
+                      <span>Upgrade</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </Link>
+                  </div>
+                );
+              })()}
           </div>
         </div>
       </div>

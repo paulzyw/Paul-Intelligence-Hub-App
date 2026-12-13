@@ -873,20 +873,25 @@ async function executeLoadCanonicalPipelinePortfolio(userId: string): Promise<Pi
 
     const finalItem = applyIsolatedEdits(baseItem, userId);
     const resolvedItemSource = String(finalItem.source || '').trim().toLowerCase();
+    const isImportedArchive =
+      p.source_system === 'RevOS_Pipeline_Archive_Import' ||
+      Boolean((p.metadata as any)?.imported_archive);
     const isCreatedDirect =
       resolvedItemSource === 'created' ||
       p.source_system === 'RevOS_Pipeline_Direct_Creation';
 
-    if (isCreatedDirect) {
-      const handoverRow = pipeHandoverByPipeId.get(p.pipeline_id);
-      if (!isCreatedOpportunityReadyForCanvas(p, handoverRow)) {
+    if (!isImportedArchive) {
+      if (isCreatedDirect) {
+        const handoverRow = pipeHandoverByPipeId.get(p.pipeline_id);
+        if (!isCreatedOpportunityReadyForCanvas(p, handoverRow)) {
+          return;
+        }
+      } else if (
+        resolveCanvasColumn(finalItem) === 'Initial Pipeline' &&
+        !isInLeadCanvasOppColumn
+      ) {
         return;
       }
-    } else if (
-      resolveCanvasColumn(finalItem) === 'Initial Pipeline' &&
-      !isInLeadCanvasOppColumn
-    ) {
-      return;
     }
 
     seenItemIds.add(candidateId);
