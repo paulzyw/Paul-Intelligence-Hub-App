@@ -7,6 +7,21 @@
 -- ==============================================================================
 
 -- ------------------------------------------------------------------------------
+-- 0. PREREQUISITE: Ensure mql_leads has is_opportunity column
+-- ------------------------------------------------------------------------------
+DO $$
+BEGIN
+  IF to_regclass('public.mql_leads') IS NOT NULL THEN
+    ALTER TABLE public.mql_leads ADD COLUMN IF NOT EXISTS is_opportunity BOOLEAN DEFAULT FALSE;
+    UPDATE public.mql_leads
+    SET is_opportunity = TRUE
+    WHERE (status = 'Opportunity' OR status ILIKE '%opportunity%')
+      AND (is_opportunity IS NULL OR is_opportunity = FALSE);
+  END IF;
+END;
+$$;
+
+-- ------------------------------------------------------------------------------
 -- 1. FUNCTION: compute_revos_lead_canvas_column_counts
 -- ------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.compute_revos_lead_canvas_column_counts(
@@ -83,7 +98,7 @@ BEGIN
        OR (p_org_id IS NULL AND l.created_by = p_user_id))
       AND (
         l.status = 'Opportunity'
-        OR COALESCE(l.is_opportunity, false) = true
+        OR COALESCE((to_jsonb(l)->>'is_opportunity')::boolean, false) = true
         OR (to_regclass('public.sql_opportunity_promotions') IS NOT NULL AND EXISTS (
           SELECT 1 FROM public.sql_opportunity_promotions sop
           WHERE (

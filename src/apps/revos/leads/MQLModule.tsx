@@ -26,8 +26,9 @@ import {
 } from '../utils/userIsolation';
 import { useRevOS } from '../context/RevOSContext';
 import { LeadQuotaExceededModal } from './components/LeadQuotaExceededModal';
+import { LeadExportArchiveModal, LeadImportArchiveModal } from './components/LeadArchiveModal';
 import { fetchLeadCanvasColumnCountsBackend, LeadCanvasColumnCounts } from '../services/authAdminService';
-import { Plus, FolderOpen, Cpu, Users, Settings, PlusCircle, ArrowLeft, Bot, Sparkles, Activity, Check, ChevronDown, ChevronUp, Trash, Trash2, Download, RefreshCw, AlertTriangle, Target, CheckCircle2, Lock } from 'lucide-react';
+import { Plus, FolderOpen, Cpu, Users, Settings, PlusCircle, ArrowLeft, Bot, Sparkles, Activity, Check, ChevronDown, ChevronUp, Trash, Trash2, Download, Upload, RefreshCw, AlertTriangle, Target, CheckCircle2, Lock } from 'lucide-react';
 
 const MiniScorePieChart: React.FC<{ score: number; status?: string }> = ({ score, status }) => {
   const roundedScore = Math.round(score);
@@ -153,6 +154,8 @@ export const MQLModule: React.FC = () => {
   const [showPermanentDeleteConfirm, setShowPermanentDeleteConfirm] = useState<boolean>(false);
   const [showCsvImport, setShowCsvImport] = useState<boolean>(false);
   const [showAddOptions, setShowAddOptions] = useState<boolean>(false);
+  const [showLeadExportArchive, setShowLeadExportArchive] = useState<boolean>(false);
+  const [showLeadImportArchive, setShowLeadImportArchive] = useState<boolean>(false);
 
   useEffect(() => {
     setScopedStorageItem('mql_deleted_lead_ids', JSON.stringify(deletedLeadIds));
@@ -885,6 +888,8 @@ export const MQLModule: React.FC = () => {
           campaigns={campaigns}
           onLeadSelect={handleEditLeadClick}
           onViewTable={() => handleTabChange('lead')}
+          onOpenExportArchive={() => setShowLeadExportArchive(true)}
+          onOpenImportArchive={() => setShowLeadImportArchive(true)}
         />
       );
     }
@@ -1174,6 +1179,26 @@ export const MQLModule: React.FC = () => {
                   ))}
                 </select>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setShowLeadExportArchive(true)}
+                className="px-3.5 py-2 bg-bg-surface border border-border text-text-primary hover:border-accent/60 hover:text-accent font-bold text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                title="Export Lead Qualification (.revos-lead) archive"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Export</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowLeadImportArchive(true)}
+                className="px-3.5 py-2 bg-bg-surface border border-border text-text-primary hover:border-accent/60 hover:text-accent font-bold text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                title="Import Lead Qualification (.revos-lead) archive"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>Import</span>
+              </button>
 
               <div className="relative">
                 <button 
@@ -2721,6 +2746,59 @@ export const MQLModule: React.FC = () => {
           }}
         />
       )}
+
+      <LeadExportArchiveModal
+        isOpen={showLeadExportArchive}
+        leads={leads
+          .filter((l) => !deletedLeadIds.includes(l.id))
+          .map((lead) => {
+            const leadQualResult = campaignQualResults.find((r) => r.lead_id === lead.id);
+            let ticketFromDb: any = null;
+            if (
+              leadQualResult?.recommendations &&
+              typeof leadQualResult.recommendations === 'object' &&
+              !Array.isArray(leadQualResult.recommendations)
+            ) {
+              const recObj = leadQualResult.recommendations as any;
+              if (recObj.handover_ticket) {
+                ticketFromDb = recObj.handover_ticket;
+              }
+            }
+            const stored = getScopedStorageItem(`mql_handover_${lead.id}`);
+            let parsedStored: any = null;
+            if (stored) {
+              try {
+                parsedStored = JSON.parse(stored);
+              } catch {}
+            }
+            const hasHandover = !!(ticketFromDb || parsedStored);
+            return {
+              ...lead,
+              handover_status: hasHandover ? ('Handover to Sales' as const) : lead.handover_status
+            };
+          })}
+        campaigns={campaigns}
+        qualificationResults={campaignQualResults}
+        initialSelectedLeadIds={selectedLeadIds}
+        onClose={() => setShowLeadExportArchive(false)}
+        onArchiveRemoved={(removedLeadIds) => {
+          setLeads((prev) => prev.filter((l) => !removedLeadIds.includes(l.id)));
+          setDeletedLeadIds((prev) => prev.filter((id) => !removedLeadIds.includes(id)));
+          setSelectedLeadIds((prev) => prev.filter((id) => !removedLeadIds.includes(id)));
+          setCampaignQualResults((prev) => prev.filter((r) => !removedLeadIds.includes(r.lead_id)));
+          void refreshColumnCounts();
+        }}
+      />
+
+      <LeadImportArchiveModal
+        isOpen={showLeadImportArchive}
+        existingCampaigns={campaigns}
+        userRole={profile?.role}
+        onClose={() => setShowLeadImportArchive(false)}
+        onImported={async () => {
+          await loadInitialData();
+        }}
+      />
 
       <LeadQuotaExceededModal
         isOpen={quotaModalStage !== null}

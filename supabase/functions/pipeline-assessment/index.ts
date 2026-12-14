@@ -9679,7 +9679,7 @@ ${JSON.stringify(assembled.structuredInput, null, 2)}`;
                 pipeline_id: newPipelineId,
                 initial_intelligence_source_id: null,
                 raw_reasoning_output: rawReasoning,
-                created_by: caller.email || caller.userId || 'System',
+                created_by: caller.userId || 'System',
                 updated_at: nowIso
               };
             });

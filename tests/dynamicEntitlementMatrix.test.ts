@@ -926,13 +926,6 @@ test('UI & Frontend Services wire Dynamic Entitlement Matrix, Seat Scaling, Trac
   assert.match(consoleSrc, /Reset to Seat-Scaled Defaults/);
   assert.match(consoleSrc, /Tracking Pending VE Storage/);
 
-  const enterprisePanelSrc = read('src/apps/revos/components/ConsoleEnterpriseOrgsPanel.tsx');
-  assert.match(enterprisePanelSrc, /FeatureEntitlementsSelector/);
-  assert.match(enterprisePanelSrc, /excludeCategories=\{\['Platform Admin'\]\}/);
-  assert.match(enterprisePanelSrc, /getEffectiveEntitlementsForRole/);
-  assert.match(enterprisePanelSrc, /Reset to Seat-Scaled Defaults/);
-  assert.match(enterprisePanelSrc, /Tracking Pending VE Storage/);
-
   const workspaceSettingsSrc = read('src/apps/revos/settings/OrganizationWorkspaceSettings.tsx');
   assert.match(workspaceSettingsSrc, /Monthly AI Credits/);
   assert.match(workspaceSettingsSrc, /GTMOS Campaigns/);

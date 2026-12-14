@@ -32,17 +32,20 @@ test('RevOSConsole provides responsive Full Width toggle and event dispatching',
   assert.match(consoleSrc, /const \[isFullWidth, setIsFullWidth\] = useState<boolean>/);
   assert.match(consoleSrc, /localStorage\.setItem\('revos_console_full_width', String\(next\)\)/);
 
-  // Verify custom event dispatching
-  assert.match(consoleSrc, /window\.dispatchEvent\(new CustomEvent\('revos-console-full-width', \{ detail: next \}\)\)/);
+  // Verify asynchronous event dispatching outside render phase
+  assert.match(consoleSrc, /setTimeout\(\(\) => \{\s*window\.dispatchEvent\(new CustomEvent\('revos-console-full-width', \{ detail: next \}\)\);\s*\}, 0\);/);
 
-  // Verify sync listener
+  // Verify sync listener with re-entrancy prevention
   assert.match(consoleSrc, /window\.addEventListener\('revos-console-full-width', handleSync\)/);
+  assert.match(consoleSrc, /prev === customEvent\.detail \? prev : customEvent\.detail/);
 
   // Verify full-width container class application
   assert.match(consoleSrc, /isFullWidth \? 'w-full max-w-none px-2 sm:px-4 lg:px-6 py-4 sm:py-6' : 'max-w-7xl mx-auto px-2\.5 sm:px-6 lg:px-8 py-6 sm:py-8'/);
 
-  // Verify button labels and active visual cues
-  assert.match(consoleSrc, /Standard View/);
-  assert.match(consoleSrc, /Full Width/);
-  assert.match(consoleSrc, /border-accent bg-accent\/15 text-accent font-semibold/);
+  // Verify icon-only button presentation with accessible tooltips and visual cues
+  assert.match(consoleSrc, /title=\{isFullWidth \? "Collapse to standard width" : "Expand to full screen width"\}/);
+  assert.match(consoleSrc, /aria-label=\{isFullWidth \? "Switch to standard width" : "Switch to full width"\}/);
+  assert.match(consoleSrc, /<Minimize2 size=\{15\} className="text-accent shrink-0" \/>/);
+  assert.match(consoleSrc, /<Maximize2 size=\{15\} className="text-accent shrink-0" \/>/);
+  assert.match(consoleSrc, /border-accent bg-accent\/15 text-accent shadow-accent\/10/);
 });

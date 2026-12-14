@@ -554,10 +554,11 @@ export function RevOSApp() {
     const handleWidthChange = (e: Event) => {
       const customEvent = e as CustomEvent<boolean>;
       if (typeof customEvent?.detail === 'boolean') {
-        setIsConsoleFullWidth(customEvent.detail);
+        setIsConsoleFullWidth((prev) => (prev === customEvent.detail ? prev : customEvent.detail));
       } else {
         try {
-          setIsConsoleFullWidth(localStorage.getItem('revos_console_full_width') === 'true');
+          const stored = localStorage.getItem('revos_console_full_width') === 'true';
+          setIsConsoleFullWidth((prev) => (prev === stored ? prev : stored));
         } catch {}
       }
     };

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { MQLLead, MQLCampaign } from '../../types/mql';
-import { Search, Edit, LayoutGrid, ChevronRight, ChevronLeft, CheckCircle2, AlertTriangle, AlertCircle, Table, ArrowUpRight, X, Share2 } from 'lucide-react';
+import { Search, Edit, LayoutGrid, ChevronRight, ChevronLeft, CheckCircle2, AlertTriangle, AlertCircle, Table, ArrowUpRight, X, Share2, Download, Upload } from 'lucide-react';
 import { MqlToSqlTable } from './MqlToSqlTable';
 import { SqlToOpportunityTable } from './SqlToOpportunityTable';
 import { PromotionDataService } from '../services/promotionDataService';
@@ -28,9 +28,18 @@ interface LeadCanvasProps {
   campaigns: MQLCampaign[];
   onLeadSelect: (lead: MQLLead, columnType?: 'lead' | 'mql' | 'sql' | 'opp') => void;
   onViewTable?: () => void;
+  onOpenExportArchive?: () => void;
+  onOpenImportArchive?: () => void;
 }
 
-export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLeadSelect, onViewTable }) => {
+export const LeadCanvas: React.FC<LeadCanvasProps> = ({
+  leads,
+  campaigns,
+  onLeadSelect,
+  onViewTable,
+  onOpenExportArchive,
+  onOpenImportArchive
+}) => {
   const { org, hasOrgPermission } = useRevOS();
   const [canvasView, setCanvasView] = useState<'kanban' | 'mql_table' | 'sql_table'>('kanban');
   const [searchQuery, setSearchQuery] = useState('');
@@ -101,27 +110,29 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLead
   const [selectedOppLeadId, setSelectedOppLeadId] = useState<string | null>(null);
 
   useEffect(() => {
-    PromotionDataService.getPromotedLeadIds().then(ids => {
-      setPromotedLeadIds(ids);
-    }).catch(err => {
-      console.error('Failed to load promoted leads from Supabase:', err);
-    });
-
-    PromotionDataService.getSqlOpportunityPromotedLeadIds().then(ids => {
-      setSqlPromotedLeadIds(ids);
-    }).catch(err => {
-      console.error('Failed to load SQL to Opportunity promotions from Supabase:', err);
-    });
+    let isMounted = true;
 
     const loadOpportunityData = async () => {
+      PromotionDataService.getPromotedLeadIds().then(ids => {
+        if (isMounted) setPromotedLeadIds(ids);
+      }).catch(err => {
+        console.error('Failed to load promoted leads from Supabase:', err);
+      });
+
+      PromotionDataService.getSqlOpportunityPromotedLeadIds().then(ids => {
+        if (isMounted) setSqlPromotedLeadIds(ids);
+      }).catch(err => {
+        console.error('Failed to load SQL to Opportunity promotions from Supabase:', err);
+      });
+
       OpportunityDataService.getOpportunityEstimatedRevenuesMap().then(map => {
-        setOppRevenueMap(map);
+        if (isMounted) setOppRevenueMap(map);
       }).catch(err => {
         console.error('Failed to load opportunity estimated revenues from Supabase:', err);
       });
 
       OpportunityDataService.getOpportunityNamesMap().then(map => {
-        setOppNameMap(map);
+        if (isMounted) setOppNameMap(map);
       }).catch(err => {
         console.error('Failed to load opportunity names from Supabase:', err);
       });
@@ -232,13 +243,14 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLead
     }
 
     return () => {
+      isMounted = false;
       if (typeof window !== 'undefined') {
         window.removeEventListener('opportunity_form_updated', handleFormUpdate);
         window.removeEventListener('opportunity_qualification_updated', handleFormUpdate);
         window.removeEventListener('storage', handleFormUpdate);
       }
     };
-  }, [org?.id]);
+  }, [org?.id, leads]);
 
   useEffect(() => {
     if (!selectedOppLeadId) return;
@@ -929,6 +941,28 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({ leads, campaigns, onLead
               className="w-full pl-9 pr-4 py-2 bg-bg-surface border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent/50"
             />
           </div>
+          {onOpenExportArchive && (
+            <button
+              type="button"
+              onClick={onOpenExportArchive}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-bg-surface border border-border rounded-xl text-xs font-bold text-text-primary hover:border-accent/60 hover:text-accent transition-all cursor-pointer whitespace-nowrap shrink-0"
+              title="Export Lead Qualification (.revos-lead) archive"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export</span>
+            </button>
+          )}
+          {onOpenImportArchive && (
+            <button
+              type="button"
+              onClick={onOpenImportArchive}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-bg-surface border border-border rounded-xl text-xs font-bold text-text-primary hover:border-accent/60 hover:text-accent transition-all cursor-pointer whitespace-nowrap shrink-0"
+              title="Import Lead Qualification (.revos-lead) archive"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Import</span>
+            </button>
+          )}
         </div>
       </div>
 

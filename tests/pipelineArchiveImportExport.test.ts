@@ -356,6 +356,7 @@ test('Cross-user import remaps all 13 tables, preserves internal FK links, nulls
   assert.notEqual(newStratId, 'STRAT_ORIG_1');
 
   assert.equal(remapped.evidence_relationships[0].evidence_instance_id, newEvId);
+  assert.equal(remapped.assessments[0].created_by, 'user-bob-777');
   assert.equal(remapped.assessments[0].initial_intelligence_source_id, null);
   assert.equal(
     remapped.assessments[0].raw_reasoning_output.evidence_assessments[0].evidence_instance_id,
@@ -585,6 +586,8 @@ test('Backend Edge Function & SQL migration enforce 0-slot closed exemption, tra
   assert.match(edgeSrc, /rollbackAllCreated/);
   assert.match(edgeSrc, /LEAD_LINKED_DELETE_FORBIDDEN/);
   assert.match(edgeSrc, /refresh_revos_engine_quantities_used/);
+  assert.doesNotMatch(edgeSrc, /created_by:\s*caller\.email/);
+  assert.match(edgeSrc, /created_by:\s*caller\.userId\s*\|\|\s*'System'/);
 
   const migrationSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'supabase/migrations/20261222_pipeline_archive_import_quota_sync.sql'),
@@ -594,4 +597,11 @@ test('Backend Edge Function & SQL migration enforce 0-slot closed exemption, tra
   assert.match(migrationSrc, /RevOS_Pipeline_Archive_Import/);
   assert.match(migrationSrc, /'Closed Won', 'Closed Lost'/);
   assert.match(migrationSrc, /WHERE NOT is_closed/);
+
+  const hardenMigrationSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261224_harden_trigger_uuid_casts.sql'),
+    'utf8'
+  );
+  assert.match(hardenMigrationSrc, /CREATE OR REPLACE FUNCTION public\.trg_sync_revos_engine_quantities_used/);
+  assert.match(hardenMigrationSrc, /v_raw_user ~\* '\^\[0-9a-f\]\{8\}-\[0-9a-f\]\{4\}-\[0-9a-f\]\{4\}-\[0-9a-f\]\{4\}-\[0-9a-f\]\{12\}\$'/);
 });

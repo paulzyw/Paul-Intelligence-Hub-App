@@ -3327,19 +3327,42 @@ serve(async (req: Request) => {
           .maybeSingle();
 
         const nextPurchasedSeats =
-          body?.purchased_licenses !== undefined
-            ? Math.max(1, Math.round(Number(body.purchased_licenses) || 1))
-            : existingSub?.purchased_licenses ?? 1;
+          orgType === "Personal"
+            ? 1
+            : body?.purchased_licenses !== undefined
+              ? Math.max(1, Math.round(Number(body.purchased_licenses) || 1))
+              : existingSub?.purchased_licenses ?? 1;
+
+        const nextPlanCode =
+          orgType === "Personal"
+            ? existingSub?.plan_code && existingSub.plan_code !== "enterprise_standard"
+              ? existingSub.plan_code
+              : "personal_free"
+            : existingSub?.plan_code && existingSub.plan_code !== "personal_free"
+              ? existingSub.plan_code
+              : "enterprise_standard";
+
+        const nextPlanName =
+          orgType === "Personal"
+            ? existingSub?.plan_name && existingSub.plan_name !== "Enterprise Standard"
+              ? existingSub.plan_name
+              : "Personal Workspace"
+            : existingSub?.plan_name && existingSub.plan_name !== "Personal Workspace"
+              ? existingSub.plan_name
+              : "Enterprise Standard";
+
+        if (orgType === "Personal") {
+          await adminSupabase
+            .from("membership_license_allocations")
+            .delete()
+            .eq("organization_id", targetOrgId);
+        }
 
         await adminSupabase.from("organization_subscriptions").upsert(
           {
             organization_id: targetOrgId,
-            plan_code:
-              existingSub?.plan_code ||
-              (orgType === "Enterprise" ? "enterprise_standard" : "personal_free"),
-            plan_name:
-              existingSub?.plan_name ||
-              (orgType === "Enterprise" ? "Enterprise Standard" : "Personal Workspace"),
+            plan_code: nextPlanCode,
+            plan_name: nextPlanName,
             status: existingSub?.status || "active",
             purchased_licenses: nextPurchasedSeats,
             retention_days: dataRetentionDays,
@@ -3572,6 +3595,7 @@ serve(async (req: Request) => {
     // -------------------------------------------------------------------------
     if (action === "get-platform-entitlement-config") {
       const currentPtMonth = getPtMonthStr();
+      const currentPtToday = getPtTodayDateStr();
       const [
         { data: settings },
         { data: creditDefs },
@@ -3579,6 +3603,8 @@ serve(async (req: Request) => {
         { data: subscriptions },
         { data: engineEntitlements },
         { data: licenseAllocations },
+        { data: memberships },
+        { data: revosProfiles },
         engineDs
       ] = await Promise.all([
         adminSupabase
@@ -3593,9 +3619,22 @@ serve(async (req: Request) => {
         adminSupabase.from("organizations").select("*").order("created_at", { ascending: false }),
         adminSupabase.from("organization_subscriptions").select("*"),
         adminSupabase.from("organization_engine_entitlements").select("*"),
-        adminSupabase.from("membership_license_allocations").select("id, organization_id, status"),
+        adminSupabase.from("membership_license_allocations").select("id, organization_id, membership_id, status"),
+        adminSupabase.from("organization_memberships").select("id, organization_id, user_id, status"),
+        adminSupabase.from("revos_profiles").select("id, org_id, is_active, account_status, expiration_date"),
         fetchEngineQuantitiesDatasets(adminSupabase, null)
       ]);
+
+      const memById = new Map<string, any>((memberships || []).map((m: any) => [m.id, m]));
+      const revosById = new Map<string, any>((revosProfiles || []).map((rp: any) => [rp.id, rp]));
+      const isRevosAccountSeatActive = (rp: any): boolean => {
+        if (!rp) return false;
+        const accStatus = String(rp.account_status || "active");
+        if (["suspended", "terminated", "expired"].includes(accStatus)) return false;
+        if (rp.is_active === false) return false;
+        if (rp.expiration_date && currentPtToday > String(rp.expiration_date).slice(0, 10)) return false;
+        return true;
+      };
 
       return jsonResponse({
         status: "ok",
@@ -3623,9 +3662,60 @@ serve(async (req: Request) => {
             };
           }
           const engines = (engineEntitlements || []).filter((e: any) => e.organization_id === o.id);
-          const activeSeats = (licenseAllocations || []).filter(
-            (l: any) => l.organization_id === o.id && l.status === "active"
-          ).length;
+          const orgStatus = String(o.status || "active");
+          const subStatus = String(sub?.status || "active");
+          const orgIsActive =
+            orgStatus === "active" &&
+            !["suspended", "expired", "closed", "terminated", "canceled"].includes(subStatus);
+
+          let activeSeats = 0;
+          if (orgIsActive) {
+            if (o.org_type === "Personal") {
+              const orgMembers = (memberships || []).filter((m: any) => m.organization_id === o.id);
+              const candidateUserIds = new Set<string>();
+              if (o.owner_user_id) candidateUserIds.add(String(o.owner_user_id));
+              for (const m of orgMembers) {
+                if (m.user_id && ["active", "invited"].includes(String(m.status || "active"))) {
+                  candidateUserIds.add(String(m.user_id));
+                }
+              }
+              for (const rp of revosProfiles || []) {
+                if (rp.org_id === o.id && rp.id) {
+                  candidateUserIds.add(String(rp.id));
+                }
+              }
+
+              if (revosById.size > 0) {
+                const hasActiveUser = Array.from(candidateUserIds).some((uid) => {
+                  const memForUser = orgMembers.find((m: any) => m.user_id === uid);
+                  if (memForUser && !["active", "invited"].includes(String(memForUser.status || "active"))) {
+                    return false;
+                  }
+                  return isRevosAccountSeatActive(revosById.get(uid));
+                });
+                activeSeats = hasActiveUser ? 1 : 0;
+              } else {
+                activeSeats = candidateUserIds.size > 0 ? 1 : 0;
+              }
+            } else {
+              activeSeats = (licenseAllocations || []).filter((l: any) => {
+                if (l.organization_id !== o.id || l.status !== "active") return false;
+                const mem = l.membership_id ? memById.get(l.membership_id) : null;
+                if (memById.size > 0 && l.membership_id) {
+                  if (!mem || !["active", "invited"].includes(String(mem.status || "active"))) {
+                    return false;
+                  }
+                }
+                if (revosById.size > 0 && mem?.user_id) {
+                  if (!isRevosAccountSeatActive(revosById.get(mem.user_id))) {
+                    return false;
+                  }
+                }
+                return true;
+              }).length;
+            }
+          }
+
           return {
             ...o,
             subscription: sub,
@@ -4516,9 +4606,11 @@ serve(async (req: Request) => {
         plan_name: String(body?.plan_name || existingSub?.plan_name || (existingOrg.org_type === "Enterprise" ? "Enterprise Standard" : "Personal Workspace")),
         status: String(body?.subscription_status || existingSub?.status || "active"),
         purchased_licenses:
-          body?.purchased_licenses !== undefined
-            ? Math.max(1, Math.round(Number(body.purchased_licenses) || 1))
-            : existingSub?.purchased_licenses ?? 1,
+          existingOrg.org_type === "Personal"
+            ? 1
+            : body?.purchased_licenses !== undefined
+              ? Math.max(1, Math.round(Number(body.purchased_licenses) || 1))
+              : existingSub?.purchased_licenses ?? 1,
         retention_days: retentionDays,
         org_rpm_limit:
           body?.org_rpm_limit !== undefined

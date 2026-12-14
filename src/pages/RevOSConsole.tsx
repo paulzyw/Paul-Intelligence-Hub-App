@@ -31,7 +31,8 @@ import {
   Layers,
   Ticket,
   Maximize2,
-  Minimize2
+  Minimize2,
+  Coins
 } from 'lucide-react';
 import {
   DEFAULT_GEMINI_LIMITS,
@@ -40,8 +41,6 @@ import {
   isWithinExpirationDate
 } from '../apps/revos/dashboard/services/geminiUsageService';
 import { AiCreditDefinitionSection } from '../apps/revos/components/AiCreditDefinitionSection';
-import { ConsoleEnterpriseOrgsPanel } from '../apps/revos/components/ConsoleEnterpriseOrgsPanel';
-import { ConsoleOrgLicensesPanel } from '../apps/revos/components/ConsoleOrgLicensesPanel';
 import { EntitlementAccessMatrixManager } from '../apps/revos/components/EntitlementAccessMatrixManager';
 import { FeatureAccessMatrixManager } from '../apps/revos/components/FeatureAccessMatrixManager';
 import { FeatureEntitlementsSelector } from '../apps/revos/components/FeatureEntitlementsSelector';
@@ -84,6 +83,11 @@ import type {
   OrganizationLifecycleStatus,
   OrganizationSubscriptionRecord
 } from '../apps/revos/types/uoam';
+import { computeAllocatedSeatsSummary } from '../apps/revos/utils/seatCapacitySummary';
+import {
+  computePlatformAiCreditSummary,
+  formatAiCreditSummaryNumber
+} from '../apps/revos/utils/aiCreditSummary';
 
 // Types for Admin Console
 export type AdminUser = BackendAdminIdentity;
@@ -146,24 +150,26 @@ export function RevOSConsole() {
   });
 
   const handleToggleFullWidth = () => {
-    setIsFullWidth((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('revos_console_full_width', String(next));
-      } catch {}
+    const next = !isFullWidth;
+    setIsFullWidth(next);
+    try {
+      localStorage.setItem('revos_console_full_width', String(next));
+    } catch {}
+    // Defer event dispatch to next tick so it never triggers during React's render/updater phase
+    setTimeout(() => {
       window.dispatchEvent(new CustomEvent('revos-console-full-width', { detail: next }));
-      return next;
-    });
+    }, 0);
   };
 
   useEffect(() => {
     const handleSync = (e: Event) => {
       const customEvent = e as CustomEvent<boolean>;
       if (typeof customEvent?.detail === 'boolean') {
-        setIsFullWidth(customEvent.detail);
+        setIsFullWidth((prev) => (prev === customEvent.detail ? prev : customEvent.detail));
       } else {
         try {
-          setIsFullWidth(localStorage.getItem('revos_console_full_width') === 'true');
+          const stored = localStorage.getItem('revos_console_full_width') === 'true';
+          setIsFullWidth((prev) => (prev === stored ? prev : stored));
         } catch {}
       }
     };
@@ -1035,13 +1041,18 @@ export function RevOSConsole() {
   const filteredOrgs = filteredEnterpriseOrgs;
   const filteredStandaloneUsers = filteredPersonalUsers;
 
-  const totalSeatsPurchased = useMemo(() => {
-    return organizationsList.reduce((acc, o) => acc + (o.subscription?.purchased_licenses || 1), 0);
-  }, [organizationsList]);
+  const { allocatedSeats: totalSeatsAllocated, purchasedSeats: totalSeatsPurchased } = useMemo(() => {
+    return computeAllocatedSeatsSummary(organizationsList, usersList);
+  }, [organizationsList, usersList]);
 
-  const totalSeatsAllocated = useMemo(() => {
-    return organizationsList.reduce((acc, o) => acc + (o.active_license_count || 0), 0);
-  }, [organizationsList]);
+  const { entitledAiCredits: totalEntitledAiCredits, consumedAiCredits: totalConsumedAiCredits } = useMemo(() => {
+    return computePlatformAiCreditSummary({
+      organizations: organizationsList,
+      users: usersList,
+      aiCreditByOrgId,
+      aiCreditByUserId
+    });
+  }, [organizationsList, usersList, aiCreditByOrgId, aiCreditByUserId]);
 
   // Backward compatibility filter
   const filteredUsers = usersList.filter(u => {
@@ -1080,24 +1091,18 @@ export function RevOSConsole() {
             <button
               type="button"
               onClick={handleToggleFullWidth}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-all cursor-pointer whitespace-nowrap shadow-sm ${
+              className={`p-2 rounded-lg border transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0 ${
                 isFullWidth
-                  ? 'border-accent bg-accent/15 text-accent font-semibold shadow-accent/10'
+                  ? 'border-accent bg-accent/15 text-accent shadow-accent/10'
                   : 'border-border text-text-secondary hover:text-accent hover:border-accent/40 hover:bg-accent/5'
               }`}
               title={isFullWidth ? "Collapse to standard width" : "Expand to full screen width"}
               aria-label={isFullWidth ? "Switch to standard width" : "Switch to full width"}
             >
               {isFullWidth ? (
-                <>
-                  <Minimize2 size={13} className="text-accent shrink-0" />
-                  <span>Standard View</span>
-                </>
+                <Minimize2 size={15} className="text-accent shrink-0" />
               ) : (
-                <>
-                  <Maximize2 size={13} className="text-accent shrink-0" />
-                  <span>Full Width</span>
-                </>
+                <Maximize2 size={15} className="text-accent shrink-0" />
               )}
             </button>
 
@@ -1358,10 +1363,10 @@ export function RevOSConsole() {
                       color: 'text-accent'
                     },
                     {
-                      label: 'Total Identities',
-                      value: usersList.length,
-                      subtext: `${usersList.filter(u => u.role === 'super_admin' || u.role === 'revos_admin').length} Admins`,
-                      icon: Users,
+                      label: 'Total AI Credits',
+                      value: formatAiCreditSummaryNumber(totalEntitledAiCredits),
+                      subtext: `${formatAiCreditSummaryNumber(totalConsumedAiCredits)} / ${formatAiCreditSummaryNumber(totalEntitledAiCredits)} Consumed / Entitled`,
+                      icon: Coins,
                       color: 'text-sky-400'
                     },
                     {
@@ -2138,13 +2143,45 @@ export function RevOSConsole() {
               </div>
             )}
 
-            {/* 3. ENTERPRISE ORGS WORKSPACE */}
+            {/* 3. ENTERPRISE ORGS WORKSPACE (Placeholder) */}
             {activeTab === 'orgs' && (
-              <ConsoleEnterpriseOrgsPanel onNavigateToUserRoles={() => setActiveTab('users')} />
+              <div className="p-8 sm:p-10 rounded-2xl border border-border bg-bg-surface shadow-sm text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-accent/10 border border-accent/25 text-accent flex items-center justify-center mx-auto">
+                  <Database size={22} />
+                </div>
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-bg-primary border border-border text-text-secondary">
+                    Placeholder
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-black uppercase tracking-wider text-text-primary">
+                    Enterprise Orgs &amp; Policies
+                  </h2>
+                  <p className="text-xs text-text-secondary leading-relaxed">
+                    This workspace is reserved as a placeholder. Enterprise organizations and policies are managed directly in User Role Management.
+                  </p>
+                </div>
+              </div>
             )}
 
-            {/* 4. LICENSES & QUOTAS WORKSPACE */}
-            {activeTab === 'licenses' && <ConsoleOrgLicensesPanel />}
+            {/* 4. LICENSES & QUOTAS WORKSPACE (Placeholder) */}
+            {activeTab === 'licenses' && (
+              <div className="p-8 sm:p-10 rounded-2xl border border-border bg-bg-surface shadow-sm text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-accent/10 border border-accent/25 text-accent flex items-center justify-center mx-auto">
+                  <Sliders size={22} />
+                </div>
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-bg-primary border border-border text-text-secondary">
+                    Placeholder
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-black uppercase tracking-wider text-text-primary">
+                    Licenses &amp; Quotas
+                  </h2>
+                  <p className="text-xs text-text-secondary leading-relaxed">
+                    This workspace is reserved as a placeholder. Seat capacity and user entitlements are managed directly in User Role Management.
+                  </p>
+                </div>
+              </div>
+            )}
 
           </main>
         </div>

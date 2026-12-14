@@ -738,7 +738,7 @@ export function remapPipelineOpportunityGraphForImport(params: {
       pipeline_id: newPipelineId,
       initial_intelligence_source_id: null,
       raw_reasoning_output: rawOut,
-      created_by: params.importerEmail || params.importerUserId
+      created_by: params.importerUserId
     };
   });
 

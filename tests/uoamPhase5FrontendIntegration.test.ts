@@ -147,10 +147,10 @@ test('Phase 5 RevOSApp & Console: Workspace Settings, OrgSwitcherBar, Entitlemen
   assert.doesNotMatch(revosAppSrc, /RevOSModulePlaceholder/);
 
   const consoleSrc = readWorkspaceFile('src/pages/RevOSConsole.tsx');
-  assert.match(consoleSrc, /ConsoleEnterpriseOrgsPanel/);
-  assert.match(consoleSrc, /ConsoleOrgLicensesPanel/);
-  assert.match(consoleSrc, /activeTab === 'orgs' &&[\s\S]*?<ConsoleEnterpriseOrgsPanel/);
-  assert.match(consoleSrc, /activeTab === 'licenses' && <ConsoleOrgLicensesPanel \/>/);
+  assert.doesNotMatch(consoleSrc, /ConsoleEnterpriseOrgsPanel/);
+  assert.doesNotMatch(consoleSrc, /ConsoleOrgLicensesPanel/);
+  assert.match(consoleSrc, /activeTab === 'orgs' &&[\s\S]*?Placeholder/);
+  assert.match(consoleSrc, /activeTab === 'licenses' &&[\s\S]*?Placeholder/);
   // Compliance tab remains on Hold; Users & Entitlements remain intact
   assert.match(consoleSrc, /title="GTM Compliance \(Hold\)"/);
   assert.match(consoleSrc, /AiCreditDefinitionSection/);
