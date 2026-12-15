@@ -2465,20 +2465,34 @@ export const MQLModule: React.FC = () => {
           {/* Empty-State Entry Point when user has 0 created leads */}
           {!loading && !hasLeads && (
             <div className="p-6 sm:p-7 rounded-2xl bg-bg-surface/60 border border-border shadow-sm space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-start gap-4 border-b border-border/70 pb-5">
-                <div className="w-12 h-12 rounded-2xl bg-accent/15 border border-accent/30 flex items-center justify-center shrink-0">
-                  <Target className="h-6 w-6 text-accent" />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/70 pb-5">
+                <div className="flex items-start gap-4">
+                  <div className="w-12 h-12 rounded-2xl bg-accent/15 border border-accent/30 flex items-center justify-center shrink-0">
+                    <Target className="h-6 w-6 text-accent" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="text-[9px] sm:text-[10px] font-mono font-bold text-accent uppercase tracking-widest block">
+                      Lead Qualification Workspace · Ready to Initialize
+                    </span>
+                    <h2 className="text-base sm:text-xl font-black text-text-primary tracking-tight">
+                      Create Your First Qualification Lead
+                    </h2>
+                    <p className="text-xs text-text-secondary leading-relaxed max-w-2xl">
+                      No leads have been created yet. Create a qualification campaign first, then add your first lead to unlock <span className="text-text-primary font-semibold">Lead Canvas</span> and <span className="text-text-primary font-semibold">Lead Dashboard</span>.
+                    </p>
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <span className="text-[9px] sm:text-[10px] font-mono font-bold text-accent uppercase tracking-widest block">
-                    Lead Qualification Workspace · Ready to Initialize
-                  </span>
-                  <h2 className="text-base sm:text-xl font-black text-text-primary tracking-tight">
-                    Create Your First Qualification Lead
-                  </h2>
-                  <p className="text-xs text-text-secondary leading-relaxed max-w-2xl">
-                    No leads have been created yet. Create a qualification campaign first, then add your first lead to unlock <span className="text-text-primary font-semibold">Lead Canvas</span> and <span className="text-text-primary font-semibold">Lead Dashboard</span>.
-                  </p>
+
+                <div className="flex sm:self-center shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowLeadImportArchive(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-bg-surface border border-border text-text-primary hover:border-accent/60 hover:text-accent font-bold text-xs rounded-xl transition-all shadow-sm cursor-pointer whitespace-nowrap"
+                    title="Import Lead Qualification (.revos-lead) archive with campaigns & opportunities"
+                  >
+                    <Upload className="h-4 w-4 text-accent" />
+                    <span>Import Opportunities (.revos-lead)</span>
+                  </button>
                 </div>
               </div>
 
@@ -2507,23 +2521,34 @@ export const MQLModule: React.FC = () => {
                     Define your campaign name, target industry model, and ICP parameters in the form below.
                   </p>
                   {campaigns.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCampaign(null);
-                        setView('campaign_config');
-                        if (typeof document !== 'undefined') {
-                          const panel = document.getElementById('campaign-canvas-form-panel');
-                          panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                          const firstInput = panel?.querySelector('textarea, input[type="text"]') as HTMLElement | null;
-                          firstInput?.focus();
-                        }
-                      }}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-accent text-black font-black text-xs rounded-xl hover:opacity-90 transition-all shadow-sm cursor-pointer"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Create New Campaign
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCampaign(null);
+                          setView('campaign_config');
+                          if (typeof document !== 'undefined') {
+                            const panel = document.getElementById('campaign-canvas-form-panel');
+                            panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            const firstInput = panel?.querySelector('textarea, input[type="text"]') as HTMLElement | null;
+                            firstInput?.focus();
+                          }
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-accent text-black font-black text-xs rounded-xl hover:opacity-90 transition-all shadow-sm cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Create New Campaign
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowLeadImportArchive(true)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-bg-surface border border-border text-text-primary hover:border-accent/60 hover:text-accent font-bold text-xs rounded-xl transition-all shadow-sm cursor-pointer"
+                        title="Import Lead Qualification (.revos-lead) archive to restore campaigns and leads"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-accent" />
+                        <span>Import Archive</span>
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -2591,11 +2616,32 @@ export const MQLModule: React.FC = () => {
                           </span>
                         )}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowLeadImportArchive(true)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 font-bold text-xs rounded-xl transition-all cursor-pointer bg-bg-surface border border-border text-text-primary hover:border-accent/50 hover:text-accent"
+                        title="Import Lead Qualification (.revos-lead) archive"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-accent" />
+                        <span>Import .revos-lead</span>
+                      </button>
                     </div>
                   ) : (
-                    <span className="inline-block text-[11px] font-mono text-text-secondary">
-                      Save a campaign in Step 1 first to enable adding leads.
-                    </span>
+                    <div className="space-y-1.5">
+                      <span className="inline-block text-[11px] font-mono text-text-secondary">
+                        Save a campaign in Step 1 first, or restore directly from backup.
+                      </span>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setShowLeadImportArchive(true)}
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-accent hover:underline cursor-pointer"
+                        >
+                          <Upload className="h-3 w-3" />
+                          <span>Import exported .revos-lead archive</span>
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>
@@ -2636,7 +2682,7 @@ export const MQLModule: React.FC = () => {
                     className="fixed inset-0 z-10"
                     onClick={() => setShowAddOptions(false)}
                   />
-                  <div className="absolute right-0 mt-2 w-48 bg-bg-surface border border-border rounded-xl shadow-lg z-20 py-2 animate-in fade-in slide-in-from-top-2 duration-200">
+                  <div className="absolute right-0 mt-2 w-52 bg-bg-surface border border-border rounded-xl shadow-lg z-20 py-2 animate-in fade-in slide-in-from-top-2 duration-200">
                     <button
                       onClick={() => openManualAddLead('campaign')}
                       disabled={campaigns.length === 0}
@@ -2661,6 +2707,16 @@ export const MQLModule: React.FC = () => {
                     >
                       <Download className="h-3.5 w-3.5 rotate-180" />
                       Import CSV
+                    </button>
+                    <button
+                      onClick={() => {
+                        setShowAddOptions(false);
+                        setShowLeadImportArchive(true);
+                      }}
+                      className="w-full text-left px-4 py-2.5 text-xs font-bold text-text-primary hover:bg-bg-primary/50 transition-colors flex items-center gap-2 border-t border-border/50 text-accent hover:text-accent cursor-pointer"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-accent" />
+                      Import .revos-lead Archive
                     </button>
                   </div>
                 </>
@@ -2703,8 +2759,18 @@ export const MQLModule: React.FC = () => {
                 </div>
               ))}
               {campaigns.length === 0 && !loading && (
-                <div className="text-center p-6 text-xs text-text-secondary border border-dashed border-border rounded-xl">
-                  No campaigns detected. Click the plus icon to start a new campaign.
+                <div className="text-center p-6 text-xs text-text-secondary border border-dashed border-border rounded-xl space-y-2">
+                  <p>No campaigns detected. Click the plus icon to start a new campaign.</p>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowLeadImportArchive(true)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-accent hover:underline cursor-pointer"
+                    >
+                      <Upload className="h-3 w-3" />
+                      <span>Or import .revos-lead archive</span>
+                    </button>
+                  </div>
                 </div>
               )}
               {loading && campaigns.length === 0 && (

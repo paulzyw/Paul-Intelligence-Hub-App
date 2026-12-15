@@ -5,6 +5,7 @@ import {
   getActiveRevOSUserId,
   getScopedStorageItem,
   removeScopedStorageItem,
+  resolveAuthenticatedRevOSUserId,
   setScopedStorageItem
 } from '../../utils/userIsolation';
 
@@ -779,54 +780,1026 @@ export function triggerLeadArchiveDownload(bundle: LeadArchiveBundle, filename: 
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function isEdgeFunctionMissingActionError(err: any): boolean {
+  const msg = String(err?.message || err?.error || err || '').toLowerCase();
+  return (
+    msg.includes('leadid is required') ||
+    msg.includes('lead_id is required') ||
+    msg.includes('functionshttperror') ||
+    msg.includes('non-2xx status code') ||
+    msg.includes('not found') ||
+    msg.includes('unrecognized') ||
+    msg.includes('invalid_request')
+  );
+}
+
+async function insertWithSchemaToleranceClient(
+  table: string,
+  payload: Record<string, any> | Array<Record<string, any>>,
+  options?: { single?: boolean; selectCols?: string }
+): Promise<any> {
+  const isArr = Array.isArray(payload);
+  let working: any = isArr ? payload.map((item) => ({ ...item })) : { ...payload };
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const query = supabase.from(table).insert(working);
+    const exec = options?.single
+      ? query.select(options.selectCols || '*').single()
+      : options?.selectCols
+        ? query.select(options.selectCols)
+        : query.select('*');
+    const { data, error } = await exec;
+    if (!error) return data;
+
+    const msg = String(error?.message || '');
+    const pgrstMatch = msg.match(/Could not find the '([^']+)' column/i);
+    const pgMatch = msg.match(/column "([^"]+)" of relation/i);
+    const missingCol = pgrstMatch?.[1] || pgMatch?.[1] || null;
+    if (missingCol && (error?.code === 'PGRST204' || error?.code === '42703' || Boolean(pgMatch))) {
+      if (isArr) {
+        working = working.map((row: Record<string, any>) => {
+          const copy = { ...row };
+          delete copy[missingCol];
+          return copy;
+        });
+      } else {
+        delete working[missingCol];
+      }
+      continue;
+    }
+    throw error;
+  }
+  throw new Error(`Failed inserting into ${table} after schema retries.`);
+}
+
+export async function exportLeadsDirectlyFromClient(leadIds: string[]): Promise<{
+  entries: ExportedBackendLeadDescriptor[];
+  campaigns: Record<string, LeadArchiveCampaignSnapshot>;
+}> {
+  const cleanLeadIds = Array.from(new Set(leadIds.map((id) => String(id || '').trim()).filter(Boolean)));
+  if (cleanLeadIds.length === 0) {
+    return { entries: [], campaigns: {} };
+  }
+
+  const campaignSnapshotMap: Record<string, LeadArchiveCampaignSnapshot> = {};
+  const campaignKeyByOrigId = new Map<string, string>();
+  let campaignCounter = 0;
+  const exportedEntries: ExportedBackendLeadDescriptor[] = [];
+  const uid = getActiveRevOSUserId();
+
+  for (const leadId of cleanLeadIds) {
+    const { data: leadRow, error: leadFetchErr } = await supabase
+      .from('mql_leads')
+      .select('*')
+      .eq('id', leadId)
+      .maybeSingle();
+    if (leadFetchErr) throw leadFetchErr;
+    if (!leadRow) continue;
+
+    let campaignRefKey: string | null = null;
+    let inlineCampaignSnapshot: LeadArchiveCampaignSnapshot | null = null;
+    if (leadRow.campaign_id) {
+      const origCampId = String(leadRow.campaign_id);
+      if (campaignKeyByOrigId.has(origCampId)) {
+        campaignRefKey = campaignKeyByOrigId.get(origCampId)!;
+        inlineCampaignSnapshot = campaignSnapshotMap[campaignRefKey] || null;
+      } else {
+        const { data: campRow } = await supabase
+          .from('mql_campaigns')
+          .select('*')
+          .eq('id', origCampId)
+          .maybeSingle();
+        if (campRow) {
+          campaignCounter += 1;
+          campaignRefKey = `camp_${campaignCounter}`;
+          campaignKeyByOrigId.set(origCampId, campaignRefKey);
+          inlineCampaignSnapshot = scrubRecordObject(campRow) as LeadArchiveCampaignSnapshot;
+          campaignSnapshotMap[campaignRefKey] = inlineCampaignSnapshot;
+        }
+      }
+    }
+
+    const [
+      { data: mqlEvidenceRows },
+      { data: mqlQualRows },
+      { data: mqlSqlPromoRows }
+    ] = await Promise.all([
+      supabase.from('mql_evidence_assessments').select('*').eq('lead_id', leadId),
+      supabase
+        .from('mql_qualification_results')
+        .select('*')
+        .eq('lead_id', leadId)
+        .order('evaluated_at', { ascending: false })
+        .limit(1),
+      supabase.from('mql_sql_promotions').select('*').eq('lead_id', leadId)
+    ]);
+
+    const primaryMqlQual = Array.isArray(mqlQualRows) && mqlQualRows[0] ? { ...mqlQualRows[0] } : null;
+    if (
+      primaryMqlQual?.recommendations &&
+      typeof primaryMqlQual.recommendations === 'object' &&
+      primaryMqlQual.recommendations.handover_ticket
+    ) {
+      primaryMqlQual.recommendations = {
+        ...primaryMqlQual.recommendations,
+        handover_ticket: {
+          ...primaryMqlQual.recommendations.handover_ticket,
+          lead_id: null
+        }
+      };
+    }
+
+    let oppRow: any = null;
+    const { data: oppsByMql } = await supabase
+      .from('opportunities')
+      .select('*')
+      .eq('mql_reference_id', leadId)
+      .order('created_at', { ascending: false })
+      .limit(1);
+    if (Array.isArray(oppsByMql) && oppsByMql[0]) {
+      oppRow = oppsByMql[0];
+    } else {
+      const promoOppId = (mqlSqlPromoRows || []).find((p: any) => p?.opportunity_id)?.opportunity_id;
+      if (promoOppId) {
+        const { data: oppById } = await supabase
+          .from('opportunities')
+          .select('*')
+          .eq('id', promoOppId)
+          .maybeSingle();
+        if (oppById) oppRow = oppById;
+      }
+    }
+
+    const sourceOppId = oppRow?.id ? String(oppRow.id) : null;
+
+    let sqlAssessments: any[] = [];
+    let sqlEvidence: any[] = [];
+    let sqlDimensions: any[] = [];
+    let sqlReasoningSessions: any[] = [];
+    let sqlRecommendations: any[] = [];
+    let oppFormRecord: any = null;
+    let oppHandoverDetail: any = null;
+    let oqSessions: any[] = [];
+    let oqEvidence: any[] = [];
+    let oqResults: any[] = [];
+    let oqHistory: any[] = [];
+    let oppPromotions: any[] = [];
+    let sqlOppPromotions: any[] = [];
+
+    if (sourceOppId) {
+      const [
+        sqlAsmtRes,
+        formRes,
+        hoRes,
+        oqSessRes,
+        oppPromoRes,
+        oqHistByOppRes,
+        sqlOppByOppRes,
+        sqlOppByLeadRes
+      ] = await Promise.all([
+        supabase.from('sql_assessments').select('*').eq('opportunity_id', sourceOppId).order('created_at', { ascending: true }),
+        supabase.from('opportunity_form_records').select('*').eq('opportunity_id', sourceOppId).maybeSingle(),
+        supabase.from('opportunity_sql_handover_details').select('*').eq('opportunity_id', sourceOppId).maybeSingle(),
+        supabase.from('opportunity_qualification_sessions').select('*').eq('opportunity_id', sourceOppId).order('created_at', { ascending: true }),
+        supabase.from('opportunity_promotions').select('*').eq('opportunity_id', sourceOppId),
+        supabase.from('opportunity_qualification_history').select('*').eq('opportunity_id', sourceOppId).order('created_at', { ascending: true }),
+        supabase.from('sql_opportunity_promotions').select('*').eq('opportunity_id', sourceOppId),
+        supabase.from('sql_opportunity_promotions').select('*').eq('lead_id', leadId)
+      ]);
+
+      sqlAssessments = sqlAsmtRes.data || [];
+      oppFormRecord = formRes.data || null;
+      oppHandoverDetail = hoRes.data || null;
+      oqSessions = oqSessRes.data || [];
+      oppPromotions = oppPromoRes.data || [];
+
+      const sqlOppSeen = new Set<string>();
+      for (const row of [...(sqlOppByLeadRes.data || []), ...(sqlOppByOppRes.data || [])]) {
+        const key = String(row?.id || `${row?.lead_id || ''}:${row?.opportunity_id || ''}`);
+        if (!sqlOppSeen.has(key)) {
+          sqlOppSeen.add(key);
+          sqlOppPromotions.push(row);
+        }
+      }
+
+      const assessmentIds = sqlAssessments.map((a: any) => a.id).filter(Boolean);
+      if (assessmentIds.length > 0) {
+        const [evRes, dimRes, rsRes, recRes] = await Promise.all([
+          supabase.from('sql_evidence_records').select('*').in('assessment_id', assessmentIds),
+          supabase.from('sql_dimension_results').select('*').in('assessment_id', assessmentIds),
+          supabase.from('sql_reasoning_sessions').select('*').in('assessment_id', assessmentIds),
+          supabase.from('sql_recommendations').select('*').in('assessment_id', assessmentIds)
+        ]);
+        sqlEvidence = evRes.data || [];
+        sqlDimensions = dimRes.data || [];
+        sqlReasoningSessions = rsRes.data || [];
+        sqlRecommendations = recRes.data || [];
+      }
+
+      const oqSessionIds = oqSessions.map((s: any) => s.id).filter(Boolean);
+      let oqResBySess: any[] = [];
+      if (oqSessionIds.length > 0) {
+        const [oqEvRes, oqResultRes, oqHistRes] = await Promise.all([
+          supabase.from('opportunity_qualification_evidence').select('*').in('session_id', oqSessionIds),
+          supabase.from('opportunity_qualification_results').select('*').in('session_id', oqSessionIds),
+          supabase.from('opportunity_qualification_history').select('*').in('session_id', oqSessionIds)
+        ]);
+        oqEvidence = oqEvRes.data || [];
+        oqResBySess = oqResultRes.data || [];
+        const histSeen = new Set<string>();
+        for (const h of [...(oqHistByOppRes.data || []), ...(oqHistRes.data || [])]) {
+          const hk = String(h?.id || `${h?.event_name || ''}:${h?.event_date || ''}`);
+          if (!histSeen.has(hk)) {
+            histSeen.add(hk);
+            oqHistory.push(h);
+          }
+        }
+      } else {
+        oqHistory = oqHistByOppRes.data || [];
+      }
+
+      try {
+        const { data: oqResByOpp } = await supabase
+          .from('opportunity_qualification_results')
+          .select('*')
+          .eq('opportunity_id', sourceOppId);
+        const resSeen = new Set<string>();
+        for (const r of [...oqResBySess, ...(oqResByOpp || [])]) {
+          const rk = String(r?.id || r?.session_id || Math.random());
+          if (!resSeen.has(rk)) {
+            resSeen.add(rk);
+            oqResults.push(r);
+          }
+        }
+      } catch {
+        oqResults = oqResBySess;
+      }
+    } else {
+      const { data: sqlOppByLead } = await supabase
+        .from('sql_opportunity_promotions')
+        .select('*')
+        .eq('lead_id', leadId);
+      sqlOppPromotions = sqlOppByLead || [];
+    }
+
+    const asmtRefMap = new Map<string, string>();
+    sqlAssessments.forEach((a: any, idx: number) => {
+      if (a?.id) asmtRefMap.set(String(a.id), `asmt_${idx + 1}`);
+    });
+    const sessRefMap = new Map<string, string>();
+    oqSessions.forEach((s: any, idx: number) => {
+      if (s?.id) sessRefMap.set(String(s.id), `sess_${idx + 1}`);
+    });
+
+    const isMqlHandedOver =
+      leadRow.handover_status === 'Handover to Sales' ||
+      primaryMqlQual?.recommendations?.handover_ticket?.is_handed_over === true ||
+      Boolean(primaryMqlQual?.recommendations?.handover_ticket?.handed_over_at) ||
+      primaryMqlQual?.recommendations?.is_handed_over === true;
+
+    const isSqlPromoted =
+      leadRow.status === 'SQL' ||
+      (mqlSqlPromoRows || []).some((p: any) => (p?.status || 'Promoted') === 'Promoted') ||
+      sqlAssessments.length > 0;
+
+    const isOppPromoted =
+      Boolean(leadRow.is_opportunity) ||
+      leadRow.status === 'Opportunity' ||
+      sqlOppPromotions.some((p: any) => (p?.status || 'Promoted') === 'Promoted') ||
+      oqSessions.some((s: any) => s?.is_promoted === true) ||
+      oppPromotions.length > 0;
+
+    const stage: LeadArchiveStage = isOppPromoted
+      ? 'Opportunity'
+      : isSqlPromoted
+        ? 'SQL'
+        : isMqlHandedOver
+          ? 'MQL'
+          : 'Lead';
+
+    const latestSqlScore = sqlAssessments.find((a: any) => a?.overall_score != null)?.overall_score ?? null;
+    const latestOqScore =
+      oqResults.find((r: any) => r?.overall_score != null)?.overall_score ??
+      oqSessions.find((s: any) => s?.overall_score != null)?.overall_score ??
+      null;
+
+    const fullName =
+      `${leadRow.first_name || ''} ${leadRow.last_name || ''}`.trim() || leadRow.email || 'Unnamed Lead';
+
+    const clientStorage = collectClientStorageForLead(leadId, sourceOppId, uid);
+
+    exportedEntries.push({
+      source_ids: {
+        lead_id: leadId,
+        opportunity_id: sourceOppId
+      },
+      can_archive_remove: (leadRow as any).can_delete !== false,
+      campaign_ref_key: campaignRefKey,
+      summary: {
+        leadName: fullName,
+        firstName: leadRow.first_name || '',
+        lastName: leadRow.last_name || '',
+        email: leadRow.email || '',
+        companyName: leadRow.company_name || 'Unknown Company',
+        jobTitle: leadRow.job_title || '',
+        campaignName: inlineCampaignSnapshot?.name || 'Default ICP Campaign',
+        campaignIndustry: inlineCampaignSnapshot?.industry || leadRow.lead_industry || '',
+        campaignRevenueMotion: inlineCampaignSnapshot?.revenue_motion || '',
+        stage,
+        leadStatus: leadRow.status || 'New',
+        handoverStatus: leadRow.handover_status || null,
+        isMqlHandedOver,
+        isSqlPromoted,
+        isOpportunityPromoted: isOppPromoted,
+        mqlScore: primaryMqlQual?.qualification_score ?? leadRow.mql_score ?? null,
+        sqlScore: latestSqlScore !== null ? Number(latestSqlScore) : null,
+        oqScore: latestOqScore !== null ? Number(latestOqScore) : null,
+        mqlEvidenceCount: (mqlEvidenceRows || []).length,
+        sqlEvidenceCount: sqlEvidence.length,
+        oqEvidenceCount: oqEvidence.length,
+        opportunityName: oppFormRecord?.opportunity_name || oppRow?.opportunity_name || null,
+        estimatedRevenue: oppFormRecord?.estimated_revenue || null
+      },
+      data: {
+        campaign_ref_key: campaignRefKey,
+        campaign_snapshot: inlineCampaignSnapshot,
+        lead: scrubRecordObject(leadRow, ['campaign_id']),
+        mql_evidence_assessments: (mqlEvidenceRows || [])
+          .map((r: any) => scrubRecordObject(r, ['lead_id']))
+          .filter(Boolean),
+        mql_qualification_result: primaryMqlQual ? scrubRecordObject(primaryMqlQual, ['lead_id']) : null,
+        mql_sql_promotions: (mqlSqlPromoRows || [])
+          .map((r: any) => scrubRecordObject(r, ['lead_id', 'opportunity_id']))
+          .filter(Boolean),
+        opportunity: oppRow ? scrubRecordObject(oppRow, ['mql_reference_id']) : null,
+        sql_assessments: sqlAssessments.map((a: any, idx: number) => ({
+          _ref_key: asmtRefMap.get(String(a.id)) || `asmt_${idx + 1}`,
+          ...(scrubRecordObject(a, ['opportunity_id']) || {})
+        })),
+        sql_evidence_records: sqlEvidence.map((r: any) => ({
+          _assessment_ref: asmtRefMap.get(String(r.assessment_id)) || null,
+          ...(scrubRecordObject(r, ['assessment_id']) || {})
+        })),
+        sql_dimension_results: sqlDimensions.map((r: any) => ({
+          _assessment_ref: asmtRefMap.get(String(r.assessment_id)) || null,
+          ...(scrubRecordObject(r, ['assessment_id']) || {})
+        })),
+        sql_reasoning_sessions: sqlReasoningSessions.map((r: any) => ({
+          _assessment_ref: asmtRefMap.get(String(r.assessment_id)) || null,
+          ...(scrubRecordObject(r, ['assessment_id']) || {})
+        })),
+        sql_recommendations: sqlRecommendations.map((r: any) => ({
+          _assessment_ref: asmtRefMap.get(String(r.assessment_id)) || null,
+          ...(scrubRecordObject(r, ['assessment_id']) || {})
+        })),
+        opportunity_form_record: oppFormRecord ? scrubRecordObject(oppFormRecord, ['opportunity_id']) : null,
+        opportunity_sql_handover_detail: oppHandoverDetail
+          ? {
+              _session_ref: oppHandoverDetail.session_id
+                ? (sessRefMap.get(String(oppHandoverDetail.session_id)) || null)
+                : null,
+              ...(scrubRecordObject(oppHandoverDetail, ['opportunity_id', 'session_id']) || {})
+            }
+          : null,
+        opportunity_qualification_sessions: oqSessions.map((s: any, idx: number) => ({
+          _ref_key: sessRefMap.get(String(s.id)) || `sess_${idx + 1}`,
+          ...(scrubRecordObject(s, ['opportunity_id']) || {})
+        })),
+        opportunity_qualification_evidence: oqEvidence.map((r: any) => ({
+          _session_ref: sessRefMap.get(String(r.session_id)) || null,
+          ...(scrubRecordObject(r, ['session_id']) || {})
+        })),
+        opportunity_qualification_results: oqResults.map((r: any) => ({
+          _session_ref: r.session_id ? (sessRefMap.get(String(r.session_id)) || null) : null,
+          ...(scrubRecordObject(r, ['session_id', 'opportunity_id']) || {})
+        })),
+        opportunity_qualification_history: oqHistory.map((r: any) => ({
+          _session_ref: r.session_id ? (sessRefMap.get(String(r.session_id)) || null) : null,
+          ...(scrubRecordObject(r, ['session_id', 'opportunity_id']) || {})
+        })),
+        opportunity_promotions: oppPromotions.map((r: any) => ({
+          _session_ref: r.session_id ? (sessRefMap.get(String(r.session_id)) || null) : null,
+          ...(scrubRecordObject(r, ['session_id', 'opportunity_id']) || {})
+        })),
+        sql_opportunity_promotions: sqlOppPromotions
+          .map((r: any) => scrubRecordObject(r, ['lead_id', 'opportunity_id']))
+          .filter(Boolean),
+        client_storage: clientStorage
+      }
+    });
+  }
+
+  return {
+    entries: exportedEntries,
+    campaigns: campaignSnapshotMap
+  };
+}
+
 export async function exportLeadsViaBackend(leadIds: string[]): Promise<{
   entries: ExportedBackendLeadDescriptor[];
   campaigns: Record<string, LeadArchiveCampaignSnapshot>;
 }> {
   const organizationId = getActiveRevOSOrganizationId();
-  const { data, error } = await supabase.functions.invoke('lead-qualification', {
-    body: {
-      action: 'export-lead-archive',
-      ...(organizationId ? { organization_id: organizationId } : {}),
-      lead_ids: leadIds
-    }
-  });
-
-  if (error) {
-    let parsedErr: any = null;
-    try {
-      const ctx = (error as any)?.context;
-      if (ctx && typeof ctx.json === 'function') parsedErr = await ctx.json();
-    } catch {}
-    throw new Error(parsedErr?.error || error.message || 'Unable to export selected leads.');
-  }
-  if (data?.error) {
-    throw new Error(String(data.error));
-  }
-
-  const uid = getActiveRevOSUserId();
-  const rawEntries: ExportedBackendLeadDescriptor[] = Array.isArray(data?.entries) ? data.entries : [];
-  const enrichedEntries = rawEntries.map((desc) => {
-    const clientStorage = collectClientStorageForLead(
-      desc.source_ids?.lead_id,
-      desc.source_ids?.opportunity_id,
-      uid
-    );
-    return {
-      ...desc,
-      data: {
-        ...desc.data,
-        client_storage: clientStorage
+  try {
+    const { data, error } = await supabase.functions.invoke('lead-qualification', {
+      body: {
+        action: 'export-lead-archive',
+        ...(organizationId ? { organization_id: organizationId } : {}),
+        lead_ids: leadIds
       }
+    });
+
+    if (error) {
+      let parsedErr: any = null;
+      try {
+        const ctx = (error as any)?.context;
+        if (ctx && typeof ctx.json === 'function') parsedErr = await ctx.json();
+      } catch {}
+      const errMsg = String(parsedErr?.error || error.message || '');
+      if (isEdgeFunctionMissingActionError(errMsg)) {
+        return await exportLeadsDirectlyFromClient(leadIds);
+      }
+      throw new Error(parsedErr?.error || error.message || 'Unable to export selected leads.');
+    }
+    if (data?.error) {
+      const errMsg = String(data.error);
+      if (isEdgeFunctionMissingActionError(errMsg)) {
+        return await exportLeadsDirectlyFromClient(leadIds);
+      }
+      throw new Error(errMsg);
+    }
+
+    const uid = getActiveRevOSUserId();
+    const rawEntries: ExportedBackendLeadDescriptor[] = Array.isArray(data?.entries) ? data.entries : [];
+    const enrichedEntries = rawEntries.map((desc) => {
+      const clientStorage = collectClientStorageForLead(
+        desc.source_ids?.lead_id,
+        desc.source_ids?.opportunity_id,
+        uid
+      );
+      return {
+        ...desc,
+        data: {
+          ...desc.data,
+          client_storage: clientStorage
+        }
+      };
+    });
+
+    return {
+      entries: enrichedEntries,
+      campaigns: (data?.campaigns && typeof data.campaigns === 'object' ? data.campaigns : {}) as Record<
+        string,
+        LeadArchiveCampaignSnapshot
+      >
     };
+  } catch (err: any) {
+    if (isEdgeFunctionMissingActionError(err)) {
+      return await exportLeadsDirectlyFromClient(leadIds);
+    }
+    throw err;
+  }
+}
+
+export async function importLeadArchiveDirectlyFromClient(params: {
+  entries: LeadArchiveEntry[];
+  campaigns: Record<string, LeadArchiveCampaignSnapshot>;
+}): Promise<{
+  importedCount: number;
+  campaignsReused: number;
+  campaignsCreated: number;
+  importedLeads: any[];
+}> {
+  const userId = await resolveAuthenticatedRevOSUserId();
+  if (!userId) {
+    throw new Error('Authentication required to import leads.');
+  }
+  const activeOrgId = getActiveRevOSOrganizationId();
+
+  // 1. Dual quota gate across 4 Lead Canvas columns & pipeline capacity
+  const deltas = countLeadArchiveColumnDeltas(params.entries);
+  const quotaChecks: Array<{ key: string; delta: number; stage: string }> = [
+    { key: 'lead_column', delta: deltas.leadDelta, stage: 'lead' },
+    ...(deltas.mqlDelta > 0 ? [{ key: 'mql_column', delta: deltas.mqlDelta, stage: 'mql' }] : []),
+    ...(deltas.sqlDelta > 0 ? [{ key: 'sql_column', delta: deltas.sqlDelta, stage: 'sql' }] : []),
+    ...(deltas.oppDelta > 0 ? [{ key: 'opp_column', delta: deltas.oppDelta, stage: 'opportunity' }] : [])
+  ];
+
+  for (const qc of quotaChecks) {
+    const { data: quotaRes, error: quotaErr } = await supabase.rpc('check_revos_quantity_quota', {
+      p_user_id: userId,
+      p_resource_key: qc.key,
+      p_org_id: activeOrgId,
+      p_delta: qc.delta
+    });
+    if (!quotaErr && quotaRes && quotaRes.allowed === false) {
+      const quotaErrObj: any = new Error(quotaRes.message || 'Lead Canvas capacity reached.');
+      quotaErrObj.code = quotaRes.code || 'QUANTITY_QUOTA_EXCEEDED';
+      quotaErrObj.stage = quotaRes.stage || qc.stage;
+      quotaErrObj.used = quotaRes.used;
+      quotaErrObj.limit = quotaRes.limit;
+      quotaErrObj.active_deals_count = quotaRes.active_deals_count;
+      quotaErrObj.pipeline_limit = quotaRes.pipeline_limit;
+      throw quotaErrObj;
+    }
+  }
+
+  // 2. Resolve organization membership if enterprise
+  let ownerMembershipId: string | null = null;
+  let organizationalUnitId: string | null = null;
+  if (activeOrgId) {
+    const { data: mem } = await supabase
+      .from('organization_memberships')
+      .select('id, organizational_unit_id, status')
+      .eq('organization_id', activeOrgId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (mem && mem.status === 'active') {
+      ownerMembershipId = String(mem.id);
+      organizationalUnitId = mem.organizational_unit_id ? String(mem.organizational_unit_id) : null;
+    }
+  }
+
+  // 3. Campaign matching or restoration
+  const { data: existingCampRows } = activeOrgId
+    ? await supabase.from('mql_campaigns').select('*').eq('org_id', activeOrgId)
+    : await supabase.from('mql_campaigns').select('*').eq('created_by', userId);
+
+  const existingCampByMatchKey = new Map<string, any>();
+  for (const c of existingCampRows || []) {
+    const k = normalizeCampaignMatchKey(c);
+    if (!existingCampByMatchKey.has(k)) {
+      existingCampByMatchKey.set(k, c);
+    }
+  }
+
+  const resolvedCampaignIdByRefKey = new Map<string, string>();
+  const createdCampaignIdsForRollback: string[] = [];
+  const createdLeadIdsForRollback: string[] = [];
+  const createdOppIdsForRollback: string[] = [];
+  const reusedCampaignIds = new Set<string>();
+  const createdCampaignIds = new Set<string>();
+
+  const rollbackAllCreated = async () => {
+    for (const lid of createdLeadIdsForRollback) {
+      try {
+        await supabase.from('sql_opportunity_promotions').delete().eq('lead_id', lid);
+        await supabase.from('mql_sql_promotions').delete().eq('lead_id', lid);
+        await supabase.from('mql_leads').delete().eq('id', lid);
+      } catch {}
+    }
+    for (const oid of createdOppIdsForRollback) {
+      try {
+        await supabase.from('sql_opportunity_promotions').delete().eq('opportunity_id', oid);
+        await supabase.from('opportunities').delete().eq('id', oid);
+      } catch {}
+    }
+    for (const cid of createdCampaignIdsForRollback) {
+      try {
+        await supabase.from('mql_campaigns').delete().eq('id', cid);
+      } catch {}
+    }
+    try {
+      await supabase.rpc('refresh_revos_engine_quantities_used', {
+        p_org_id: activeOrgId,
+        p_user_id: userId
+      });
+    } catch {}
+  };
+
+  const resolveOrCreateCampaignId = async (rawEntry: LeadArchiveEntry): Promise<string> => {
+    const refKey = String(rawEntry?.campaign_ref_key || rawEntry?.data?.campaign_ref_key || '').trim();
+    if (refKey && resolvedCampaignIdByRefKey.has(refKey)) {
+      return resolvedCampaignIdByRefKey.get(refKey)!;
+    }
+
+    const campSnap =
+      (refKey && params.campaigns[refKey]) ||
+      rawEntry.data?.campaign_snapshot ||
+      null;
+
+    const candidateCamp = {
+      name: String(campSnap?.name || rawEntry?.summary?.campaignName || 'Restored ICP Campaign').trim(),
+      objective: campSnap?.objective || 'Restored from .revos-lead qualification archive',
+      target_market: campSnap?.target_market || '',
+      icp_definition: campSnap?.icp_definition || '',
+      revenue_motion: campSnap?.revenue_motion || rawEntry?.summary?.campaignRevenueMotion || 'Digital Solution Selling',
+      industry: campSnap?.industry || rawEntry?.summary?.campaignIndustry || 'Enterprise Software'
+    };
+
+    const matchKey = normalizeCampaignMatchKey(candidateCamp);
+    const existingMatch = existingCampByMatchKey.get(matchKey);
+    if (existingMatch?.id) {
+      reusedCampaignIds.add(String(existingMatch.id));
+      if (refKey) resolvedCampaignIdByRefKey.set(refKey, String(existingMatch.id));
+      return String(existingMatch.id);
+    }
+
+    const insertedCamp = await insertWithSchemaToleranceClient(
+      'mql_campaigns',
+      {
+        ...candidateCamp,
+        created_by: userId,
+        ...(activeOrgId ? { org_id: activeOrgId } : {}),
+        ...(ownerMembershipId ? { owner_membership_id: ownerMembershipId, organizational_unit_id: organizationalUnitId } : {})
+      },
+      { single: true }
+    );
+
+    const newCampId = String(insertedCamp.id);
+    createdCampaignIdsForRollback.push(newCampId);
+    createdCampaignIds.add(newCampId);
+    existingCampByMatchKey.set(matchKey, insertedCamp);
+    if (refKey) resolvedCampaignIdByRefKey.set(refKey, newCampId);
+    return newCampId;
+  };
+
+  const importedLeadsSummary: any[] = [];
+  const nowIso = new Date().toISOString();
+
+  try {
+    for (const rawEntry of params.entries) {
+      const graph: LeadArchiveGraph = (rawEntry?.data || {}) as LeadArchiveGraph;
+      const srcLead = graph.lead || {};
+      const flags = classifyLeadEntryStages(rawEntry);
+      const campaignId = await resolveOrCreateCampaignId(rawEntry);
+
+      const cleanLead = scrubLeadArchiveGraph({ lead: srcLead }).lead || {};
+      const rawLeadStatus = String(cleanLead.status || 'New');
+      const safeInitialStatus =
+        rawLeadStatus === 'SQL' || rawLeadStatus === 'Opportunity'
+          ? 'Qualified'
+          : rawLeadStatus;
+
+      const insertedLead = await insertWithSchemaToleranceClient(
+        'mql_leads',
+        {
+          ...cleanLead,
+          campaign_id: campaignId,
+          first_name: cleanLead.first_name || rawEntry?.summary?.firstName || 'Imported',
+          last_name: cleanLead.last_name || rawEntry?.summary?.lastName || 'Lead',
+          company_name: cleanLead.company_name || rawEntry?.summary?.companyName || 'Enterprise Account',
+          status: safeInitialStatus,
+          handover_status: flags.isMql ? 'Handover to Sales' : (cleanLead.handover_status || null),
+          is_opportunity: false,
+          created_by: userId,
+          ...(activeOrgId ? { org_id: activeOrgId } : {}),
+          ...(ownerMembershipId ? { owner_membership_id: ownerMembershipId, organizational_unit_id: organizationalUnitId } : {}),
+          updated_at: nowIso
+        },
+        { single: true }
+      );
+
+      const newLeadId = String(insertedLead.id);
+      createdLeadIdsForRollback.push(newLeadId);
+
+      // 1. MQL Evidence Assessments
+      const srcMqlEv = Array.isArray(graph.mql_evidence_assessments) ? graph.mql_evidence_assessments : [];
+      if (srcMqlEv.length > 0) {
+        await insertWithSchemaToleranceClient(
+          'mql_evidence_assessments',
+          srcMqlEv.map((ev: any) => ({
+            ...scrubRecordObject(ev, ['lead_id']),
+            lead_id: newLeadId,
+            updated_at: nowIso
+          }))
+        );
+      }
+
+      // 2. MQL Qualification Results
+      const srcMqlQual = graph.mql_qualification_result || null;
+      if (srcMqlQual || flags.isMql) {
+        const cleanQual = scrubRecordObject(srcMqlQual, ['lead_id']) || {};
+        let recs = cleanQual.recommendations;
+        if (flags.isMql) {
+          if (recs && typeof recs === 'object' && !Array.isArray(recs)) {
+            recs = {
+              ...recs,
+              is_handed_over: true,
+              handover_ticket: {
+                ...(recs.handover_ticket && typeof recs.handover_ticket === 'object' ? recs.handover_ticket : {}),
+                lead_id: newLeadId,
+                is_handed_over: true,
+                handed_over_at: recs.handover_ticket?.handed_over_at || nowIso
+              }
+            };
+          } else {
+            recs = {
+              items: Array.isArray(recs) ? recs : [],
+              is_handed_over: true,
+              handover_ticket: {
+                lead_id: newLeadId,
+                is_handed_over: true,
+                handed_over_at: nowIso
+              }
+            };
+          }
+        }
+
+        await insertWithSchemaToleranceClient('mql_qualification_results', {
+          ...cleanQual,
+          lead_id: newLeadId,
+          qualification_status: cleanQual.qualification_status || (flags.isMql ? 'Qualified MQL' : 'Marketing Nurture'),
+          qualification_score: cleanQual.qualification_score ?? cleanLead.mql_score ?? 0,
+          confidence_score: cleanQual.confidence_score ?? cleanLead.confidence_score ?? 0,
+          recommendations: recs ?? [],
+          evaluated_at: cleanQual.evaluated_at || nowIso
+        });
+      }
+
+      // 3. Linked Opportunity
+      let newOppId: string | null = null;
+      const hasSqlOrOppArtifacts =
+        flags.isSql ||
+        flags.isOpportunity ||
+        Boolean(graph.opportunity) ||
+        (Array.isArray(graph.sql_assessments) && graph.sql_assessments.length > 0) ||
+        Boolean(graph.opportunity_form_record) ||
+        (Array.isArray(graph.opportunity_qualification_sessions) && graph.opportunity_qualification_sessions.length > 0);
+
+      if (hasSqlOrOppArtifacts) {
+        const cleanOpp = scrubRecordObject(graph.opportunity, ['mql_reference_id']) || {};
+        const insertedOpp = await insertWithSchemaToleranceClient(
+          'opportunities',
+          {
+            ...cleanOpp,
+            company_name: cleanOpp.company_name || insertedLead.company_name,
+            industry: cleanOpp.industry || insertedLead.lead_industry || rawEntry?.summary?.campaignIndustry || 'Enterprise Software',
+            revenue_motion: cleanOpp.revenue_motion || rawEntry?.summary?.campaignRevenueMotion || 'Digital Solution Selling',
+            opportunity_name:
+              cleanOpp.opportunity_name ||
+              rawEntry?.summary?.opportunityName ||
+              `${insertedLead.company_name || 'Enterprise'} Opportunity`,
+            source: cleanOpp.source || 'MQL Handover',
+            mql_reference_id: newLeadId,
+            created_by: userId,
+            ...(activeOrgId ? { org_id: activeOrgId, organization_id: activeOrgId } : {}),
+            ...(ownerMembershipId ? { owner_membership_id: ownerMembershipId, organizational_unit_id: organizationalUnitId } : {}),
+            updated_at: nowIso
+          },
+          { single: true }
+        );
+        newOppId = String(insertedOpp.id);
+        createdOppIdsForRollback.push(newOppId);
+      }
+
+      // 4. MQL -> SQL Promotion
+      const srcMqlSqlPromos = Array.isArray(graph.mql_sql_promotions) ? graph.mql_sql_promotions : [];
+      if (flags.isSql || srcMqlSqlPromos.length > 0) {
+        const promoBase = srcMqlSqlPromos[0] ? scrubRecordObject(srcMqlSqlPromos[0], ['lead_id', 'opportunity_id']) : {};
+        await insertWithSchemaToleranceClient('mql_sql_promotions', {
+          ...promoBase,
+          lead_id: newLeadId,
+          ...(newOppId ? { opportunity_id: newOppId } : {}),
+          status: promoBase.status || 'Promoted',
+          promotion_date: promoBase.promotion_date || nowIso.slice(0, 10),
+          promoted_by: userId,
+          created_by: userId,
+          ...(activeOrgId ? { org_id: activeOrgId } : {}),
+          ...(ownerMembershipId ? { owner_membership_id: ownerMembershipId, organizational_unit_id: organizationalUnitId } : {})
+        });
+      }
+
+      // 5. SQL Assessments & Child Tables
+      if (newOppId) {
+        const srcSqlAsmts = Array.isArray(graph.sql_assessments) ? graph.sql_assessments : [];
+        const asmtIdByRef = new Map<string, string>();
+        let firstAsmtId: string | null = null;
+
+        for (let i = 0; i < srcSqlAsmts.length; i += 1) {
+          const srcA = srcSqlAsmts[i];
+          const refKey = String(srcA?._ref_key || `asmt_${i + 1}`);
+          const cleanA = scrubRecordObject(srcA, ['opportunity_id', '_ref_key']) || {};
+          const insA = await insertWithSchemaToleranceClient(
+            'sql_assessments',
+            { ...cleanA, opportunity_id: newOppId },
+            { single: true }
+          );
+          const mappedId = String(insA.id);
+          asmtIdByRef.set(refKey, mappedId);
+          if (!firstAsmtId) firstAsmtId = mappedId;
+        }
+
+        if (firstAsmtId) {
+          const mapAsmtRef = (rec: any) => {
+            const ref = rec?._assessment_ref ? String(rec._assessment_ref) : '';
+            return asmtIdByRef.get(ref) || firstAsmtId;
+          };
+
+          const srcSqlEv = Array.isArray(graph.sql_evidence_records) ? graph.sql_evidence_records : [];
+          if (srcSqlEv.length > 0) {
+            await insertWithSchemaToleranceClient(
+              'sql_evidence_records',
+              srcSqlEv.map((r: any) => ({
+                ...scrubRecordObject(r, ['assessment_id', '_assessment_ref']),
+                assessment_id: mapAsmtRef(r)
+              }))
+            );
+          }
+
+          const srcSqlDim = Array.isArray(graph.sql_dimension_results) ? graph.sql_dimension_results : [];
+          if (srcSqlDim.length > 0) {
+            await insertWithSchemaToleranceClient(
+              'sql_dimension_results',
+              srcSqlDim.map((r: any) => ({
+                ...scrubRecordObject(r, ['assessment_id', '_assessment_ref']),
+                assessment_id: mapAsmtRef(r)
+              }))
+            );
+          }
+
+          const srcSqlReason = Array.isArray(graph.sql_reasoning_sessions) ? graph.sql_reasoning_sessions : [];
+          if (srcSqlReason.length > 0) {
+            await insertWithSchemaToleranceClient(
+              'sql_reasoning_sessions',
+              srcSqlReason.map((r: any) => ({
+                ...scrubRecordObject(r, ['assessment_id', '_assessment_ref']),
+                assessment_id: mapAsmtRef(r)
+              }))
+            );
+          }
+
+          const srcSqlRec = Array.isArray(graph.sql_recommendations) ? graph.sql_recommendations : [];
+          if (srcSqlRec.length > 0) {
+            await insertWithSchemaToleranceClient(
+              'sql_recommendations',
+              srcSqlRec.map((r: any) => ({
+                ...scrubRecordObject(r, ['assessment_id', '_assessment_ref']),
+                assessment_id: mapAsmtRef(r)
+              }))
+            );
+          }
+        }
+
+        // 6. Opportunity Form Record
+        if (graph.opportunity_form_record && typeof graph.opportunity_form_record === 'object') {
+          const cleanForm = scrubRecordObject(graph.opportunity_form_record, ['opportunity_id']) || {};
+          await insertWithSchemaToleranceClient('opportunity_form_records', {
+            ...cleanForm,
+            opportunity_id: newOppId,
+            company_name: cleanForm.company_name || insertedLead.company_name || 'Enterprise Account',
+            opportunity_name: cleanForm.opportunity_name || rawEntry?.summary?.opportunityName || `${insertedLead.company_name} Opportunity`,
+            updated_at: nowIso
+          });
+        }
+
+        // 7. OQ Sessions & Children
+        const srcOqSess = Array.isArray(graph.opportunity_qualification_sessions)
+          ? graph.opportunity_qualification_sessions
+          : [];
+        const sessIdByRef = new Map<string, string>();
+        let firstSessId: string | null = null;
+
+        for (let i = 0; i < srcOqSess.length; i += 1) {
+          const srcS = srcOqSess[i];
+          const refKey = String(srcS?._ref_key || `sess_${i + 1}`);
+          const cleanS = scrubRecordObject(srcS, ['opportunity_id', '_ref_key']) || {};
+          const insS = await insertWithSchemaToleranceClient(
+            'opportunity_qualification_sessions',
+            { ...cleanS, opportunity_id: newOppId, updated_at: nowIso },
+            { single: true }
+          );
+          const mappedId = String(insS.id);
+          sessIdByRef.set(refKey, mappedId);
+          if (!firstSessId) firstSessId = mappedId;
+        }
+
+        const resolveSessRef = (rec: any) => {
+          const ref = rec?._session_ref ? String(rec._session_ref) : '';
+          return (ref && sessIdByRef.get(ref)) || firstSessId || null;
+        };
+
+        if (graph.opportunity_sql_handover_detail && typeof graph.opportunity_sql_handover_detail === 'object') {
+          const cleanHo = scrubRecordObject(graph.opportunity_sql_handover_detail, ['opportunity_id', 'session_id', '_session_ref']) || {};
+          await insertWithSchemaToleranceClient('opportunity_sql_handover_details', {
+            ...cleanHo,
+            opportunity_id: newOppId,
+            ...(resolveSessRef(graph.opportunity_sql_handover_detail) ? { session_id: resolveSessRef(graph.opportunity_sql_handover_detail) } : {}),
+            updated_at: nowIso
+          });
+        }
+
+        const srcOqEv = Array.isArray(graph.opportunity_qualification_evidence) ? graph.opportunity_qualification_evidence : [];
+        if (srcOqEv.length > 0 && firstSessId) {
+          await insertWithSchemaToleranceClient(
+            'opportunity_qualification_evidence',
+            srcOqEv.map((r: any) => ({
+              ...scrubRecordObject(r, ['session_id', '_session_ref']),
+              session_id: resolveSessRef(r) || firstSessId,
+              updated_at: nowIso
+            }))
+          );
+        }
+
+        const srcOqRes = Array.isArray(graph.opportunity_qualification_results) ? graph.opportunity_qualification_results : [];
+        if (srcOqRes.length > 0) {
+          for (const r of srcOqRes) {
+            const targetSessId = resolveSessRef(r);
+            if (!targetSessId) continue;
+            await insertWithSchemaToleranceClient('opportunity_qualification_results', {
+              ...scrubRecordObject(r, ['session_id', 'opportunity_id', '_session_ref']),
+              session_id: targetSessId,
+              opportunity_id: newOppId
+            });
+          }
+        }
+
+        const srcOqHist = Array.isArray(graph.opportunity_qualification_history) ? graph.opportunity_qualification_history : [];
+        if (srcOqHist.length > 0) {
+          await insertWithSchemaToleranceClient(
+            'opportunity_qualification_history',
+            srcOqHist.map((r: any) => ({
+              ...scrubRecordObject(r, ['session_id', 'opportunity_id', '_session_ref']),
+              opportunity_id: newOppId,
+              ...(resolveSessRef(r) ? { session_id: resolveSessRef(r) } : {})
+            }))
+          );
+        }
+
+        const srcOppPromos = Array.isArray(graph.opportunity_promotions) ? graph.opportunity_promotions : [];
+        if (srcOppPromos.length > 0) {
+          const p = srcOppPromos[0];
+          await insertWithSchemaToleranceClient('opportunity_promotions', {
+            ...scrubRecordObject(p, ['session_id', 'opportunity_id', '_session_ref']),
+            opportunity_id: newOppId,
+            ...(resolveSessRef(p) ? { session_id: resolveSessRef(p) } : {}),
+            promoted_by: userId,
+            updated_at: nowIso
+          });
+        }
+
+        // 8. SQL -> Opportunity Promotion
+        const srcSqlOppPromos = Array.isArray(graph.sql_opportunity_promotions) ? graph.sql_opportunity_promotions : [];
+        if (flags.isOpportunity || srcSqlOppPromos.length > 0) {
+          const sop = srcSqlOppPromos[0] ? scrubRecordObject(srcSqlOppPromos[0], ['lead_id', 'opportunity_id']) : {};
+          await insertWithSchemaToleranceClient('sql_opportunity_promotions', {
+            ...sop,
+            lead_id: newLeadId,
+            opportunity_id: newOppId,
+            status: sop.status || 'Promoted',
+            promoted_by: userId,
+            created_by: userId,
+            ...(activeOrgId ? { org_id: activeOrgId } : {}),
+            ...(ownerMembershipId ? { owner_membership_id: ownerMembershipId, organizational_unit_id: organizationalUnitId } : {}),
+            updated_at: nowIso
+          });
+
+          try {
+            await supabase
+              .from('mql_leads')
+              .update({ is_opportunity: true, updated_at: nowIso })
+              .eq('id', newLeadId);
+          } catch {}
+        }
+      }
+
+      importedLeadsSummary.push({
+        new_lead_id: newLeadId,
+        new_opportunity_id: newOppId,
+        campaign_id: campaignId,
+        stage: flags.isOpportunity ? 'Opportunity' : flags.isSql ? 'SQL' : flags.isMql ? 'MQL' : 'Lead',
+        client_storage: graph?.client_storage || null
+      });
+    }
+  } catch (err: any) {
+    await rollbackAllCreated();
+    throw err;
+  }
+
+  // Rehydrate client scoped storage
+  removeScopedStorageItem('revos_cached_promoted_lead_ids', userId);
+  removeScopedStorageItem('sql_opportunity_promoted_lead_ids', userId);
+  removeScopedStorageItem('revos_cached_opp_revenue_map', userId);
+  removeScopedStorageItem('revos_cached_opp_name_map', userId);
+
+  importedLeadsSummary.forEach((rec, idx) => {
+    const srcStorage = rec.client_storage || params.entries[idx]?.data?.client_storage || null;
+    rehydrateClientStorageForLead({
+      userId,
+      newLeadId: rec.new_lead_id,
+      newOppId: rec.new_opportunity_id || null,
+      storage: srcStorage,
+      stage: rec.stage
+    });
   });
+
+  try {
+    await supabase.rpc('refresh_revos_engine_quantities_used', {
+      p_org_id: activeOrgId,
+      p_user_id: userId
+    });
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('opportunity_form_updated'));
+    window.dispatchEvent(new CustomEvent('opportunity_qualification_updated'));
+  }
 
   return {
-    entries: enrichedEntries,
-    campaigns: (data?.campaigns && typeof data.campaigns === 'object' ? data.campaigns : {}) as Record<
-      string,
-      LeadArchiveCampaignSnapshot
-    >
+    importedCount: importedLeadsSummary.length,
+    campaignsReused: reusedCampaignIds.size,
+    campaignsCreated: createdCampaignIds.size,
+    importedLeads: importedLeadsSummary
   };
 }
 
@@ -846,80 +1819,165 @@ export async function importLeadArchiveViaBackend(params: {
     data: entry.data
   }));
 
-  const { data, error } = await supabase.functions.invoke('lead-qualification', {
-    body: {
-      action: 'import-lead-archive',
-      ...(organizationId ? { organization_id: organizationId } : {}),
-      campaigns: params.campaigns,
-      entries: payloadEntries
-    }
-  });
-
-  if (error) {
-    let parsedErr: any = null;
-    try {
-      const ctx = (error as any)?.context;
-      if (ctx && typeof ctx.json === 'function') {
-        parsedErr = await ctx.json();
+  try {
+    const { data, error } = await supabase.functions.invoke('lead-qualification', {
+      body: {
+        action: 'import-lead-archive',
+        ...(organizationId ? { organization_id: organizationId } : {}),
+        campaigns: params.campaigns,
+        entries: payloadEntries
       }
-    } catch {}
-    if (parsedErr?.code === 'QUANTITY_QUOTA_EXCEEDED' || parsedErr?.code === 'PIPELINE_DEALS_QUOTA_EXCEEDED') {
-      const quotaErr: any = new Error(parsedErr.message || parsedErr.error || 'Lead Canvas quota reached.');
-      quotaErr.code = parsedErr.code;
-      quotaErr.http_status = 429;
-      quotaErr.stage = parsedErr.stage || (parsedErr.code === 'PIPELINE_DEALS_QUOTA_EXCEEDED' ? 'pipeline' : 'lead');
-      quotaErr.used = parsedErr.used;
-      quotaErr.limit = parsedErr.limit;
-      quotaErr.active_deals_count = parsedErr.active_deals_count;
-      quotaErr.pipeline_limit = parsedErr.pipeline_limit;
-      throw quotaErr;
-    }
-    throw new Error(parsedErr?.error || error.message || 'Unable to import selected leads.');
-  }
-
-  if (data?.error) {
-    const errObj: any = new Error(String(data.error));
-    if (data.code) errObj.code = data.code;
-    if (data.stage) errObj.stage = data.stage;
-    if (data.used !== undefined) errObj.used = data.used;
-    if (data.limit !== undefined) errObj.limit = data.limit;
-    if (data.active_deals_count !== undefined) errObj.active_deals_count = data.active_deals_count;
-    if (data.pipeline_limit !== undefined) errObj.pipeline_limit = data.pipeline_limit;
-    throw errObj;
-  }
-
-  // Rehydrate client scoped storage & invalidate stale promotion caches
-  const uid = getActiveRevOSUserId();
-  const importedList = Array.isArray(data?.imported_leads) ? data.imported_leads : [];
-  if (uid) {
-    removeScopedStorageItem('revos_cached_promoted_lead_ids', uid);
-    removeScopedStorageItem('sql_opportunity_promoted_lead_ids', uid);
-    removeScopedStorageItem('revos_cached_opp_revenue_map', uid);
-    removeScopedStorageItem('revos_cached_opp_name_map', uid);
-
-    importedList.forEach((rec: any, idx: number) => {
-      const srcStorage = rec?.client_storage || params.entries[idx]?.data?.client_storage || null;
-      rehydrateClientStorageForLead({
-        userId: uid,
-        newLeadId: rec?.new_lead_id,
-        newOppId: rec?.new_opportunity_id || null,
-        storage: srcStorage,
-        stage: rec?.stage || params.entries[idx]?.summary?.stage
-      });
     });
+
+    if (error) {
+      let parsedErr: any = null;
+      try {
+        const ctx = (error as any)?.context;
+        if (ctx && typeof ctx.json === 'function') {
+          parsedErr = await ctx.json();
+        }
+      } catch {}
+      const errMsg = String(parsedErr?.error || parsedErr?.message || error.message || '');
+      if (parsedErr?.code === 'QUANTITY_QUOTA_EXCEEDED' || parsedErr?.code === 'PIPELINE_DEALS_QUOTA_EXCEEDED') {
+        const quotaErr: any = new Error(parsedErr.message || parsedErr.error || 'Lead Canvas quota reached.');
+        quotaErr.code = parsedErr.code;
+        quotaErr.http_status = 429;
+        quotaErr.stage = parsedErr.stage || (parsedErr.code === 'PIPELINE_DEALS_QUOTA_EXCEEDED' ? 'pipeline' : 'lead');
+        quotaErr.used = parsedErr.used;
+        quotaErr.limit = parsedErr.limit;
+        quotaErr.active_deals_count = parsedErr.active_deals_count;
+        quotaErr.pipeline_limit = parsedErr.pipeline_limit;
+        throw quotaErr;
+      }
+      if (isEdgeFunctionMissingActionError(errMsg)) {
+        return await importLeadArchiveDirectlyFromClient(params);
+      }
+      throw new Error(parsedErr?.error || error.message || 'Unable to import selected leads.');
+    }
+
+    if (data?.error) {
+      const errMsg = String(data.error);
+      if (data.code === 'QUANTITY_QUOTA_EXCEEDED' || data.code === 'PIPELINE_DEALS_QUOTA_EXCEEDED') {
+        const errObj: any = new Error(errMsg);
+        errObj.code = data.code;
+        errObj.stage = data.stage;
+        errObj.used = data.used;
+        errObj.limit = data.limit;
+        errObj.active_deals_count = data.active_deals_count;
+        errObj.pipeline_limit = data.pipeline_limit;
+        throw errObj;
+      }
+      if (isEdgeFunctionMissingActionError(errMsg)) {
+        return await importLeadArchiveDirectlyFromClient(params);
+      }
+      const errObj: any = new Error(errMsg);
+      if (data.code) errObj.code = data.code;
+      if (data.stage) errObj.stage = data.stage;
+      throw errObj;
+    }
+
+    const uid = getActiveRevOSUserId();
+    const importedList = Array.isArray(data?.imported_leads) ? data.imported_leads : [];
+    if (uid) {
+      removeScopedStorageItem('revos_cached_promoted_lead_ids', uid);
+      removeScopedStorageItem('sql_opportunity_promoted_lead_ids', uid);
+      removeScopedStorageItem('revos_cached_opp_revenue_map', uid);
+      removeScopedStorageItem('revos_cached_opp_name_map', uid);
+
+      importedList.forEach((rec: any, idx: number) => {
+        const srcStorage = rec?.client_storage || params.entries[idx]?.data?.client_storage || null;
+        rehydrateClientStorageForLead({
+          userId: uid,
+          newLeadId: rec?.new_lead_id,
+          newOppId: rec?.new_opportunity_id || null,
+          storage: srcStorage,
+          stage: rec?.stage || params.entries[idx]?.summary?.stage
+        });
+      });
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('opportunity_form_updated'));
+      window.dispatchEvent(new CustomEvent('opportunity_qualification_updated'));
+    }
+
+    return {
+      importedCount: Number(data?.imported_count || importedList.length),
+      campaignsReused: Number(data?.campaigns_reused || 0),
+      campaignsCreated: Number(data?.campaigns_created || 0),
+      importedLeads: importedList
+    };
+  } catch (err: any) {
+    if (err?.code === 'QUANTITY_QUOTA_EXCEEDED' || err?.code === 'PIPELINE_DEALS_QUOTA_EXCEEDED') {
+      throw err;
+    }
+    if (isEdgeFunctionMissingActionError(err)) {
+      return await importLeadArchiveDirectlyFromClient(params);
+    }
+    throw err;
   }
+}
+
+export async function archiveRemoveLeadsDirectlyFromClient(
+  leadIds: string[],
+  oppIdsByLead?: Record<string, string | null>
+): Promise<{ removedLeadIds: string[] }> {
+  const cleanIds = Array.from(new Set(leadIds.map((id) => String(id || '').trim()).filter(Boolean)));
+  if (cleanIds.length === 0) return { removedLeadIds: [] };
+
+  const userId = await resolveAuthenticatedRevOSUserId();
+  const activeOrgId = getActiveRevOSOrganizationId();
+  const removedLeadIds: string[] = [];
+
+  for (const lid of cleanIds) {
+    const [{ data: linkedOpps }, { data: sqlOppRows }] = await Promise.all([
+      supabase.from('opportunities').select('id').eq('mql_reference_id', lid),
+      supabase.from('sql_opportunity_promotions').select('opportunity_id').eq('lead_id', lid)
+    ]);
+    const oppIdsToRemove = Array.from(
+      new Set(
+        [
+          ...(linkedOpps || []).map((o: any) => o?.id),
+          ...(sqlOppRows || []).map((p: any) => p?.opportunity_id),
+          ...(oppIdsByLead?.[lid] ? [oppIdsByLead[lid]] : [])
+        ].filter(Boolean)
+      )
+    ) as string[];
+
+    await supabase.from('sql_opportunity_promotions').delete().eq('lead_id', lid);
+    await supabase.from('mql_sql_promotions').delete().eq('lead_id', lid);
+    if (oppIdsToRemove.length > 0) {
+      await supabase.from('sql_opportunity_promotions').delete().in('opportunity_id', oppIdsToRemove);
+      await supabase.from('opportunities').delete().in('id', oppIdsToRemove);
+    }
+    const { error: delLeadErr } = await supabase.from('mql_leads').delete().eq('id', lid);
+    if (delLeadErr) throw delLeadErr;
+    removedLeadIds.push(lid);
+  }
+
+  if (userId) {
+    removeScopedStorageItem('revos_cached_promoted_lead_ids', userId);
+    removeScopedStorageItem('sql_opportunity_promoted_lead_ids', userId);
+    removeScopedStorageItem('revos_cached_opp_revenue_map', userId);
+    removeScopedStorageItem('revos_cached_opp_name_map', userId);
+    for (const lid of cleanIds) {
+      cleanupClientStorageForLead(lid, oppIdsByLead?.[lid] || null, userId);
+    }
+  }
+
+  try {
+    await supabase.rpc('refresh_revos_engine_quantities_used', {
+      p_org_id: activeOrgId,
+      p_user_id: userId
+    });
+  } catch {}
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('opportunity_form_updated'));
     window.dispatchEvent(new CustomEvent('opportunity_qualification_updated'));
   }
 
-  return {
-    importedCount: Number(data?.imported_count || importedList.length),
-    campaignsReused: Number(data?.campaigns_reused || 0),
-    campaignsCreated: Number(data?.campaigns_created || 0),
-    importedLeads: importedList
-  };
+  return { removedLeadIds };
 }
 
 export async function archiveRemoveLeadsViaBackend(
@@ -930,43 +1988,59 @@ export async function archiveRemoveLeadsViaBackend(
   if (cleanIds.length === 0) return { removedLeadIds: [] };
 
   const organizationId = getActiveRevOSOrganizationId();
-  const { data, error } = await supabase.functions.invoke('lead-qualification', {
-    body: {
-      action: 'archive-remove-lead-archive',
-      ...(organizationId ? { organization_id: organizationId } : {}),
-      lead_ids: cleanIds
+  try {
+    const { data, error } = await supabase.functions.invoke('lead-qualification', {
+      body: {
+        action: 'archive-remove-lead-archive',
+        ...(organizationId ? { organization_id: organizationId } : {}),
+        lead_ids: cleanIds
+      }
+    });
+
+    if (error) {
+      let parsedErr: any = null;
+      try {
+        const ctx = (error as any)?.context;
+        if (ctx && typeof ctx.json === 'function') parsedErr = await ctx.json();
+      } catch {}
+      const errMsg = String(parsedErr?.error || error.message || '');
+      if (isEdgeFunctionMissingActionError(errMsg)) {
+        return await archiveRemoveLeadsDirectlyFromClient(cleanIds, oppIdsByLead);
+      }
+      throw new Error(parsedErr?.error || error.message || 'Unable to archive and remove selected leads.');
     }
-  });
-
-  if (error) {
-    let parsedErr: any = null;
-    try {
-      const ctx = (error as any)?.context;
-      if (ctx && typeof ctx.json === 'function') parsedErr = await ctx.json();
-    } catch {}
-    throw new Error(parsedErr?.error || error.message || 'Unable to archive and remove selected leads.');
-  }
-  if (data?.error) {
-    throw new Error(String(data.error));
-  }
-
-  const uid = getActiveRevOSUserId();
-  if (uid) {
-    removeScopedStorageItem('revos_cached_promoted_lead_ids', uid);
-    removeScopedStorageItem('sql_opportunity_promoted_lead_ids', uid);
-    removeScopedStorageItem('revos_cached_opp_revenue_map', uid);
-    removeScopedStorageItem('revos_cached_opp_name_map', uid);
-    for (const lid of cleanIds) {
-      cleanupClientStorageForLead(lid, oppIdsByLead?.[lid] || null, uid);
+    if (data?.error) {
+      const errMsg = String(data.error);
+      if (isEdgeFunctionMissingActionError(errMsg)) {
+        return await archiveRemoveLeadsDirectlyFromClient(cleanIds, oppIdsByLead);
+      }
+      throw new Error(errMsg);
     }
-  }
 
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('opportunity_form_updated'));
-    window.dispatchEvent(new CustomEvent('opportunity_qualification_updated'));
-  }
+    const uid = getActiveRevOSUserId();
+    if (uid) {
+      removeScopedStorageItem('revos_cached_promoted_lead_ids', uid);
+      removeScopedStorageItem('sql_opportunity_promoted_lead_ids', uid);
+      removeScopedStorageItem('revos_cached_opp_revenue_map', uid);
+      removeScopedStorageItem('revos_cached_opp_name_map', uid);
+      for (const lid of cleanIds) {
+        cleanupClientStorageForLead(lid, oppIdsByLead?.[lid] || null, uid);
+      }
+    }
 
-  return {
-    removedLeadIds: Array.isArray(data?.removed_lead_ids) ? data.removed_lead_ids : cleanIds
-  };
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('opportunity_form_updated'));
+      window.dispatchEvent(new CustomEvent('opportunity_qualification_updated'));
+    }
+
+    return {
+      removedLeadIds: Array.isArray(data?.removed_lead_ids) ? data.removed_lead_ids : cleanIds
+    };
+  } catch (err: any) {
+    if (isEdgeFunctionMissingActionError(err)) {
+      return await archiveRemoveLeadsDirectlyFromClient(cleanIds, oppIdsByLead);
+    }
+    throw err;
+  }
 }
+

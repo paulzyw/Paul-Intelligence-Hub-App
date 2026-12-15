@@ -531,6 +531,8 @@ test('UI placement keeps Lead Canvas header, Leads Roster header, and Import/Exp
   assert.match(moduleSrc, /<LeadImportArchiveModal/);
   assert.match(moduleSrc, /Export CSV/);
   assert.match(moduleSrc, /<CsvImportModal/);
+  assert.match(moduleSrc, /Import Opportunities \(\.revos-lead\)/);
+  assert.match(moduleSrc, /Import \.revos-lead Archive/);
 
   const modalSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'src/apps/revos/leads/components/LeadArchiveModal.tsx'),
@@ -567,3 +569,16 @@ test('Backend lead-qualification edge function enforces auth, ownership, 4-colum
   assert.doesNotMatch(edgeSrc, /created_by:\s*authCheck\.email/);
   assert.doesNotMatch(edgeSrc, /promoted_by:\s*authCheck\.email/);
 });
+
+test('leadArchiveService intercepts "leadId is required" and missing edge function actions with direct client fallback', () => {
+  const serviceSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/leads/services/leadArchiveService.ts'),
+    'utf8'
+  );
+  assert.match(serviceSrc, /isEdgeFunctionMissingActionError/);
+  assert.match(serviceSrc, /msg\.includes\('leadid is required'\)/);
+  assert.match(serviceSrc, /exportLeadsDirectlyFromClient/);
+  assert.match(serviceSrc, /importLeadArchiveDirectlyFromClient/);
+  assert.match(serviceSrc, /archiveRemoveLeadsDirectlyFromClient/);
+});
+
