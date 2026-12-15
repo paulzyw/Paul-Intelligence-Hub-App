@@ -14,6 +14,7 @@ import {
   Lock,
   Command,
   Shield,
+  ShieldCheck,
   BrainCircuit,
   Calculator
 } from 'lucide-react';
@@ -154,10 +155,12 @@ function RevOSContent() {
   const currentPath = location.pathname.split('/').pop();
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
   const revIntelAccess = useFeatureAccess('REV-000');
+  const adminPanelAccess = useFeatureAccess('PA-001');
   const consoleAccess = useFeatureAccess('PA-002');
   const showGovernanceLink =
     profile?.role === 'super_admin' ||
     profile?.role === 'revos_admin' ||
+    adminPanelAccess.isAllowed ||
     consoleAccess.isAllowed;
 
   if (isLoading) {
@@ -345,6 +348,24 @@ function RevOSContent() {
                       )}
                     </Link>
                   </FeatureGate>
+                  <FeatureGate featureId="PA-001" block>
+                    <Link
+                      to="/admin"
+                      title={!isSidebarExpanded ? "Admin Panel" : undefined}
+                      className={cn(
+                        "mt-1.5 flex items-center font-extrabold rounded-xl transition-all border",
+                        isSidebarExpanded ? "gap-3 px-3 py-2.5 text-xs sm:text-sm" : "justify-center p-3",
+                        location.pathname === '/admin'
+                          ? "bg-accent border-accent text-black shadow-lg shadow-accent/20"
+                          : "text-accent border-accent/20 bg-accent/5 hover:bg-accent/15 hover:text-text-hero-primary"
+                      )}
+                    >
+                      <ShieldCheck size={14} className="shrink-0 text-accent" />
+                      {isSidebarExpanded && (
+                        <span className="animate-in fade-in duration-200 truncate">Admin Panel</span>
+                      )}
+                    </Link>
+                  </FeatureGate>
                 </div>
               )}
             </nav>
@@ -392,20 +413,36 @@ function RevOSContent() {
               })}
 
               {showGovernanceLink && (
-                <FeatureGate featureId="PA-002" asInline>
-                  <Link
-                    to="/product/revos/console"
-                    className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider rounded-lg transition-all border shrink-0",
-                      currentPath === 'console' 
-                        ? "bg-accent border-accent text-black shadow-md shadow-accent/10" 
-                        : "text-accent border-accent/20 bg-accent/5"
-                    )}
-                  >
-                    <Shield className="h-3.5 w-3.5 shrink-0 text-accent" />
-                    <span>Console</span>
-                  </Link>
-                </FeatureGate>
+                <>
+                  <FeatureGate featureId="PA-002" asInline>
+                    <Link
+                      to="/product/revos/console"
+                      className={cn(
+                        "flex items-center gap-1.5 px-3 py-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider rounded-lg transition-all border shrink-0",
+                        currentPath === 'console' 
+                          ? "bg-accent border-accent text-black shadow-md shadow-accent/10" 
+                          : "text-accent border-accent/20 bg-accent/5"
+                      )}
+                    >
+                      <Shield className="h-3.5 w-3.5 shrink-0 text-accent" />
+                      <span>Console</span>
+                    </Link>
+                  </FeatureGate>
+                  <FeatureGate featureId="PA-001" asInline>
+                    <Link
+                      to="/admin"
+                      className={cn(
+                        "flex items-center gap-1.5 px-3 py-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider rounded-lg transition-all border shrink-0",
+                        location.pathname === '/admin'
+                          ? "bg-accent border-accent text-black shadow-md shadow-accent/10"
+                          : "text-accent border-accent/20 bg-accent/5"
+                      )}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-accent" />
+                      <span>Admin Panel</span>
+                    </Link>
+                  </FeatureGate>
+                </>
               )}
             </div>
           </div>

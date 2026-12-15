@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, LogOut, User, Settings, Shield, Key, Eye, EyeOff, AlertCircle, CheckCircle2, Loader2, ChevronDown } from 'lucide-react';
+import { Menu, X, LogOut, Settings, Shield, Key, Eye, EyeOff, AlertCircle, CheckCircle2, Loader2, ChevronDown } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
@@ -13,6 +13,7 @@ import { ProductDropdown } from './ProductDropdown';
 import { SolutionsDropdown } from './SolutionsDropdown';
 import { ResourcesDropdown } from './ResourcesDropdown';
 import { FeatureGate, useFeatureAccess } from '../apps/revos/components/FeatureGate';
+import { BackendUserAvatar } from '../apps/revos/components/BackendUserAvatar';
 
 import apprevosLogoDark from '../../my_asset/apprevos_logo_dark.svg';
 import apprevosLogoLight from '../../my_asset/apprevos_logo_light.svg';
@@ -325,9 +326,13 @@ export function Navbar() {
                     onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                     className="flex items-center gap-2 p-1 rounded-full hover:bg-bg-primary transition-colors border border-transparent hover:border-border"
                   >
-                    <div className="w-8 h-8 rounded-full bg-accent/10 flex items-center justify-center text-accent">
-                      <User size={18} />
-                    </div>
+                    <BackendUserAvatar
+                      userId={user.id}
+                      fallbackName={user.user_metadata?.full_name}
+                      fallbackEmail={user.email}
+                      sizeClass="w-8 h-8"
+                      textSizeClass="text-xs"
+                    />
                   </button>
 
                   {isUserMenuOpen && (
@@ -415,7 +420,13 @@ export function Navbar() {
                 onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                 className="p-1 rounded-full text-text-secondary"
               >
-                <User size={20} />
+                <BackendUserAvatar
+                  userId={user.id}
+                  fallbackName={user.user_metadata?.full_name}
+                  fallbackEmail={user.email}
+                  sizeClass="w-8 h-8"
+                  textSizeClass="text-xs"
+                />
               </button>
             ) : (
               <Link
@@ -615,9 +626,13 @@ export function Navbar() {
           className="md:hidden border-t border-border bg-bg-surface px-4 py-4 space-y-4"
         >
            <div className="flex items-center gap-3 pb-4 border-b border-border">
-              <div className="w-10 h-10 rounded-full bg-accent/10 flex items-center justify-center text-accent">
-                <User size={24} />
-              </div>
+              <BackendUserAvatar
+                userId={user?.id}
+                fallbackName={user?.user_metadata?.full_name}
+                fallbackEmail={user?.email}
+                sizeClass="w-10 h-10"
+                textSizeClass="text-sm"
+              />
               <div>
                 <p className="text-sm font-medium text-text-primary truncate">{user?.email}</p>
                 <p className="text-xs text-accent font-semibold">{getRevOSRoleDisplayLabel(profile?.role, 'User')}</p>

@@ -23,10 +23,12 @@ import {
   Sparkles,
   Ticket,
   Trash2,
+  User,
   UserPlus,
   Users,
   X
 } from 'lucide-react';
+import { UserAvatarSettingsTab } from './components/UserAvatarSettingsTab';
 import { useAuth } from '../../../hooks/useAuth';
 import {
   CANONICAL_FEATURE_CATALOG,
@@ -83,7 +85,7 @@ import type {
   ReportingHierarchyNode
 } from '../types/uoam';
 
-type SettingsTabId = 'overview' | 'members' | 'hierarchy' | 'audit';
+type SettingsTabId = 'overview' | 'members' | 'hierarchy' | 'audit' | 'avatar';
 
 const ROLE_OPTIONS: Array<{ value: OrganizationRoleKey; label: string }> = [
   { value: 'org_owner', label: 'Organization Owner' },
@@ -843,6 +845,19 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
             Audit Log
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('avatar')}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'avatar'
+              ? 'bg-accent text-black'
+              : 'text-text-secondary hover:text-text-primary hover:bg-bg-surface'
+          }`}
+        >
+          <User className="h-3.5 w-3.5" />
+          <span>Avatar &amp; Profile</span>
+        </button>
       </nav>
 
       {error && (
@@ -1739,6 +1754,11 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
             </table>
           </div>
         </div>
+      )}
+
+      {/* TAB 5: USER AVATAR & PROFILE */}
+      {activeTab === 'avatar' && (
+        <UserAvatarSettingsTab />
       )}
 
       {/* INVITE MEMBER MODAL */}

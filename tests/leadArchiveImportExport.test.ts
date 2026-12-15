@@ -582,3 +582,29 @@ test('leadArchiveService intercepts "leadId is required" and missing edge functi
   assert.match(serviceSrc, /archiveRemoveLeadsDirectlyFromClient/);
 });
 
+test('mql_leads client import avoids INSERT RETURNING * RLS snapshot failure and enforces full UOAM ownership', () => {
+  const serviceSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/leads/services/leadArchiveService.ts'),
+    'utf8'
+  );
+  assert.match(serviceSrc, /returnMinimal:\s*true/);
+  assert.match(serviceSrc, /generateClientUuid/);
+  assert.match(serviceSrc, /from\('revos_profiles'\)/);
+  assert.match(serviceSrc, /from\('organization_memberships'\)/);
+  assert.match(serviceSrc, /'opportunity_promotions'[\s\S]*created_by:\s*userId/);
+
+  const migrationSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261226_fix_mql_leads_insert_returning_rls.sql'),
+    'utf8'
+  );
+  assert.match(migrationSrc, /CREATE OR REPLACE FUNCTION public\.uoam_can_access_mql_lead_row/);
+  assert.match(migrationSrc, /CREATE POLICY "UOAM select mql_leads"/);
+  assert.match(migrationSrc, /CREATE POLICY "UOAM update mql_leads"/);
+  const fnBody = migrationSrc.slice(
+    migrationSrc.indexOf('CREATE OR REPLACE FUNCTION public.uoam_can_access_mql_lead_row'),
+    migrationSrc.indexOf('CREATE POLICY "UOAM select mql_leads"')
+  );
+  assert.doesNotMatch(fnBody, /FROM public\.mql_leads/);
+});
+
+

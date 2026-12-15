@@ -2689,6 +2689,9 @@ serve(async (req: Request) => {
                 opportunity_id: newOppId,
                 ...(resolveSessRef(p) ? { session_id: resolveSessRef(p) } : {}),
                 promoted_by: callerUserId || 'Sales Representative',
+                created_by: callerUserId,
+                ...(activeOrgId ? { org_id: activeOrgId } : {}),
+                ...(ownerMembershipId ? { owner_membership_id: ownerMembershipId, organizational_unit_id: organizationalUnitId } : {}),
                 updated_at: nowIso
               });
             }

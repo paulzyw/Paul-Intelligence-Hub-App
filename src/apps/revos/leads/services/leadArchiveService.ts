@@ -793,23 +793,37 @@ function isEdgeFunctionMissingActionError(err: any): boolean {
   );
 }
 
+function generateClientUuid(): string {
+  const gCrypto = globalThis.crypto as Crypto | undefined;
+  if (gCrypto && typeof gCrypto.randomUUID === 'function') {
+    return gCrypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 async function insertWithSchemaToleranceClient(
   table: string,
   payload: Record<string, any> | Array<Record<string, any>>,
-  options?: { single?: boolean; selectCols?: string }
+  options?: { single?: boolean; selectCols?: string; returnMinimal?: boolean }
 ): Promise<any> {
   const isArr = Array.isArray(payload);
   let working: any = isArr ? payload.map((item) => ({ ...item })) : { ...payload };
 
-  for (let attempt = 0; attempt < 6; attempt += 1) {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
     const query = supabase.from(table).insert(working);
-    const exec = options?.single
-      ? query.select(options.selectCols || '*').single()
-      : options?.selectCols
-        ? query.select(options.selectCols)
-        : query.select('*');
+    const exec = options?.returnMinimal
+      ? query
+      : options?.single
+        ? query.select(options.selectCols || '*').single()
+        : options?.selectCols
+          ? query.select(options.selectCols)
+          : query;
     const { data, error } = await exec;
-    if (!error) return data;
+    if (!error) return options?.returnMinimal ? working : data;
 
     const msg = String(error?.message || '');
     const pgrstMatch = msg.match(/Could not find the '([^']+)' column/i);
@@ -1274,7 +1288,53 @@ export async function importLeadArchiveDirectlyFromClient(params: {
   if (!userId) {
     throw new Error('Authentication required to import leads.');
   }
-  const activeOrgId = getActiveRevOSOrganizationId();
+  let activeOrgId = getActiveRevOSOrganizationId();
+  let ownerMembershipId: string | null = null;
+  let organizationalUnitId: string | null = null;
+
+  // Defensively resolve activeOrgId & membership if in-memory context is uninitialized
+  if (!activeOrgId) {
+    try {
+      const { data: revosProf } = await supabase
+        .from('revos_profiles')
+        .select('org_id')
+        .eq('id', userId)
+        .maybeSingle();
+      if (revosProf?.org_id) {
+        activeOrgId = String(revosProf.org_id);
+      }
+    } catch {}
+  }
+
+  if (activeOrgId) {
+    const { data: mem } = await supabase
+      .from('organization_memberships')
+      .select('id, organizational_unit_id, status')
+      .eq('organization_id', activeOrgId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (mem && mem.status === 'active') {
+      ownerMembershipId = String(mem.id);
+      organizationalUnitId = mem.organizational_unit_id ? String(mem.organizational_unit_id) : null;
+    }
+  } else {
+    try {
+      const { data: memRows } = await supabase
+        .from('organization_memberships')
+        .select('id, organization_id, organizational_unit_id, status')
+        .eq('user_id', userId)
+        .eq('status', 'active')
+        .limit(1);
+      const firstMem = Array.isArray(memRows) ? memRows[0] : null;
+      if (firstMem?.organization_id) {
+        activeOrgId = String(firstMem.organization_id);
+        ownerMembershipId = String(firstMem.id);
+        organizationalUnitId = firstMem.organizational_unit_id
+          ? String(firstMem.organizational_unit_id)
+          : null;
+      }
+    } catch {}
+  }
 
   // 1. Dual quota gate across 4 Lead Canvas columns & pipeline capacity
   const deltas = countLeadArchiveColumnDeltas(params.entries);
@@ -1301,22 +1361,6 @@ export async function importLeadArchiveDirectlyFromClient(params: {
       quotaErrObj.active_deals_count = quotaRes.active_deals_count;
       quotaErrObj.pipeline_limit = quotaRes.pipeline_limit;
       throw quotaErrObj;
-    }
-  }
-
-  // 2. Resolve organization membership if enterprise
-  let ownerMembershipId: string | null = null;
-  let organizationalUnitId: string | null = null;
-  if (activeOrgId) {
-    const { data: mem } = await supabase
-      .from('organization_memberships')
-      .select('id, organizational_unit_id, status')
-      .eq('organization_id', activeOrgId)
-      .eq('user_id', userId)
-      .maybeSingle();
-    if (mem && mem.status === 'active') {
-      ownerMembershipId = String(mem.id);
-      organizationalUnitId = mem.organizational_unit_id ? String(mem.organizational_unit_id) : null;
     }
   }
 
@@ -1431,27 +1475,43 @@ export async function importLeadArchiveDirectlyFromClient(params: {
           ? 'Qualified'
           : rawLeadStatus;
 
-      const insertedLead = await insertWithSchemaToleranceClient(
+      const preGeneratedLeadId = generateClientUuid();
+      const leadInsertPayload = {
+        ...cleanLead,
+        id: preGeneratedLeadId,
+        campaign_id: campaignId,
+        first_name: cleanLead.first_name || rawEntry?.summary?.firstName || 'Imported',
+        last_name: cleanLead.last_name || rawEntry?.summary?.lastName || 'Lead',
+        company_name: cleanLead.company_name || rawEntry?.summary?.companyName || 'Enterprise Account',
+        status: safeInitialStatus,
+        handover_status: flags.isMql ? 'Handover to Sales' : (cleanLead.handover_status || null),
+        is_opportunity: false,
+        created_by: userId,
+        ...(activeOrgId ? { org_id: activeOrgId } : {}),
+        ...(ownerMembershipId ? { owner_membership_id: ownerMembershipId, organizational_unit_id: organizationalUnitId } : {}),
+        updated_at: nowIso
+      };
+
+      // Insert with returnMinimal (no INSERT ... RETURNING *) to avoid PostgreSQL STABLE snapshot
+      // visibility failure in UOAM select mql_leads -> uoam_can_access_mql_lead(id, 'view').
+      const insertedLeadMinimal = await insertWithSchemaToleranceClient(
         'mql_leads',
-        {
-          ...cleanLead,
-          campaign_id: campaignId,
-          first_name: cleanLead.first_name || rawEntry?.summary?.firstName || 'Imported',
-          last_name: cleanLead.last_name || rawEntry?.summary?.lastName || 'Lead',
-          company_name: cleanLead.company_name || rawEntry?.summary?.companyName || 'Enterprise Account',
-          status: safeInitialStatus,
-          handover_status: flags.isMql ? 'Handover to Sales' : (cleanLead.handover_status || null),
-          is_opportunity: false,
-          created_by: userId,
-          ...(activeOrgId ? { org_id: activeOrgId } : {}),
-          ...(ownerMembershipId ? { owner_membership_id: ownerMembershipId, organizational_unit_id: organizationalUnitId } : {}),
-          updated_at: nowIso
-        },
-        { single: true }
+        leadInsertPayload,
+        { returnMinimal: true }
       );
 
-      const newLeadId = String(insertedLead.id);
+      const newLeadId = String(insertedLeadMinimal?.id || preGeneratedLeadId);
       createdLeadIdsForRollback.push(newLeadId);
+
+      let insertedLead = insertedLeadMinimal;
+      try {
+        const { data: fetchedLead } = await supabase
+          .from('mql_leads')
+          .select('*')
+          .eq('id', newLeadId)
+          .maybeSingle();
+        if (fetchedLead) insertedLead = fetchedLead;
+      } catch {}
 
       // 1. MQL Evidence Assessments
       const srcMqlEv = Array.isArray(graph.mql_evidence_assessments) ? graph.mql_evidence_assessments : [];
@@ -1724,6 +1784,9 @@ export async function importLeadArchiveDirectlyFromClient(params: {
             opportunity_id: newOppId,
             ...(resolveSessRef(p) ? { session_id: resolveSessRef(p) } : {}),
             promoted_by: userId,
+            created_by: userId,
+            ...(activeOrgId ? { org_id: activeOrgId } : {}),
+            ...(ownerMembershipId ? { owner_membership_id: ownerMembershipId, organizational_unit_id: organizationalUnitId } : {}),
             updated_at: nowIso
           });
         }

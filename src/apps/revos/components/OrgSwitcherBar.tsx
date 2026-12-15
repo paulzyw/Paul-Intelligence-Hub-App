@@ -15,6 +15,8 @@ import {
   acceptOrganizationInvitationBackend,
   listMyPendingInvitationsBackend
 } from '../services/uoamAdminService';
+import { useAuth } from '../../../hooks/useAuth';
+import { BackendUserAvatar } from './BackendUserAvatar';
 import type { OrganizationInvitationRecord } from '../types/uoam';
 
 const ROLE_DISPLAY_MAP: Record<string, string> = {
@@ -36,6 +38,7 @@ export const OrgSwitcherBar: React.FC = () => {
     switchOrganization,
     refreshProfile
   } = useRevOS();
+  const { user } = useAuth();
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
@@ -133,6 +136,13 @@ export const OrgSwitcherBar: React.FC = () => {
     <>
       <div className="border-b border-border/80 bg-bg-primary/65 backdrop-blur-sm px-4 sm:px-6 md:pr-8 py-2.5 flex flex-wrap items-center justify-between gap-3 relative z-30">
         <div className="flex items-center gap-3 min-w-0 flex-wrap">
+          <BackendUserAvatar
+            userId={user?.id}
+            fallbackName={user?.user_metadata?.full_name}
+            fallbackEmail={user?.email}
+            sizeClass="w-8 h-8"
+            textSizeClass="text-xs"
+          />
           <div className="relative" ref={dropdownRef}>
             <button
               type="button"
