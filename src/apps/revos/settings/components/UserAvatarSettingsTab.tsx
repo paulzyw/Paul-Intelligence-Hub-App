@@ -478,10 +478,10 @@ export const UserAvatarSettingsTab: React.FC = () => {
               <div className="p-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 text-[11px] text-text-secondary space-y-1">
                 <div className="flex items-center gap-1.5 text-emerald-400 font-bold">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Supabase Storage Integration</span>
+                  <span>Cloud Storage Integration</span>
                 </div>
                 <p>
-                  Images are stored in the <code className="text-accent font-mono">avatars</code> bucket and authorized through the backend Edge Function <code className="text-accent font-mono">revos-avatar</code>.
+                  Image is stored in the cloud, once you uploaded a new image, the previous one will be superseded automatically in your avatar.
                 </p>
               </div>
             </div>
