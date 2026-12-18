@@ -137,6 +137,11 @@ const PRODUCT_TABS: TabContent[] = [
           description: 'Open go-to-market strategy',
           link: '/product/revos/gtmos',
         },
+        {
+          title: 'Revenue Intelligence',
+          description: 'Open Revenue Intelligence and Insights',
+          link: '/product/revos/revenue-intelligence',
+        },        
       ],
       // Column 3
       [
@@ -145,6 +150,11 @@ const PRODUCT_TABS: TabContent[] = [
           description: 'Open lead and opportunity qualification',
           link: '/product/revos/leads',
         },
+        {
+          title: 'Value Engineering',
+          description: 'Open Value Engineering & Business Case',
+          link: '/product/revos/value-engineering',
+        },        
       ],
     ],
   },
