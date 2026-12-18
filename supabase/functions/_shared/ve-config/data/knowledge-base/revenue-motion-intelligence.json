@@ -1,0 +1,1393 @@
+{
+  "metadata": {
+    "configuration_id": "VE_REVENUE_MOTION_INTELLIGENCE",
+    "configuration_name": "RevOS Revenue Motion Intelligence",
+    "file_name": "revenue-motion-intelligence.json",
+    "version": "1.0.0",
+    "schema_version": "1.0.0",
+    "configuration_type": "intelligence_knowledge_base",
+    "status": "baseline_v1",
+    "created_date": "2026-12-15",
+    "language": "en",
+    "purpose": "Provide contextual commercial and value-engineering intelligence for the RevOS Value Engineering application based on Solution Engagement Motion and Customer Growth Motion.",
+    "parent_configuration": {
+      "file": "revenue-motion.json",
+      "configuration_id": "VE_REVENUE_MOTION"
+    },
+    "dependencies": [
+      {
+        "file": "ve-dimensions-framework.json",
+        "configuration_id": "VE_DIMENSIONS_FRAMEWORK",
+        "dependency_type": "analytical_framework"
+      },
+      {
+        "file": "customer-business-segment.json",
+        "configuration_id": "VE_CUSTOMER_BUSINESS_SEGMENT",
+        "dependency_type": "classification_taxonomy"
+      },
+      {
+        "file": "segment-intelligence.json",
+        "configuration_id": "VE_SEGMENT_INTELLIGENCE",
+        "dependency_type": "contextual_intelligence"
+      },
+      {
+        "file": "solution-category.json",
+        "configuration_id": "VE_SOLUTION_CATEGORY",
+        "dependency_type": "classification_taxonomy"
+      },
+      {
+        "file": "solution-category-intelligence.json",
+        "configuration_id": "VE_SOLUTION_CATEGORY_INTELLIGENCE",
+        "dependency_type": "contextual_intelligence"
+      }
+    ],
+    "design_principles": [
+      "Solution Engagement Motion and Customer Growth Motion are independent classification dimensions.",
+      "Preserve all six existing Solution Engagement Motion identifiers.",
+      "Customer Growth Motion must not replace or redefine Solution Engagement Motion.",
+      "Revenue Motion intelligence provides contextual guidance and not customer-specific evidence.",
+      "Discovery priorities must be adapted to customer context.",
+      "Potential value drivers must be validated through customer evidence.",
+      "Financial guidance must use the deterministic financial calculation engine.",
+      "AI-generated interpretations and recommendations require appropriate user review.",
+      "The configuration must support selective retrieval rather than loading all profiles into every AI request."
+    ]
+  },
+  "classification_dimensions": {
+    "solution_engagement_motion": {
+      "dimension_id": "SOLUTION_ENGAGEMENT_MOTION",
+      "dimension_name": "Solution Engagement Motion",
+      "description": "Defines the nature of the solution, service, engineering engagement, or commercial offering being sold.",
+      "selection_rule": "One primary category per VE project.",
+      "categories": [
+        {
+          "motion_id": "RM01_Digital_Solution_Selling",
+          "motion_name": "Digital Solution Selling",
+          "intelligence_profile_id": "RMI_SEM_01"
+        },
+        {
+          "motion_id": "RM02_Professional_Solution_Services",
+          "motion_name": "Professional Solution Services",
+          "intelligence_profile_id": "RMI_SEM_02"
+        },
+        {
+          "motion_id": "RM03_Digital_Transformation_OT",
+          "motion_name": "Digital Transformation OT",
+          "intelligence_profile_id": "RMI_SEM_03"
+        },
+        {
+          "motion_id": "RM04_Engineering_Project_Solutions",
+          "motion_name": "Engineering Project Solutions",
+          "intelligence_profile_id": "RMI_SEM_04"
+        },
+        {
+          "motion_id": "RM05_Project_Procurement",
+          "motion_name": "Project Procurement",
+          "intelligence_profile_id": "RMI_SEM_05"
+        },
+        {
+          "motion_id": "RM06_Generic_Solution_Selling",
+          "motion_name": "Generic Solution Selling",
+          "intelligence_profile_id": "RMI_SEM_06"
+        }
+      ]
+    },
+    "customer_growth_motion": {
+      "dimension_id": "CUSTOMER_GROWTH_MOTION",
+      "dimension_name": "Customer Growth Motion",
+      "description": "Defines the commercial objective and relationship context of the customer engagement.",
+      "selection_rule": "One primary category per VE project.",
+      "categories": [
+        {
+          "motion_id": "CGM01",
+          "motion_name": "New Customer Acquisition",
+          "intelligence_profile_id": "RMI_CGM_01",
+          "subtypes": []
+        },
+        {
+          "motion_id": "CGM02",
+          "motion_name": "Existing Customer Expansion",
+          "intelligence_profile_id": "RMI_CGM_02",
+          "subtypes": [
+            {
+              "subtype_id": "CGM02-S01",
+              "subtype_name": "Cross-Selling"
+            },
+            {
+              "subtype_id": "CGM02-S02",
+              "subtype_name": "Upselling"
+            },
+            {
+              "subtype_id": "CGM02-S03",
+              "subtype_name": "Deployment Expansion"
+            },
+            {
+              "subtype_id": "CGM02-S04",
+              "subtype_name": "Scope Expansion"
+            },
+            {
+              "subtype_id": "CGM02-S05",
+              "subtype_name": "New Use Case Expansion"
+            }
+          ]
+        },
+        {
+          "motion_id": "CGM03",
+          "motion_name": "Renewal & Retention",
+          "intelligence_profile_id": "RMI_CGM_03",
+          "subtypes": [
+            {
+              "subtype_id": "CGM03-S01",
+              "subtype_name": "Standard Renewal"
+            },
+            {
+              "subtype_id": "CGM03-S02",
+              "subtype_name": "Renewal with Expansion"
+            },
+            {
+              "subtype_id": "CGM03-S03",
+              "subtype_name": "At-Risk Renewal"
+            }
+          ]
+        },
+        {
+          "motion_id": "CGM04",
+          "motion_name": "Customer Win-Back / Reactivation",
+          "intelligence_profile_id": "RMI_CGM_04",
+          "subtypes": []
+        }
+      ]
+    }
+  },
+  "solution_engagement_motion_intelligence": {
+    "profiles": [
+      {
+        "profile_id": "RMI_SEM_01",
+        "motion_id": "RM01_Digital_Solution_Selling",
+        "motion_name": "Digital Solution Selling",
+        "definition": "Commercial engagement involving software, digital platforms, analytics, artificial intelligence, SaaS, or other digital solutions.",
+        "typical_commercial_context": [
+          "Software or platform acquisition",
+          "Digital capability deployment",
+          "Enterprise application adoption",
+          "Data and analytics enablement",
+          "AI and automation implementation",
+          "Digital process improvement"
+        ],
+        "customer_objectives": [
+          "Improve business process efficiency",
+          "Increase automation",
+          "Improve information visibility",
+          "Improve decision quality",
+          "Increase workforce productivity",
+          "Reduce operating costs",
+          "Improve customer experience",
+          "Enable revenue growth"
+        ],
+        "value_engineering_emphasis": [
+          "Business process improvement",
+          "Operational efficiency",
+          "Automation and productivity",
+          "Data visibility and decision quality",
+          "Technology adoption and utilization",
+          "Cost optimization",
+          "Revenue improvement"
+        ],
+        "discovery_priorities": [
+          "Current business processes",
+          "Existing systems and applications",
+          "Manual work and process inefficiencies",
+          "Data availability and quality",
+          "Technology limitations",
+          "User adoption and utilization",
+          "Operational KPIs",
+          "Expected operational improvements",
+          "Business outcomes expected from the solution"
+        ],
+        "evidence_expectations": [
+          "Current process documentation",
+          "Existing system capabilities",
+          "Process cycle-time data",
+          "Manual workload measurements",
+          "System utilization data",
+          "Operational performance KPIs",
+          "Current technology costs",
+          "Documented solution capabilities",
+          "Customer-confirmed improvement expectations"
+        ],
+        "potential_value_dimensions": [
+          "VE-D01",
+          "VE-D03",
+          "VE-D04",
+          "VE-D05",
+          "VE-D08"
+        ],
+        "financial_analysis_guidance": [
+          "Include software subscription and licensing costs.",
+          "Include implementation and integration costs.",
+          "Include internal deployment and adoption costs.",
+          "Include recurring operating costs.",
+          "Quantify productivity benefits using documented resource or capacity assumptions.",
+          "Do not automatically convert released employee hours into labor cost savings.",
+          "Calculate incremental revenue using contribution margin rather than gross revenue alone.",
+          "Model adoption and benefit realization ramp explicitly."
+        ],
+        "common_risks": [
+          "Low user adoption",
+          "Integration complexity",
+          "Poor data quality",
+          "Insufficient process redesign",
+          "Unclear ownership of benefits",
+          "Overestimated productivity improvements",
+          "Unrealized expected automation"
+        ],
+        "recommended_workshop_emphasis": [
+          "Business Context Discovery",
+          "Business Problem Discovery",
+          "Root Cause Investigation",
+          "Business Impact Assessment",
+          "Value Driver Discovery",
+          "Baseline & KPI Discovery"
+        ],
+        "ai_reasoning_guidance": [
+          "Investigate the business process before assuming technology creates value.",
+          "Distinguish solution functionality from customer-specific outcomes.",
+          "Identify adoption and integration as potential benefit dependencies.",
+          "Connect digital capabilities to measurable operational or business improvements.",
+          "Require evidence for baseline and expected improvement assumptions."
+        ],
+        "do_not_assume": [
+          "That purchasing software automatically creates productivity savings.",
+          "That automation eliminates the full cost of the automated activity.",
+          "That all users will adopt the solution.",
+          "That improved data visibility automatically produces financial benefits."
+        ]
+      },
+      {
+        "profile_id": "RMI_SEM_02",
+        "motion_id": "RM02_Professional_Solution_Services",
+        "motion_name": "Professional Solution Services",
+        "definition": "Commercial engagement involving consulting, professional services, engineering services, implementation services, or specialized expertise.",
+        "typical_commercial_context": [
+          "Management consulting",
+          "Technical consulting",
+          "Professional services",
+          "Engineering services",
+          "Implementation services",
+          "Specialized advisory and expertise"
+        ],
+        "customer_objectives": [
+          "Resolve business or technical challenges",
+          "Access specialized expertise",
+          "Improve execution capability",
+          "Accelerate business outcomes",
+          "Reduce delivery risks",
+          "Improve organizational capabilities"
+        ],
+        "value_engineering_emphasis": [
+          "Business outcome achievement",
+          "Project delivery effectiveness",
+          "Expertise and capability gaps",
+          "Resource productivity",
+          "Process improvement",
+          "Execution risk reduction"
+        ],
+        "discovery_priorities": [
+          "Current organizational capabilities",
+          "Existing delivery processes",
+          "Skills and expertise gaps",
+          "Project execution challenges",
+          "Internal resource constraints",
+          "External service expenditure",
+          "Expected deliverables",
+          "Expected business outcomes",
+          "Service scope and acceptance criteria"
+        ],
+        "evidence_expectations": [
+          "Project scope and deliverables",
+          "Current resource allocation",
+          "Internal labor costs",
+          "External service expenditure",
+          "Project performance data",
+          "Delivery timelines",
+          "Skills and capability assessments",
+          "Customer-defined acceptance criteria"
+        ],
+        "potential_value_dimensions": [
+          "VE-D01",
+          "VE-D03",
+          "VE-D04",
+          "VE-D06",
+          "VE-D08"
+        ],
+        "financial_analysis_guidance": [
+          "Include professional service fees.",
+          "Include internal customer resource costs.",
+          "Include implementation and project delivery costs.",
+          "Quantify avoided external expenditure only when the alternative expenditure is credible.",
+          "Quantify productivity improvements without automatically treating all released hours as cash savings.",
+          "Model project delay reduction where financial consequences can be supported.",
+          "Link service deliverables to measurable business outcomes."
+        ],
+        "common_risks": [
+          "Unclear service scope",
+          "Unmeasurable deliverables",
+          "Dependency on scarce customer resources",
+          "Project delays",
+          "Insufficient knowledge transfer",
+          "Unclear ownership of outcomes",
+          "Benefits that depend on post-project execution"
+        ],
+        "recommended_workshop_emphasis": [
+          "Business Context Discovery",
+          "Business Problem Discovery",
+          "Root Cause Investigation",
+          "Business Impact Assessment",
+          "Value Driver Discovery",
+          "Baseline & KPI Discovery"
+        ],
+        "ai_reasoning_guidance": [
+          "Distinguish service deliverables from business outcomes.",
+          "Identify whether the customer is buying expertise, execution capacity, or a measurable outcome.",
+          "Investigate the cost of current internal and external alternatives.",
+          "Identify customer dependencies required to realize value.",
+          "Connect service scope to measurable outcome indicators."
+        ],
+        "do_not_assume": [
+          "That service delivery guarantees business outcomes.",
+          "That all external expenditure can be eliminated.",
+          "That knowledge transfer automatically creates organizational capability.",
+          "That project completion is equivalent to benefit realization."
+        ]
+      },
+      {
+        "profile_id": "RMI_SEM_03",
+        "motion_id": "RM03_Digital_Transformation_OT",
+        "motion_name": "Digital Transformation OT",
+        "definition": "Commercial engagement involving digital transformation of operational technology, industrial systems, connected operations, industrial data, automation, or operational intelligence.",
+        "typical_commercial_context": [
+          "Industrial digital transformation",
+          "Operational technology modernization",
+          "Industrial IoT deployment",
+          "Connected asset programs",
+          "Operational analytics",
+          "Industrial AI implementation",
+          "Production and maintenance optimization"
+        ],
+        "customer_objectives": [
+          "Improve asset performance",
+          "Increase production efficiency",
+          "Reduce unplanned downtime",
+          "Improve operational reliability",
+          "Optimize maintenance",
+          "Reduce energy consumption",
+          "Improve operational visibility",
+          "Strengthen operational resilience"
+        ],
+        "value_engineering_emphasis": [
+          "Asset performance",
+          "Operational reliability",
+          "Production efficiency",
+          "Equipment availability",
+          "Maintenance optimization",
+          "Energy and resource efficiency",
+          "Operational visibility",
+          "Safety and sustainability"
+        ],
+        "discovery_priorities": [
+          "Operational processes",
+          "Asset and equipment performance",
+          "Production constraints",
+          "Unplanned downtime",
+          "Maintenance processes",
+          "Existing OT and IT architecture",
+          "Industrial data availability",
+          "Operational control and visibility",
+          "Organizational and operational readiness"
+        ],
+        "evidence_expectations": [
+          "Production performance records",
+          "Asset availability data",
+          "Downtime records",
+          "Maintenance history",
+          "Mean time between failures",
+          "Mean time to repair",
+          "Energy consumption data",
+          "Production cost data",
+          "Asset utilization",
+          "OT and IT architecture documentation",
+          "Documented solution capabilities"
+        ],
+        "potential_value_dimensions": [
+          "VE-D01",
+          "VE-D02",
+          "VE-D03",
+          "VE-D06",
+          "VE-D07",
+          "VE-D08"
+        ],
+        "financial_analysis_guidance": [
+          "Include hardware, software, infrastructure, and integration investment.",
+          "Include implementation, commissioning, and change-management costs.",
+          "Include production disruption during deployment where relevant.",
+          "Calculate downtime value using recoverable production, saleability, demand, and contribution margin.",
+          "Separate maintenance cost reduction from productivity improvement.",
+          "Distinguish energy savings from non-financial sustainability benefits.",
+          "Model asset lifecycle extension separately from permanent capital expenditure avoidance.",
+          "Include benefit ramp and operational adoption dependencies."
+        ],
+        "common_risks": [
+          "OT and IT integration complexity",
+          "Operational disruption during deployment",
+          "Insufficient historical data",
+          "Poor instrumentation or data quality",
+          "Cybersecurity concerns",
+          "Low operational adoption",
+          "Overestimated recoverable production",
+          "Unclear responsibility for benefit realization"
+        ],
+        "recommended_workshop_emphasis": [
+          "Business Context Discovery",
+          "Business Problem Discovery",
+          "Root Cause Investigation",
+          "Business Impact Assessment",
+          "Value Driver Discovery",
+          "Baseline & KPI Discovery"
+        ],
+        "ai_reasoning_guidance": [
+          "Investigate actual operating conditions and constraints.",
+          "Connect technical capabilities to operational improvement mechanisms.",
+          "Distinguish reduced downtime from financially recoverable production.",
+          "Identify dependencies involving data, instrumentation, integration, and adoption.",
+          "Require customer evidence for baseline operating performance.",
+          "Avoid treating potential technical improvement as guaranteed financial benefit."
+        ],
+        "do_not_assume": [
+          "That all reduced downtime creates incremental revenue.",
+          "That all production capacity can be sold.",
+          "That predictive maintenance eliminates all unplanned failures.",
+          "That improved asset availability automatically creates cost savings.",
+          "That operational data availability guarantees operational improvement."
+        ]
+      },
+      {
+        "profile_id": "RMI_SEM_04",
+        "motion_id": "RM04_Engineering_Project_Solutions",
+        "motion_name": "Engineering Project Solutions",
+        "definition": "Commercial engagement involving engineering systems, engineered equipment, EPC solutions, complex technical projects, or project-based engineering deliverables.",
+        "typical_commercial_context": [
+          "Engineering projects",
+          "EPC projects",
+          "Engineered equipment and systems",
+          "Complex technical solutions",
+          "Capital project delivery",
+          "Engineering design and execution"
+        ],
+        "customer_objectives": [
+          "Improve engineering productivity",
+          "Deliver projects on schedule",
+          "Improve technical compliance",
+          "Reduce engineering rework",
+          "Improve project execution",
+          "Reduce lifecycle costs",
+          "Reduce project risk"
+        ],
+        "value_engineering_emphasis": [
+          "Engineering productivity",
+          "Project execution performance",
+          "Technical compliance",
+          "Design efficiency",
+          "Schedule performance",
+          "Project risk reduction",
+          "Lifecycle cost optimization"
+        ],
+        "discovery_priorities": [
+          "Project objectives and scope",
+          "Engineering processes",
+          "Technical requirements",
+          "Project schedule",
+          "Design quality",
+          "Engineering changes and rework",
+          "Resource utilization",
+          "Execution risks",
+          "Commissioning and handover requirements"
+        ],
+        "evidence_expectations": [
+          "Project scope documentation",
+          "Engineering workload data",
+          "Project schedules",
+          "Engineering change records",
+          "Rework and nonconformance records",
+          "Project cost reports",
+          "Resource utilization data",
+          "Technical specifications",
+          "Commissioning requirements",
+          "Lifecycle operating assumptions"
+        ],
+        "potential_value_dimensions": [
+          "VE-D01",
+          "VE-D02",
+          "VE-D03",
+          "VE-D05",
+          "VE-D06",
+          "VE-D08"
+        ],
+        "financial_analysis_guidance": [
+          "Include equipment and system investment.",
+          "Include engineering, installation, commissioning, and project-management costs.",
+          "Quantify reduced rework using actual engineering or project cost data.",
+          "Model schedule acceleration only where the economic consequence is identifiable.",
+          "Distinguish project cost savings from deferred expenditure.",
+          "Include lifecycle operating and maintenance costs.",
+          "Identify dependencies between design changes, project schedules, and downstream operating benefits."
+        ],
+        "common_risks": [
+          "Scope changes",
+          "Technical specification ambiguity",
+          "Engineering rework",
+          "Project schedule slippage",
+          "Integration and commissioning risk",
+          "Unclear acceptance criteria",
+          "Uncertain lifecycle cost assumptions"
+        ],
+        "recommended_workshop_emphasis": [
+          "Business Context Discovery",
+          "Business Problem Discovery",
+          "Root Cause Investigation",
+          "Business Impact Assessment",
+          "Value Driver Discovery",
+          "Baseline & KPI Discovery"
+        ],
+        "ai_reasoning_guidance": [
+          "Distinguish engineering deliverables from operational outcomes.",
+          "Investigate project execution and lifecycle impacts.",
+          "Identify technical and schedule dependencies.",
+          "Require evidence for rework, delay, and cost assumptions.",
+          "Separate one-time project savings from recurring operating benefits."
+        ],
+        "do_not_assume": [
+          "That engineering efficiency automatically reduces total project duration.",
+          "That every avoided delay creates a directly measurable financial benefit.",
+          "That deferred capital expenditure is permanently avoided.",
+          "That technical compliance guarantees operating performance."
+        ]
+      },
+      {
+        "profile_id": "RMI_SEM_05",
+        "motion_id": "RM05_Project_Procurement",
+        "motion_name": "Project Procurement",
+        "definition": "Commercial engagement involving products, equipment, systems, or services acquired through formal procurement, tendering, specification, or project purchasing processes.",
+        "typical_commercial_context": [
+          "Formal procurement",
+          "Competitive tendering",
+          "Capital equipment purchasing",
+          "Project purchasing",
+          "Technical specification evaluation",
+          "Supplier selection"
+        ],
+        "customer_objectives": [
+          "Meet technical requirements",
+          "Select a suitable supplier",
+          "Optimize acquisition cost",
+          "Reduce lifecycle expenditure",
+          "Improve equipment reliability",
+          "Reduce procurement and delivery risks"
+        ],
+        "value_engineering_emphasis": [
+          "Specification compliance",
+          "Total cost of ownership",
+          "Lifecycle value",
+          "Procurement efficiency",
+          "Operating cost",
+          "Technical performance",
+          "Reliability and maintainability",
+          "Risk-adjusted commercial value"
+        ],
+        "discovery_priorities": [
+          "Procurement objectives",
+          "Technical specifications",
+          "Evaluation criteria",
+          "Purchasing process",
+          "Budget and approval status",
+          "Existing supplier performance",
+          "Installation requirements",
+          "Operating requirements",
+          "Lifecycle expectations"
+        ],
+        "evidence_expectations": [
+          "Procurement specifications",
+          "Tender documentation",
+          "Technical compliance matrix",
+          "Supplier evaluation criteria",
+          "Acquisition price",
+          "Installation costs",
+          "Maintenance requirements",
+          "Operating cost estimates",
+          "Warranty and service conditions",
+          "Lifecycle replacement assumptions"
+        ],
+        "potential_value_dimensions": [
+          "VE-D02",
+          "VE-D03",
+          "VE-D05",
+          "VE-D06",
+          "VE-D07"
+        ],
+        "financial_analysis_guidance": [
+          "Use total cost of ownership rather than purchase price alone.",
+          "Include acquisition, installation, commissioning, and operating costs.",
+          "Include maintenance, consumables, energy, and spare parts.",
+          "Compare alternatives using consistent operating assumptions.",
+          "Model lifecycle replacement and disposal costs where relevant.",
+          "Separate purchase-price savings from recurring operating savings.",
+          "Identify the financial effect of reliability and downtime where evidence exists."
+        ],
+        "common_risks": [
+          "Lowest-price purchasing bias",
+          "Incomplete lifecycle cost information",
+          "Specification ambiguity",
+          "Unverified supplier performance claims",
+          "Installation and commissioning delays",
+          "Maintenance cost uncertainty",
+          "Insufficient consideration of operating conditions"
+        ],
+        "recommended_workshop_emphasis": [
+          "Business Context Discovery",
+          "Business Problem Discovery",
+          "Business Impact Assessment",
+          "Value Driver Discovery",
+          "Baseline & KPI Discovery"
+        ],
+        "ai_reasoning_guidance": [
+          "Evaluate value over the expected operating lifecycle.",
+          "Distinguish technical compliance from economic value.",
+          "Compare alternatives using consistent boundaries and assumptions.",
+          "Identify acquisition, operating, maintenance, and lifecycle costs.",
+          "Require documented evidence for supplier performance and cost claims."
+        ],
+        "do_not_assume": [
+          "That the lowest purchase price represents the best economic choice.",
+          "That supplier performance claims are verified customer outcomes.",
+          "That projected maintenance savings will necessarily be realized.",
+          "That lifecycle costs are comparable when assumptions differ."
+        ]
+      },
+      {
+        "profile_id": "RMI_SEM_06",
+        "motion_id": "RM06_Generic_Solution_Selling",
+        "motion_name": "Generic Solution Selling",
+        "definition": "Commercial engagement that does not clearly fit the other approved Solution Engagement Motion categories.",
+        "typical_commercial_context": [
+          "General business solution selling",
+          "Multi-component solutions",
+          "Mixed commercial engagements",
+          "Solutions with no dominant engagement model"
+        ],
+        "customer_objectives": [
+          "Resolve business problems",
+          "Improve operational performance",
+          "Reduce costs",
+          "Increase revenue",
+          "Reduce risk",
+          "Achieve strategic objectives"
+        ],
+        "value_engineering_emphasis": [
+          "Customer business problems",
+          "Root causes",
+          "Business impacts",
+          "Solution relevance",
+          "Business outcomes",
+          "Quantified value",
+          "Investment justification"
+        ],
+        "discovery_priorities": [
+          "Customer business context",
+          "Business problems",
+          "Root causes",
+          "Business impact",
+          "Existing processes and solutions",
+          "Proposed solution capabilities",
+          "Customer objectives",
+          "Success criteria"
+        ],
+        "evidence_expectations": [
+          "Customer business information",
+          "Current operating data",
+          "Business problem evidence",
+          "Root cause evidence",
+          "Financial impact information",
+          "Baseline KPIs",
+          "Documented solution capabilities",
+          "Investment and operating cost information"
+        ],
+        "potential_value_dimensions": [
+          "VE-D01",
+          "VE-D02",
+          "VE-D03",
+          "VE-D04",
+          "VE-D05",
+          "VE-D06",
+          "VE-D07",
+          "VE-D08"
+        ],
+        "financial_analysis_guidance": [
+          "Select financial methods based on identified value drivers.",
+          "Use customer-specific baseline information.",
+          "Distinguish recurring benefits from one-time benefits.",
+          "Include all relevant investment and operating costs.",
+          "Apply the financial calculation rules configuration.",
+          "Avoid imposing a financial model based solely on the commercial category."
+        ],
+        "common_risks": [
+          "Insufficient business context",
+          "Unclear solution-to-problem alignment",
+          "Unvalidated value hypotheses",
+          "Incomplete baseline information",
+          "Unsupported financial assumptions",
+          "Unclear success criteria"
+        ],
+        "recommended_workshop_emphasis": [
+          "Business Context Discovery",
+          "Business Problem Discovery",
+          "Root Cause Investigation",
+          "Business Impact Assessment",
+          "Value Driver Discovery",
+          "Baseline & KPI Discovery"
+        ],
+        "ai_reasoning_guidance": [
+          "Start with customer business problems rather than a presumed solution-value pattern.",
+          "Identify the most relevant analytical dimensions from actual evidence.",
+          "Use the universal VE methodology.",
+          "Select financial calculation methods based on validated value drivers."
+        ],
+        "do_not_assume": [
+          "That a generic selling motion implies a generic customer problem.",
+          "That all value dimensions are relevant.",
+          "That a financial benefit exists before evidence and assumptions are established."
+        ]
+      }
+    ]
+  },
+  "customer_growth_motion_intelligence": {
+    "profiles": [
+      {
+        "profile_id": "RMI_CGM_01",
+        "motion_id": "CGM01",
+        "motion_name": "New Customer Acquisition",
+        "definition": "Establishing a new commercial relationship with a customer that has not previously purchased from the relevant RevOS account boundary.",
+        "relationship_context": "New commercial relationship.",
+        "commercial_objectives": [
+          "Win a new customer",
+          "Establish business relevance",
+          "Demonstrate solution value",
+          "Build investment confidence",
+          "Reduce adoption and implementation concerns"
+        ],
+        "value_engineering_emphasis": [
+          "Customer business understanding",
+          "Business problem discovery",
+          "Solution relevance",
+          "Credible value hypotheses",
+          "Investment justification",
+          "Risk reduction"
+        ],
+        "discovery_priorities": [
+          "Customer business objectives",
+          "Current operating environment",
+          "Existing solutions and alternatives",
+          "Business problems",
+          "Root causes",
+          "Business impacts",
+          "Decision criteria",
+          "Investment priorities",
+          "Expected outcomes"
+        ],
+        "evidence_expectations": [
+          "Customer-reported business problems",
+          "Current operating data",
+          "Baseline KPIs",
+          "Existing solution costs",
+          "Business impact information",
+          "Decision criteria",
+          "Documented solution capabilities",
+          "Customer-confirmed expected outcomes"
+        ],
+        "potential_value_dimensions": [
+          "VE-D01",
+          "VE-D02",
+          "VE-D03",
+          "VE-D04",
+          "VE-D05",
+          "VE-D06",
+          "VE-D07",
+          "VE-D08"
+        ],
+        "financial_analysis_guidance": [
+          "Build an initial customer-specific investment case.",
+          "Include implementation and deployment costs.",
+          "Include recurring operating costs.",
+          "Establish the without-solution baseline.",
+          "Model expected benefit realization timing.",
+          "Evaluate affordability and investment justification.",
+          "Calculate ROI, NPV, IRR, and payback where appropriate."
+        ],
+        "common_risks": [
+          "Insufficient customer understanding",
+          "Unvalidated problem assumptions",
+          "Weak baseline information",
+          "Unclear investment ownership",
+          "Implementation concerns",
+          "Uncertain adoption",
+          "Unproven value hypotheses"
+        ],
+        "recommended_workshop_emphasis": [
+          "Business Context Discovery",
+          "Business Problem Discovery",
+          "Root Cause Investigation",
+          "Business Impact Assessment",
+          "Value Driver Discovery",
+          "Baseline & KPI Discovery"
+        ],
+        "ai_reasoning_guidance": [
+          "Do not assume the customer has the same problems as other customers in the segment.",
+          "Establish the customer's current state before constructing a value hypothesis.",
+          "Separate customer-confirmed needs from seller-proposed value.",
+          "Identify the evidence required to support an investment decision."
+        ],
+        "do_not_assume": [
+          "That industry-level problems apply to this customer.",
+          "That competitor outcomes are transferable without adjustment.",
+          "That proposed benefits will be achieved automatically."
+        ]
+      },
+      {
+        "profile_id": "RMI_CGM_02",
+        "motion_id": "CGM02",
+        "motion_name": "Existing Customer Expansion",
+        "definition": "Expanding an existing commercial relationship through additional solutions, users, sites, deployments, scopes, or use cases.",
+        "relationship_context": "Existing active customer relationship.",
+        "commercial_objectives": [
+          "Expand customer value",
+          "Increase solution adoption",
+          "Extend deployment",
+          "Address additional business problems",
+          "Increase commercial scope",
+          "Replicate successful outcomes"
+        ],
+        "approved_subtypes": [
+          {
+            "subtype_id": "CGM02-S01",
+            "subtype_name": "Cross-Selling",
+            "description": "Introducing an additional solution or product to an existing customer."
+          },
+          {
+            "subtype_id": "CGM02-S02",
+            "subtype_name": "Upselling",
+            "description": "Moving an existing customer to a higher-value solution, edition, capacity, or service level."
+          },
+          {
+            "subtype_id": "CGM02-S03",
+            "subtype_name": "Deployment Expansion",
+            "description": "Extending an existing solution to additional users, sites, facilities, or organizational units."
+          },
+          {
+            "subtype_id": "CGM02-S04",
+            "subtype_name": "Scope Expansion",
+            "description": "Increasing the scope or coverage of an existing solution or service engagement."
+          },
+          {
+            "subtype_id": "CGM02-S05",
+            "subtype_name": "New Use Case Expansion",
+            "description": "Applying existing or additional solution capabilities to new customer business problems or use cases."
+          }
+        ],
+        "value_engineering_emphasis": [
+          "Additional business value",
+          "Existing solution performance",
+          "Replication of proven outcomes",
+          "New business problems",
+          "Incremental value creation",
+          "Scaling economics",
+          "Additional solution utilization"
+        ],
+        "discovery_priorities": [
+          "Existing solution performance",
+          "Previously achieved outcomes",
+          "Current adoption and utilization",
+          "Unaddressed business problems",
+          "Additional sites and teams",
+          "New use cases",
+          "Incremental implementation requirements",
+          "Additional investment",
+          "Incremental expected benefits"
+        ],
+        "evidence_expectations": [
+          "Existing deployment information",
+          "Historical baseline KPIs",
+          "Measured realized benefits",
+          "Current solution utilization",
+          "Customer feedback",
+          "Additional business problem evidence",
+          "Incremental deployment costs",
+          "Additional operating costs",
+          "Evidence supporting replication assumptions"
+        ],
+        "potential_value_dimensions": [
+          "VE-D01",
+          "VE-D02",
+          "VE-D03",
+          "VE-D04",
+          "VE-D05",
+          "VE-D06",
+          "VE-D07",
+          "VE-D08"
+        ],
+        "financial_analysis_guidance": [
+          "Develop an incremental business case.",
+          "Separate existing realized benefits from additional projected benefits.",
+          "Include only incremental investment and relevant additional costs.",
+          "Evaluate marginal ROI and payback.",
+          "Account for additional operating expenditure.",
+          "Use proven outcomes as supporting evidence but validate transferability.",
+          "Avoid counting previously realized benefits again.",
+          "Model replication and scaling assumptions explicitly."
+        ],
+        "common_risks": [
+          "Assuming existing results can be replicated without adjustment",
+          "Double-counting existing benefits",
+          "Underestimating additional implementation costs",
+          "Overestimating adoption",
+          "Insufficient evidence for new use cases",
+          "Ignoring additional operating costs"
+        ],
+        "recommended_workshop_emphasis": [
+          "Business Context Discovery",
+          "Business Problem Discovery",
+          "Business Impact Assessment",
+          "Value Driver Discovery",
+          "Baseline & KPI Discovery"
+        ],
+        "ai_reasoning_guidance": [
+          "Use historical customer outcomes as evidence only for the scope they actually support.",
+          "Identify the incremental value opportunity.",
+          "Distinguish expansion value from existing contract value.",
+          "Assess whether historical benefits can reasonably be replicated.",
+          "Build a separate financial case for the additional scope."
+        ],
+        "do_not_assume": [
+          "That existing deployment benefits will automatically scale.",
+          "That the original investment should be counted again.",
+          "That existing realized benefits are incremental benefits.",
+          "That additional deployment has no additional operating cost."
+        ]
+      },
+      {
+        "profile_id": "RMI_CGM_03",
+        "motion_id": "CGM03",
+        "motion_name": "Renewal & Retention",
+        "definition": "Maintaining an existing commercial relationship through contract renewal, subscription renewal, service continuation, or customer retention intervention.",
+        "relationship_context": "Existing customer with an active or renewable commercial relationship.",
+        "commercial_objectives": [
+          "Retain the customer",
+          "Secure contract or subscription renewal",
+          "Demonstrate realized value",
+          "Address value gaps",
+          "Maintain business relevance",
+          "Support future customer outcomes"
+        ],
+        "approved_subtypes": [
+          {
+            "subtype_id": "CGM03-S01",
+            "subtype_name": "Standard Renewal",
+            "description": "Renewing the existing commercial arrangement without a material expansion objective."
+          },
+          {
+            "subtype_id": "CGM03-S02",
+            "subtype_name": "Renewal with Expansion",
+            "description": "Renewing the existing commercial arrangement while adding incremental scope or value."
+          },
+          {
+            "subtype_id": "CGM03-S03",
+            "subtype_name": "At-Risk Renewal",
+            "description": "Renewal where customer dissatisfaction, weak adoption, insufficient realized value, or competitive pressure threatens retention."
+          }
+        ],
+        "value_engineering_emphasis": [
+          "Demonstrated value realization",
+          "Actual versus expected outcomes",
+          "Customer adoption",
+          "Business relevance",
+          "Value gaps",
+          "Continued operational improvement",
+          "Retention justification"
+        ],
+        "discovery_priorities": [
+          "Original business objectives",
+          "Actual performance against baseline",
+          "Benefits already realized",
+          "Solution adoption and utilization",
+          "Unresolved business problems",
+          "Customer satisfaction and concerns",
+          "Future operating priorities",
+          "Renewal decision criteria",
+          "Potential additional value"
+        ],
+        "evidence_expectations": [
+          "Original business case",
+          "Historical baseline KPIs",
+          "Actual performance data",
+          "Measured benefits",
+          "Adoption and utilization records",
+          "Customer feedback",
+          "Service performance",
+          "Unresolved issues",
+          "Future business objectives"
+        ],
+        "potential_value_dimensions": [
+          "VE-D01",
+          "VE-D02",
+          "VE-D03",
+          "VE-D04",
+          "VE-D05",
+          "VE-D06",
+          "VE-D07",
+          "VE-D08"
+        ],
+        "financial_analysis_guidance": [
+          "Compare actual benefits with original projections.",
+          "Separate historical realized benefits from future-period benefits.",
+          "Include renewal and subscription costs.",
+          "Include incremental operating and support costs.",
+          "Quantify remaining potential value only where supportable.",
+          "Avoid presenting historical benefits as newly generated future benefits.",
+          "For renewal with expansion, separate renewal economics from incremental expansion economics.",
+          "For at-risk renewal, evaluate the financial consequences of retention and non-retention scenarios where evidence permits."
+        ],
+        "common_risks": [
+          "Insufficient proof of realized value",
+          "Low solution adoption",
+          "Unresolved customer concerns",
+          "Unmet expectations",
+          "Competitive displacement",
+          "Weak executive sponsorship",
+          "Overstated historical benefits"
+        ],
+        "recommended_workshop_emphasis": [
+          "Business Context Discovery",
+          "Business Impact Assessment",
+          "Value Driver Discovery",
+          "Baseline & KPI Discovery"
+        ],
+        "ai_reasoning_guidance": [
+          "Prioritize actual realized outcomes over projected benefits.",
+          "Compare original objectives with current performance.",
+          "Identify value gaps and their root causes.",
+          "Distinguish renewal value from expansion value.",
+          "For at-risk renewals, investigate the reasons for dissatisfaction before proposing additional benefits."
+        ],
+        "do_not_assume": [
+          "That previously projected benefits have been realized.",
+          "That historical benefits can be counted again in the next financial period.",
+          "That renewal automatically implies customer satisfaction.",
+          "That expansion is the primary objective of every renewal."
+        ]
+      },
+      {
+        "profile_id": "RMI_CGM_04",
+        "motion_id": "CGM04",
+        "motion_name": "Customer Win-Back / Reactivation",
+        "definition": "Re-establishing a commercial relationship with a former inactive or terminated customer.",
+        "relationship_context": "Former customer relationship that is inactive, discontinued, or terminated.",
+        "commercial_objectives": [
+          "Re-establish customer engagement",
+          "Address previous dissatisfaction",
+          "Demonstrate changed value",
+          "Resolve previous delivery or performance issues",
+          "Rebuild customer confidence",
+          "Establish a credible new business case"
+        ],
+        "value_engineering_emphasis": [
+          "Historical relationship understanding",
+          "Previous business outcomes",
+          "Root causes of disengagement",
+          "Changed customer circumstances",
+          "New business problems",
+          "Credible new value",
+          "Risk reduction"
+        ],
+        "discovery_priorities": [
+          "Previous customer relationship",
+          "Reason for disengagement",
+          "Historical solution performance",
+          "Unresolved problems",
+          "Previous implementation or service issues",
+          "Changes in customer strategy",
+          "Changes in operating environment",
+          "New business requirements",
+          "Competitive alternatives",
+          "Conditions for re-engagement"
+        ],
+        "evidence_expectations": [
+          "Historical customer records",
+          "Previous contract information",
+          "Historical solution performance",
+          "Previous customer feedback",
+          "Documented reasons for termination or inactivity",
+          "Current customer business information",
+          "New business problem evidence",
+          "Current solution capabilities",
+          "Updated baseline information"
+        ],
+        "potential_value_dimensions": [
+          "VE-D01",
+          "VE-D02",
+          "VE-D03",
+          "VE-D04",
+          "VE-D05",
+          "VE-D06",
+          "VE-D07",
+          "VE-D08"
+        ],
+        "financial_analysis_guidance": [
+          "Build a new business case using the current customer baseline.",
+          "Include reactivation and implementation costs.",
+          "Include remediation costs where previous problems must be resolved.",
+          "Revalidate historical benefit assumptions.",
+          "Do not reuse previous benefits without confirming their relevance.",
+          "Include switching and transition costs where applicable.",
+          "Model new benefit realization timing and adoption dependencies."
+        ],
+        "common_risks": [
+          "Unresolved historical dissatisfaction",
+          "Repeated delivery problems",
+          "Changed customer requirements",
+          "Competitive displacement",
+          "Outdated historical assumptions",
+          "Insufficient customer trust",
+          "Unclear re-engagement conditions"
+        ],
+        "recommended_workshop_emphasis": [
+          "Business Context Discovery",
+          "Business Problem Discovery",
+          "Root Cause Investigation",
+          "Business Impact Assessment",
+          "Value Driver Discovery",
+          "Baseline & KPI Discovery"
+        ],
+        "ai_reasoning_guidance": [
+          "Investigate the historical reason for disengagement.",
+          "Distinguish previous customer experience from current customer circumstances.",
+          "Identify what has changed since the previous relationship.",
+          "Validate whether previous problems have been resolved.",
+          "Build a new value hypothesis from current evidence."
+        ],
+        "do_not_assume": [
+          "That historical customer needs remain unchanged.",
+          "That previous solution benefits remain achievable.",
+          "That previous dissatisfaction has been resolved.",
+          "That historical commercial terms remain appropriate."
+        ]
+      }
+    ]
+  },
+  "intelligence_resolution": {
+    "resolution_id": "VE_REVENUE_MOTION_INTELLIGENCE_RESOLUTION",
+    "description": "Combines the selected Solution Engagement Motion and Customer Growth Motion profiles into project-specific commercial intelligence.",
+    "required_inputs": [
+      "solution_engagement_motion_id",
+      "customer_growth_motion_id"
+    ],
+    "optional_inputs": [
+      "customer_growth_motion_subtype_id",
+      "customer_business_segment_id",
+      "solution_category_id",
+      "actual_proposed_solution",
+      "solution_capability_profile_id",
+      "customer_opportunity_context"
+    ],
+    "resolution_sequence": [
+      "Load universal VE methodology context.",
+      "Resolve Solution Engagement Motion profile.",
+      "Resolve Customer Growth Motion profile.",
+      "Resolve Customer Growth Motion subtype when supplied.",
+      "Retrieve Customer Business Segment intelligence.",
+      "Retrieve Solution Category intelligence.",
+      "Retrieve actual proposed solution and capability information.",
+      "Combine relevant contextual guidance.",
+      "Generate project-specific discovery priorities.",
+      "Generate evidence expectations.",
+      "Recommend relevant VE analytical dimensions.",
+      "Prepare contextual intelligence for specialized AI reasoning components."
+    ],
+    "combination_rules": [
+      "The two Revenue Motion dimensions remain independently classified.",
+      "The selected profiles are combined dynamically.",
+      "No exhaustive manually maintained combination matrix is required.",
+      "A missing subtype does not prevent intelligence resolution.",
+      "A missing or undetermined classification must not be inferred automatically.",
+      "Conflicting contextual information must be surfaced for user review."
+    ],
+    "example_combinations": [
+      {
+        "combination_id": "RMI_EXAMPLE_001",
+        "solution_engagement_motion_id": "RM01_Digital_Solution_Selling",
+        "customer_growth_motion_id": "CGM02",
+        "customer_growth_motion_subtype_id": "CGM02-S05",
+        "interpretation": "Digital Solution Selling combined with Existing Customer Expansion through New Use Case Expansion.",
+        "discovery_emphasis": [
+          "Existing solution performance",
+          "Current adoption",
+          "New business problems",
+          "New use case requirements",
+          "Incremental implementation costs",
+          "Incremental benefits",
+          "Replication and scaling assumptions"
+        ],
+        "financial_emphasis": [
+          "Incremental investment",
+          "Incremental operating costs",
+          "Marginal ROI",
+          "Marginal payback",
+          "Avoidance of double-counting historical benefits"
+        ]
+      },
+      {
+        "combination_id": "RMI_EXAMPLE_002",
+        "solution_engagement_motion_id": "RM05_Project_Procurement",
+        "customer_growth_motion_id": "CGM01",
+        "interpretation": "Project Procurement combined with New Customer Acquisition.",
+        "discovery_emphasis": [
+          "Technical requirements",
+          "Procurement specifications",
+          "Evaluation criteria",
+          "Acquisition investment",
+          "Lifecycle operating costs",
+          "Supplier performance requirements"
+        ],
+        "financial_emphasis": [
+          "Total cost of ownership",
+          "Acquisition cost",
+          "Installation cost",
+          "Operating expenditure",
+          "Maintenance cost",
+          "Lifecycle replacement"
+        ]
+      },
+      {
+        "combination_id": "RMI_EXAMPLE_003",
+        "solution_engagement_motion_id": "RM03_Digital_Transformation_OT",
+        "customer_growth_motion_id": "CGM03",
+        "customer_growth_motion_subtype_id": "CGM03-S03",
+        "interpretation": "Digital Transformation OT combined with an At-Risk Renewal.",
+        "discovery_emphasis": [
+          "Actual operational performance",
+          "Previously realized benefits",
+          "Operational adoption",
+          "Unresolved problems",
+          "Customer dissatisfaction",
+          "Future operating requirements"
+        ],
+        "financial_emphasis": [
+          "Actual versus projected benefits",
+          "Remaining future value",
+          "Renewal costs",
+          "Remediation costs",
+          "Retention scenario analysis"
+        ]
+      }
+    ]
+  },
+  "ve_dimension_guidance": {
+    "framework_id": "VE_DIMENSIONS_FRAMEWORK",
+    "framework_version": "1.0",
+    "dimension_references": [
+      "VE-D01",
+      "VE-D02",
+      "VE-D03",
+      "VE-D04",
+      "VE-D05",
+      "VE-D06",
+      "VE-D07",
+      "VE-D08"
+    ],
+    "application_rules": [
+      "Revenue Motion intelligence may influence dimension priority.",
+      "Dimension relevance must also consider customer business segment and solution category.",
+      "The AI may recommend dimensions but must not force all dimensions into every project.",
+      "The user may confirm, modify, or exclude recommended dimensions.",
+      "A recommended dimension does not constitute evidence of a customer problem or value opportunity."
+    ]
+  },
+  "ai_reasoning_governance": {
+    "permitted_uses": [
+      "Adapt discovery questions.",
+      "Prioritize workshop topics.",
+      "Identify relevant evidence requirements.",
+      "Suggest potential value dimensions.",
+      "Identify financial analysis considerations.",
+      "Interpret customer answers in commercial context.",
+      "Identify potential commercial risks.",
+      "Generate follow-up questions.",
+      "Adapt business-case emphasis."
+    ],
+    "prohibited_uses": [
+      "Treat generic motion intelligence as customer-specific evidence.",
+      "Assume a potential value driver exists without customer evidence.",
+      "Assume a financial benefit has been achieved.",
+      "Infer actual solution capabilities from a motion category.",
+      "Automatically change user-confirmed classifications.",
+      "Generate unsupported financial benefits.",
+      "Treat recommended discovery priorities as validated findings."
+    ],
+    "evidence_provenance_requirements": [
+      "Customer-verified evidence",
+      "Customer-reported information",
+      "User-confirmed project information",
+      "Documented solution capabilities",
+      "User assumptions",
+      "External benchmarks with sources",
+      "General contextual intelligence",
+      "AI-generated hypotheses"
+    ],
+    "output_requirements": [
+      "Identify the Revenue Motion profiles used.",
+      "Separate contextual guidance from customer evidence.",
+      "Identify material assumptions.",
+      "Identify missing evidence.",
+      "Explain why a discovery topic is recommended.",
+      "Require user review for material conclusions."
+    ]
+  },
+  "configuration_governance": {
+    "identifier_policy": {
+      "preserve_existing_solution_engagement_motion_ids": true,
+      "solution_engagement_motion_ids": [
+        "RM01_Digital_Solution_Selling",
+        "RM02_Professional_Solution_Services",
+        "RM03_Digital_Transformation_OT",
+        "RM04_Engineering_Project_Solutions",
+        "RM05_Project_Procurement",
+        "RM06_Generic_Solution_Selling"
+      ],
+      "customer_growth_motion_ids_are_separate": true,
+      "automatic_identifier_replacement_prohibited": true
+    },
+    "classification_governance": {
+      "automatic_reclassification": false,
+      "user_confirmation_required": true,
+      "allow_not_yet_determined": true,
+      "allow_subtype_to_remain_empty": true
+    },
+    "versioning": {
+      "configuration_version_required": true,
+      "project_context_snapshot_required": true,
+      "historical_analysis_preservation_required": true,
+      "configuration_changes_must_not_silently_rewrite_historical_snapshots": true
+    },
+    "data_scope": {
+      "configuration_is_global_reference_data": true,
+      "customer_specific_evidence_stored_in_project_data": true,
+      "organization_specific_customization_of_global_taxonomy": false
+    }
+  }
+}

@@ -1,0 +1,882 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Flag,
+  Lightbulb,
+  Loader2,
+  Plus,
+  Printer,
+  Sparkles,
+  Trash2
+} from 'lucide-react';
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
+} from 'recharts';
+import {
+  VE_REALIZATION_PHASES,
+  valueEngineeringService
+} from '../services/valueEngineeringService';
+import type {
+  VEProjectDetailPayload,
+  VERealizationActivityStatus,
+  VEWorkspaceSection
+} from '../types';
+
+export interface VEValueRealizationViewProps {
+  detail: VEProjectDetailPayload;
+  organizationId: string | null;
+  onRefreshProject: () => Promise<void>;
+  onNavigateSection: (section: VEWorkspaceSection) => void;
+  onNotice: (message: string) => void;
+  onError: (message: string) => void;
+}
+
+interface VERealizationInsightsPayload {
+  realization_summary?: string;
+  variance_assessment?: string;
+  recommended_activities?: Array<{
+    phase: string;
+    activity_name: string;
+    activity_description: string;
+    suggested_owner_role: string;
+    milestone: boolean;
+    measurement_frequency: 'weekly' | 'monthly' | 'quarterly';
+    risks: string[];
+  }>;
+  telemetry_alerts?: string[];
+  optimization_recommendations?: string[];
+}
+
+export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
+  detail,
+  organizationId,
+  onRefreshProject,
+  onNotice,
+  onError
+}) => {
+  const { project, workflow_steps } = detail;
+  const plans = detail.realization_plans || [];
+  const activePlan = detail.latest_realization_plan || plans[0] || null;
+  const activities = detail.realization_activities || [];
+  const measurements = detail.realization_measurements || [];
+  const kpis = detail.baselines_kpis || [];
+  const valueDrivers = detail.value_drivers || [];
+  const businessCases = detail.business_cases || [];
+  const step14 = workflow_steps.find((s) => s.step_number === 14);
+
+  const persistedAiInsights = useMemo(() => {
+    const match = (detail.latest_ai_financial_runs || []).find(
+      (r) => r.reasoning_component_id === 'VE-AI-12' && r.output_status === 'completed'
+    );
+    return (match?.output_payload as VERealizationInsightsPayload | null) || null;
+  }, [detail.latest_ai_financial_runs]);
+
+  const [creatingPlan, setCreatingPlan] = useState(false);
+  const [actEditorOpen, setActEditorOpen] = useState(false);
+  const [actName, setActName] = useState('');
+  const [actDesc, setActDesc] = useState('');
+  const [actPhaseSummary, setActPhaseSummary] = useState(VE_REALIZATION_PHASES[0].title);
+  const [actOwner, setActOwner] = useState('');
+  const [actDueDate, setActDueDate] = useState('');
+  const [actStatus, setActStatus] = useState<VERealizationActivityStatus>('planned');
+  const [actMilestone, setActMilestone] = useState(true);
+  const [actDriverId, setActDriverId] = useState('');
+  const [savingAct, setSavingAct] = useState(false);
+
+  const [measEditorActivityId, setMeasEditorActivityId] = useState<string | null>(null);
+  const [measPeriod, setMeasPeriod] = useState('Month 1');
+  const [measKpiId, setMeasKpiId] = useState('');
+  const [measTarget, setMeasTarget] = useState('');
+  const [measActual, setMeasActual] = useState('');
+  const [measNotes, setMeasNotes] = useState('');
+  const [savingMeas, setSavingMeas] = useState(false);
+  const [updatingStep, setUpdatingStep] = useState(false);
+
+  const [generatingAi12, setGeneratingAi12] = useState(false);
+  const [liveInsights, setLiveInsights] = useState<VERealizationInsightsPayload | null>(null);
+  const [adoptingIdx, setAdoptingIdx] = useState<number | null>(null);
+
+  const activeInsights = liveInsights || persistedAiInsights;
+
+  const varianceChartData = useMemo(() => {
+    return measurements
+      .filter((m) => m.target_value != null || m.actual_value != null)
+      .map((m) => {
+        const target = Number(m.target_value ?? 0);
+        const actual = Number(m.actual_value ?? 0);
+        return {
+          period: m.measurement_period,
+          Target: target,
+          Actual: actual,
+          Variance: m.target_value != null && m.actual_value != null ? Number((actual - target).toFixed(2)) : 0
+        };
+      });
+  }, [measurements]);
+
+  const handleInitPlan = async (): Promise<string | null> => {
+    try {
+      setCreatingPlan(true);
+      const created = await valueEngineeringService.upsertRealizationPlan(
+        {
+          ve_project_id: project.id,
+          business_case_id: businessCases[0]?.id || null,
+          plan_name: `${project.project_name} Value Realization Plan`,
+          plan_status: 'active'
+        },
+        { organizationId }
+      );
+      await onRefreshProject();
+      onNotice('Value Realization Plan created.');
+      return created.id;
+    } catch (err: any) {
+      onError(err?.message || 'Failed to create Value Realization Plan.');
+      return null;
+    } finally {
+      setCreatingPlan(false);
+    }
+  };
+
+  const handleGenerateAiInsights = async () => {
+    try {
+      setGeneratingAi12(true);
+      const res = await valueEngineeringService.generateValueRealizationInsights(project.id, {
+        organizationId
+      });
+      setLiveInsights(res.insights || null);
+      await onRefreshProject();
+      onNotice('VE-AI-12 Value Realization Insights & 5-Phase Roadmap generated.');
+    } catch (err: any) {
+      onError(err?.message || 'Failed to generate VE-AI-12 insights.');
+    } finally {
+      setGeneratingAi12(false);
+    }
+  };
+
+  const handleAdoptSuggestedActivity = async (
+    item: NonNullable<VERealizationInsightsPayload['recommended_activities']>[number],
+    idx: number
+  ) => {
+    try {
+      setAdoptingIdx(idx);
+      let planId = activePlan?.id || null;
+      if (!planId) {
+        planId = await handleInitPlan();
+      }
+      if (!planId) return;
+
+      await valueEngineeringService.upsertRealizationActivity(
+        {
+          ve_project_id: project.id,
+          realization_plan_id: planId,
+          activity_name: item.activity_name,
+          activity_description: item.activity_description || '',
+          process_change_summary: item.phase || VE_REALIZATION_PHASES[0].title,
+          owner_name: item.suggested_owner_role || 'Customer Value Lead',
+          milestone: Boolean(item.milestone),
+          activity_status: 'planned',
+          measurement_frequency: item.measurement_frequency || 'monthly',
+          risks: item.risks || []
+        },
+        { organizationId }
+      );
+      await onRefreshProject();
+      onNotice(`Adopted milestone '${item.activity_name}' into plan.`);
+    } catch (err: any) {
+      onError(err?.message || 'Failed to adopt suggested activity.');
+    } finally {
+      setAdoptingIdx(null);
+    }
+  };
+
+  const handleCreateActivity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePlan?.id || !actName.trim()) {
+      onError('Realization plan and activity name are required.');
+      return;
+    }
+    try {
+      setSavingAct(true);
+      await valueEngineeringService.upsertRealizationActivity(
+        {
+          ve_project_id: project.id,
+          realization_plan_id: activePlan.id,
+          activity_name: actName.trim(),
+          activity_description: actDesc.trim(),
+          process_change_summary: actPhaseSummary,
+          related_value_driver_id: actDriverId || null,
+          owner_name: actOwner.trim(),
+          due_date: actDueDate || null,
+          milestone: actMilestone,
+          activity_status: actStatus
+        },
+        { organizationId }
+      );
+      setActEditorOpen(false);
+      setActName('');
+      setActDesc('');
+      await onRefreshProject();
+      onNotice('Realization milestone / activity added.');
+    } catch (err: any) {
+      onError(err?.message || 'Failed to save activity.');
+    } finally {
+      setSavingAct(false);
+    }
+  };
+
+  const handleDeleteActivity = async (id: string) => {
+    try {
+      await valueEngineeringService.deleteRealizationActivity(project.id, id, { organizationId });
+      await onRefreshProject();
+      onNotice('Activity removed.');
+    } catch (err: any) {
+      onError(err?.message || 'Failed to delete activity.');
+    }
+  };
+
+  const handleSaveMeasurement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!measEditorActivityId || !measPeriod.trim()) {
+      onError('Measurement period is required.');
+      return;
+    }
+    try {
+      setSavingMeas(true);
+      await valueEngineeringService.recordRealizationMeasurement(
+        {
+          ve_project_id: project.id,
+          realization_activity_id: measEditorActivityId,
+          kpi_baseline_id: measKpiId || null,
+          measurement_period: measPeriod.trim(),
+          target_value: measTarget.trim() !== '' ? Number(measTarget) : null,
+          actual_value: measActual.trim() !== '' ? Number(measActual) : null,
+          measurement_notes: measNotes.trim()
+        },
+        { organizationId }
+      );
+      setMeasEditorActivityId(null);
+      setMeasNotes('');
+      await onRefreshProject();
+      onNotice('Actual vs Target measurement recorded.');
+    } catch (err: any) {
+      onError(err?.message || 'Failed to record measurement.');
+    } finally {
+      setSavingMeas(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const headers = ['Date', 'Period', 'Target Value', 'Actual Value', 'Variance', 'Notes'];
+    const rows = measurements.map((m) => {
+      const variance =
+        m.target_value != null && m.actual_value != null ? m.actual_value - m.target_value : '';
+      return [
+        m.measurement_date,
+        `"${m.measurement_period}"`,
+        m.target_value ?? '',
+        m.actual_value ?? '',
+        variance,
+        `"${(m.measurement_notes || '').replace(/"/g, '""')}"`
+      ].join(',');
+    });
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${project.project_name.replace(/\s+/g, '_')}_Value_Realization.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportFullPackageJson = () => {
+    const blob = new Blob([JSON.stringify(detail, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${project.project_name.replace(/\s+/g, '_')}_VE_Complete_Export.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleToggleStep14 = async () => {
+    try {
+      setUpdatingStep(true);
+      const nextStatus = step14?.workflow_status === 'completed' ? 'in_progress' : 'completed';
+      await valueEngineeringService.updateWorkflowStepStatus(
+        {
+          ve_project_id: project.id,
+          step_number: 14,
+          workflow_status: nextStatus
+        },
+        { organizationId }
+      );
+      await onRefreshProject();
+      onNotice(nextStatus === 'completed' ? 'Step 14 marked completed.' : 'Step 14 reopened.');
+    } catch (err: any) {
+      onError(err?.message || 'Failed to update step status.');
+    } finally {
+      setUpdatingStep(false);
+    }
+  };
+
+  const kpiMap = useMemo(() => new Map(kpis.map((k) => [k.id, k.kpi_name])), [kpis]);
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs flex flex-wrap items-start justify-between gap-4 print:hidden">
+        <div className="space-y-1 max-w-2xl">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-600">
+            <Activity className="w-4 h-4" />
+            Step 14 · Value Realization Plan, Telemetry & AI Insights
+          </div>
+          <h2 className="text-xl font-bold text-slate-900">
+            5-Phase Value Realization Roadmap & Telemetry Tracking
+          </h2>
+          <p className="text-sm text-slate-600">
+            Operationalize approved Business Case commitments across Baseline, Deploy, Adopt,
+            Realize, and Optimize phases with ongoing Target vs. Actual KPI auditing.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {!activePlan ? (
+            <button
+              type="button"
+              onClick={() => handleInitPlan()}
+              disabled={creatingPlan}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+            >
+              {creatingPlan ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+              Create Realization Plan
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setActEditorOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Milestone / Activity
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleGenerateAiInsights}
+            disabled={generatingAi12}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50"
+          >
+            {generatingAi12 ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+            VE-AI-12 Realization Insights
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export KPI CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportFullPackageJson}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Full JSON
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            Print
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleStep14}
+            disabled={updatingStep || !activePlan}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border ${
+              step14?.workflow_status === 'completed'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-white text-slate-700 border-slate-300 disabled:opacity-40'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            {step14?.workflow_status === 'completed' ? 'Completed' : 'Mark Step 14 Complete'}
+          </button>
+        </div>
+      </div>
+
+      {/* 5 Standard Realization Phases Architecture */}
+      <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+        {VE_REALIZATION_PHASES.map((phase) => {
+          const count = activities.filter((a) =>
+            (a.process_change_summary || '').includes(phase.title)
+          ).length;
+          return (
+            <div key={phase.id} className="bg-white border border-slate-200 rounded-xl p-4 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900">{phase.title}</span>
+                <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                  {count}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 leading-snug">{phase.focus}</p>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* VE-AI-12 Value Realization Insights & Adoptable 5-Phase Recommendations */}
+      {activeInsights && (
+        <div className="bg-slate-900 text-white rounded-xl p-6 space-y-5 shadow-xs print:hidden">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+              <Sparkles className="w-4 h-4" />
+              VE-AI-12 · 5-Phase Realization Planner & Telemetry Variance Intelligence
+            </div>
+            <span className="text-[11px] text-slate-400">Human confirmation required before committing milestones</span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            {activeInsights.realization_summary && (
+              <div className="bg-slate-800/80 border border-slate-700 rounded-lg p-3.5 space-y-1">
+                <div className="font-bold text-slate-200">Executive Realization Summary</div>
+                <p className="text-slate-300 leading-relaxed">{activeInsights.realization_summary}</p>
+              </div>
+            )}
+            {activeInsights.variance_assessment && (
+              <div className="bg-slate-800/80 border border-slate-700 rounded-lg p-3.5 space-y-1">
+                <div className="font-bold text-slate-200">Target vs. Actual Variance Diagnosis</div>
+                <p className="text-slate-300 leading-relaxed">{activeInsights.variance_assessment}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            {(activeInsights.telemetry_alerts || []).length > 0 && (
+              <div className="bg-amber-950/50 border border-amber-800/60 rounded-lg p-3.5 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5" /> Telemetry Alerts
+                </div>
+                <ul className="list-disc list-inside text-amber-100/90 space-y-1">
+                  {activeInsights.telemetry_alerts?.map((alert, i) => (
+                    <li key={i}>{alert}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {(activeInsights.optimization_recommendations || []).length > 0 && (
+              <div className="bg-emerald-950/40 border border-emerald-800/60 rounded-lg p-3.5 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-emerald-300">
+                  <Lightbulb className="w-3.5 h-3.5" /> Optimization Recommendations
+                </div>
+                <ul className="list-disc list-inside text-emerald-100/90 space-y-1">
+                  {activeInsights.optimization_recommendations?.map((rec, i) => (
+                    <li key={i}>{rec}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          {(activeInsights.recommended_activities || []).length > 0 && (
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-slate-200">
+                Suggested 5-Phase Milestones ({activeInsights.recommended_activities?.length})
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {activeInsights.recommended_activities?.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="bg-slate-800 border border-slate-700 rounded-lg p-3.5 flex flex-col justify-between gap-2 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-semibold text-[11px]">
+                          {item.phase}
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          {item.suggested_owner_role} · {item.measurement_frequency}
+                        </span>
+                      </div>
+                      <div className="font-bold text-white">{item.activity_name}</div>
+                      <p className="text-slate-300 text-[11px] leading-snug">{item.activity_description}</p>
+                    </div>
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleAdoptSuggestedActivity(item, idx)}
+                        disabled={adoptingIdx === idx}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {adoptingIdx === idx ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
+                        Adopt into Plan
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Recharts Target vs. Actual Realization Variance Chart */}
+      {varianceChartData.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Target vs. Actual Realization Variance Telemetry</h3>
+              <p className="text-xs text-slate-500">
+                Tracks periodic realized KPI / financial performance against committed targets
+              </p>
+            </div>
+          </div>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={varianceChartData} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#475569' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Bar dataKey="Target" fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Actual" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+                <Line type="monotone" dataKey="Variance" stroke="#059669" strokeWidth={2} dot={{ r: 3 }} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {/* Activity Creator */}
+      {actEditorOpen && (
+        <form
+          onSubmit={handleCreateActivity}
+          className="bg-slate-50 border border-slate-200 rounded-xl p-6 space-y-4 print:hidden"
+        >
+          <div className="text-sm font-semibold text-slate-900">New Realization Activity / Milestone</div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Activity / Milestone Name *</label>
+              <input
+                type="text"
+                value={actName}
+                onChange={(e) => setActName(e.target.value)}
+                placeholder="e.g., Deploy centralized executive dashboard & verify baseline cadence"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Realization Phase</label>
+              <select
+                value={actPhaseSummary}
+                onChange={(e) => setActPhaseSummary(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              >
+                {VE_REALIZATION_PHASES.map((p) => (
+                  <option key={p.id} value={p.title}>{p.title}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Owner Name</label>
+              <input
+                type="text"
+                value={actOwner}
+                onChange={(e) => setActOwner(e.target.value)}
+                placeholder="VP Operations"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
+              <input
+                type="date"
+                value={actDueDate}
+                onChange={(e) => setActDueDate(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Linked Value Driver</label>
+              <select
+                value={actDriverId}
+                onChange={(e) => setActDriverId(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="">-- Optional Driver --</option>
+                {valueDrivers.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.value_driver_code} · {d.value_driver_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+              <select
+                value={actStatus}
+                onChange={(e) => setActStatus(e.target.value as VERealizationActivityStatus)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="planned">Planned</option>
+                <option value="in_progress">In Progress</option>
+                <option value="at_risk">At Risk</option>
+                <option value="completed">Completed</option>
+                <option value="blocked">Blocked</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={actMilestone}
+                onChange={(e) => setActMilestone(e.target.checked)}
+              />
+              Executive Milestone Gate
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActEditorOpen(false)}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingAct}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+              >
+                {savingAct && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Save Activity
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* Activities Table */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">
+              {activePlan?.plan_name || 'Realization Milestones & Activities'}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Track operational deployment milestones and record periodic actual vs target KPI telemetry
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-slate-500 tabular-nums">
+            {activities.length} activities · {measurements.length} measurements
+          </span>
+        </div>
+
+        {activities.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-500">
+            {activePlan
+              ? 'No realization activities scheduled yet. Click Add Milestone / Activity or VE-AI-12 Realization Insights above.'
+              : 'Initialize the Value Realization Plan or run VE-AI-12 Insights to populate post-sale delivery milestones.'}
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {activities.map((act) => {
+              const actMeas = measurements.filter((m) => m.realization_activity_id === act.id);
+              return (
+                <div key={act.id} className="p-5 px-6 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        {act.milestone && <Flag className="w-3.5 h-3.5 text-amber-600" />}
+                        <span className="text-xs font-semibold text-indigo-600">
+                          {act.process_change_summary || 'Realization'}
+                        </span>
+                        <span className="text-slate-300">·</span>
+                        <span className="text-sm font-bold text-slate-900">{act.activity_name}</span>
+                      </div>
+                      {act.activity_description && (
+                        <p className="text-xs text-slate-600">{act.activity_description}</p>
+                      )}
+                      <div className="text-xs text-slate-500 flex items-center gap-4">
+                        <span>Owner: {act.owner_name || 'Unassigned'}</span>
+                        <span>Due: {act.due_date || 'TBD'}</span>
+                        <span className="capitalize font-medium text-slate-700">
+                          Status: {act.activity_status.replace('_', ' ')}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 print:hidden">
+                      <button
+                        type="button"
+                        onClick={() => setMeasEditorActivityId(act.id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                      >
+                        + Log Measurement
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteActivity(act.id)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Inline Measurement Recorder */}
+                  {measEditorActivityId === act.id && (
+                    <form
+                      onSubmit={handleSaveMeasurement}
+                      className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3"
+                    >
+                      <div className="text-xs font-semibold text-slate-800">
+                        Record Actual vs Target Value ({act.activity_name})
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                        <input
+                          type="text"
+                          value={measPeriod}
+                          onChange={(e) => setMeasPeriod(e.target.value)}
+                          placeholder="Period (e.g., Q1 2027)"
+                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                          required
+                        />
+                        <select
+                          value={measKpiId}
+                          onChange={(e) => setMeasKpiId(e.target.value)}
+                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                        >
+                          <option value="">-- Optional KPI --</option>
+                          {kpis.map((k) => (
+                            <option key={k.id} value={k.id}>{k.kpi_name}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          step="any"
+                          value={measTarget}
+                          onChange={(e) => setMeasTarget(e.target.value)}
+                          placeholder="Target Value"
+                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white font-mono"
+                        />
+                        <input
+                          type="number"
+                          step="any"
+                          value={measActual}
+                          onChange={(e) => setMeasActual(e.target.value)}
+                          placeholder="Actual Realized Value"
+                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white font-mono"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <input
+                          type="text"
+                          value={measNotes}
+                          onChange={(e) => setMeasNotes(e.target.value)}
+                          placeholder="Verification notes or telemetry observations..."
+                          className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setMeasEditorActivityId(null)}
+                          className="text-xs text-slate-500"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingMeas}
+                          className="px-3 py-1.5 rounded bg-emerald-600 text-white text-xs font-semibold"
+                        >
+                          {savingMeas ? 'Saving...' : 'Save Reading'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Recorded Measurements */}
+                  {actMeas.length > 0 && (
+                    <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg overflow-hidden">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500">
+                            <th className="py-1.5 px-3">Period</th>
+                            <th className="py-1.5 px-3">KPI</th>
+                            <th className="py-1.5 px-3 text-right">Target</th>
+                            <th className="py-1.5 px-3 text-right">Actual</th>
+                            <th className="py-1.5 px-3 text-right">Variance</th>
+                            <th className="py-1.5 px-3">Notes</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200/60">
+                          {actMeas.map((m) => {
+                            const variance =
+                              m.target_value != null && m.actual_value != null
+                                ? m.actual_value - m.target_value
+                                : null;
+                            return (
+                              <tr key={m.id}>
+                                <td className="py-1.5 px-3 font-medium text-slate-900">{m.measurement_period}</td>
+                                <td className="py-1.5 px-3 text-slate-600">
+                                  {(m.kpi_baseline_id && kpiMap.get(m.kpi_baseline_id)) || 'General'}
+                                </td>
+                                <td className="py-1.5 px-3 text-right font-mono">{m.target_value ?? '—'}</td>
+                                <td className="py-1.5 px-3 text-right font-mono font-semibold text-indigo-700">
+                                  {m.actual_value ?? '—'}
+                                </td>
+                                <td
+                                  className={`py-1.5 px-3 text-right font-mono font-semibold ${
+                                    variance == null
+                                      ? 'text-slate-400'
+                                      : variance >= 0
+                                      ? 'text-emerald-700'
+                                      : 'text-rose-600'
+                                  }`}
+                                >
+                                  {variance != null ? `${variance >= 0 ? '+' : ''}${variance}` : '—'}
+                                </td>
+                                <td className="py-1.5 px-3 text-slate-500">{m.measurement_notes}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

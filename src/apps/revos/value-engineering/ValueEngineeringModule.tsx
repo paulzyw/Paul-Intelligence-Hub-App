@@ -1,18 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowRight,
-  Calculator,
-  Clock,
-  Database,
-  Layers,
+  CheckCircle2,
   Lock,
   RefreshCw,
-  ShieldCheck,
-  Users
+  X
 } from 'lucide-react';
 import { useRevOS } from '../context/RevOSContext';
-import { getRevOSRoleDisplayLabel } from '../../../lib/roleLabels';
+import { RecordAccessModal } from '../components/RecordAccessModal';
 import {
   getScopedOrgStorageItem,
   getScopedStorageItem,
@@ -23,12 +20,40 @@ import {
   subscribeRevOSUserChange
 } from '../utils/userIsolation';
 import {
-  VISIBILITY_SCOPE_OPTIONS,
   clampVisibilityScope,
   loadRevOSVisibilityContext,
   type RevOSVisibilityContext,
-  type RevOSVisibilityScope
+  type RevOSVisibilityScope,
+  VISIBILITY_SCOPE_OPTIONS
 } from '../utils/visibilityScope';
+import { valueEngineeringService } from './services/valueEngineeringService';
+import type {
+  VEAppViewMode,
+  VEProjectDetailPayload,
+  VEProjectRecord,
+  VEQuotaStatus,
+  VEWorkshopType,
+  VEWorkspaceSection
+} from './types';
+import { VEWorkspaceHeader } from './components/VEWorkspaceHeader';
+import { VEProjectDashboard } from './components/VEProjectDashboard';
+import { VECreateProjectModal } from './components/VECreateProjectModal';
+import { VEWorkflowRail } from './components/VEWorkflowRail';
+import { VEProjectOverviewView } from './components/VEProjectOverviewView';
+import { VEInitialContextView } from './components/VEInitialContextView';
+import { VESolutionDefinitionView } from './components/VESolutionDefinitionView';
+import { VEEvidenceRepositoryView } from './components/VEEvidenceRepositoryView';
+import { VEDiscoveryWorkshopsView } from './components/VEDiscoveryWorkshopsView';
+import { VEBusinessProblemsRootCausesView } from './components/VEBusinessProblemsRootCausesView';
+import { VEBusinessImpactDimensionsView } from './components/VEBusinessImpactDimensionsView';
+import { VEValueDriverTreeView } from './components/VEValueDriverTreeView';
+import { VEValueHypothesesView } from './components/VEValueHypothesesView';
+import { VEBaselinesKPIsView } from './components/VEBaselinesKPIsView';
+import { VEEconomicBenefitsView } from './components/VEEconomicBenefitsView';
+import { VEInvestmentTCOView } from './components/VEInvestmentTCOView';
+import { VEFinancialOutcomesView } from './components/VEFinancialOutcomesView';
+import { VEBusinessCaseSynthesisView } from './components/VEBusinessCaseSynthesisView';
+import { VEValueRealizationView } from './components/VEValueRealizationView';
 
 const ALLOWED_VALUE_ENGINEERING_ROLES = new Set<string>([
   'free_user',
@@ -47,10 +72,10 @@ export const ValueEngineeringModule: React.FC = () => {
     profile,
     org,
     orgRoleKeys,
-    subscription,
     engineEntitlements,
     licenseAllocated,
-    authorized
+    authorized,
+    hasOrgPermission
   } = useRevOS();
 
   const [verifyingScope, setVerifyingScope] = useState<boolean>(true);
@@ -58,11 +83,41 @@ export const ValueEngineeringModule: React.FC = () => {
   const [visibilityCtx, setVisibilityCtx] = useState<RevOSVisibilityContext | null>(null);
   const [visibilityScope, setVisibilityScopeState] = useState<RevOSVisibilityScope>('my');
 
+  // Workspace UI & Portfolio State
+  const [viewMode, setViewMode] = useState<VEAppViewMode>('dashboard');
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [projects, setProjects] = useState<VEProjectRecord[]>([]);
+  const [quotaStatus, setQuotaStatus] = useState<VEQuotaStatus | null>(null);
+  const [loadingPortfolio, setLoadingPortfolio] = useState(false);
+
+  // Active Project Workspace State
+  const [activeProjectDetail, setActiveProjectDetail] = useState<VEProjectDetailPayload | null>(null);
+  const [activeSection, setActiveSection] = useState<VEWorkspaceSection>('overview');
+  const [preferredWorkshopType, setPreferredWorkshopType] = useState<VEWorkshopType>('WS-01');
+  const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
+  const [archivingProject, setArchivingProject] = useState(false);
+
+  // Modals & Feedback Banners
+  const [createWizardOpen, setCreateWizardOpen] = useState(false);
+  const [createWizardMode, setCreateWizardMode] = useState<'blank' | 'opportunity'>('blank');
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
   const orgRoleKeysSignature = orgRoleKeys.join(',');
 
   const resetLocalState = useCallback(() => {
     setVisibilityCtx(null);
     setVisibilityScopeState('my');
+    setProjects([]);
+    setQuotaStatus(null);
+    setActiveProjectDetail(null);
+    setViewMode('dashboard');
+    setActiveSection('overview');
+    setCreateWizardOpen(false);
+    setShareModalOpen(false);
+    setErrorMessage(null);
+    setStatusNotice(null);
   }, []);
 
   // Verify authenticated per-user session scope and subscribe to user/org switch events
@@ -168,6 +223,136 @@ export const ValueEngineeringModule: React.FC = () => {
     }
   };
 
+  const normalizedRole = String(profile?.role || '').toLowerCase();
+  const isRoleAllowed = ALLOWED_VALUE_ENGINEERING_ROLES.has(normalizedRole);
+  const isEngineEnabled = engineEntitlements.value_engineering !== false;
+  const hasSeatAccess = org?.org_type !== 'Enterprise' || licenseAllocated !== false;
+  const isWorkspacePermitted = Boolean(
+    authorizedUserId &&
+      profile?.id &&
+      authorizedUserId === profile.id &&
+      authorized &&
+      isRoleAllowed &&
+      isEngineEnabled &&
+      hasSeatAccess
+  );
+
+  const loadPortfolio = useCallback(
+    async (archivedOverride?: boolean) => {
+      if (!isWorkspacePermitted || !authorizedUserId) return;
+      const shouldIncludeArchived = archivedOverride ?? includeArchived;
+      setLoadingPortfolio(true);
+      setErrorMessage(null);
+      try {
+        const [projectList, quota] = await Promise.all([
+          valueEngineeringService.listProjects({
+            includeArchived: shouldIncludeArchived,
+            expectedUserId: authorizedUserId,
+            organizationId: org?.id ?? null
+          }),
+          valueEngineeringService.getQuotaStatus({
+            expectedUserId: authorizedUserId,
+            organizationId: org?.id ?? null
+          })
+        ]);
+        setProjects(projectList);
+        setQuotaStatus(quota);
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Unable to load Value Engineering projects.');
+      } finally {
+        setLoadingPortfolio(false);
+      }
+    },
+    [isWorkspacePermitted, authorizedUserId, includeArchived, org?.id]
+  );
+
+  useEffect(() => {
+    if (isWorkspacePermitted) {
+      loadPortfolio();
+    }
+  }, [isWorkspacePermitted, loadPortfolio]);
+
+  const openProject = async (projectId: string, initialSection: VEWorkspaceSection = 'overview') => {
+    if (!authorizedUserId) return;
+    setOpeningProjectId(projectId);
+    setErrorMessage(null);
+    try {
+      const detail = await valueEngineeringService.getProject(projectId, {
+        expectedUserId: authorizedUserId,
+        organizationId: org?.id ?? null
+      });
+      setActiveProjectDetail(detail);
+      setActiveSection(initialSection);
+      setViewMode('workspace');
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to open Value Engineering project.');
+    } finally {
+      setOpeningProjectId(null);
+    }
+  };
+
+  const refreshActiveProject = async () => {
+    if (!activeProjectDetail || !authorizedUserId) return;
+    const [detail, projectList, quota] = await Promise.all([
+      valueEngineeringService.getProject(activeProjectDetail.project.id, {
+        expectedUserId: authorizedUserId,
+        organizationId: org?.id ?? null
+      }),
+      valueEngineeringService.listProjects({
+        includeArchived,
+        expectedUserId: authorizedUserId,
+        organizationId: org?.id ?? null
+      }),
+      valueEngineeringService.getQuotaStatus({
+        expectedUserId: authorizedUserId,
+        organizationId: org?.id ?? null
+      })
+    ]);
+    setActiveProjectDetail(detail);
+    setProjects(projectList);
+    setQuotaStatus(quota);
+  };
+
+  const handleToggleArchiveProject = async (targetProject: VEProjectRecord) => {
+    if (!authorizedUserId) return;
+    const isArchived = Boolean(targetProject.archived_at) || targetProject.workflow_status === 'archived';
+    setArchivingProject(true);
+    setErrorMessage(null);
+    try {
+      if (isArchived) {
+        await valueEngineeringService.unarchiveProject(targetProject.id, {
+          expectedUserId: authorizedUserId,
+          organizationId: org?.id ?? null
+        });
+        setStatusNotice(`Restored "${targetProject.project_name}" to active VE projects.`);
+      } else {
+        await valueEngineeringService.archiveProject(targetProject.id, {
+          expectedUserId: authorizedUserId,
+          organizationId: org?.id ?? null
+        });
+        setStatusNotice(`Archived "${targetProject.project_name}".`);
+      }
+      if (activeProjectDetail?.project.id === targetProject.id) {
+        await refreshActiveProject();
+      } else {
+        await loadPortfolio();
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to update project archive state.');
+    } finally {
+      setArchivingProject(false);
+    }
+  };
+
+  const handleCreatedProject = async (detail: VEProjectDetailPayload) => {
+    setCreateWizardOpen(false);
+    setActiveProjectDetail(detail);
+    setActiveSection('overview');
+    setViewMode('workspace');
+    setStatusNotice(`Created Value Engineering project "${detail.project.project_name}" with Context Snapshot v1.`);
+    await loadPortfolio();
+  };
+
   if (verifyingScope) {
     return (
       <div className="p-6 sm:p-8 flex flex-col items-center justify-center min-h-[55vh] text-text-secondary space-y-3">
@@ -200,11 +385,6 @@ export const ValueEngineeringModule: React.FC = () => {
     );
   }
 
-  const normalizedRole = String(profile.role || '').toLowerCase();
-  const isRoleAllowed = ALLOWED_VALUE_ENGINEERING_ROLES.has(normalizedRole);
-  const isEngineEnabled = engineEntitlements.value_engineering !== false;
-  const hasSeatAccess = org?.org_type !== 'Enterprise' || licenseAllocated !== false;
-
   if (!authorized || !isRoleAllowed || !isEngineEnabled || !hasSeatAccess) {
     return (
       <div className="p-6 sm:p-8 flex flex-col items-center justify-center min-h-[55vh] text-center">
@@ -230,137 +410,450 @@ export const ValueEngineeringModule: React.FC = () => {
     );
   }
 
-  const activeScopeOption =
-    VISIBILITY_SCOPE_OPTIONS.find((opt) => opt.value === effectiveVisibilityScope) ||
-    VISIBILITY_SCOPE_OPTIONS[0];
-  const retentionDays = subscription?.retention_days ?? org?.retention_days ?? 7;
-  const veQuantityLimit = subscription?.ve_business_case_quantity;
+  const canShareProject = Boolean(
+    org?.id &&
+      org.org_type === 'Enterprise' &&
+      (hasOrgPermission('revenue_record.share') || hasOrgPermission('revenue_record.reassign'))
+  );
 
   return (
     <div className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto space-y-6">
-      <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-5">
-        <div className="space-y-1.5 min-w-0">
-          <div className="flex items-center gap-2 text-xs font-mono text-text-secondary flex-wrap">
-            <Calculator className="h-4 w-4 text-accent shrink-0" />
-            <span className="font-bold uppercase tracking-wider text-accent">
-              ROI &amp; Business Case Layer
-            </span>
-            <span>·</span>
-            <span>{org ? org.name : 'Personal Workspace'}</span>
+      <VEWorkspaceHeader
+        organizationName={org ? org.name : 'Personal Workspace'}
+        isEnterpriseOrg={org?.org_type === 'Enterprise'}
+        viewMode={activeProjectDetail ? 'workspace' : viewMode}
+        onChangeViewMode={(next) => {
+          setActiveProjectDetail(null);
+          setViewMode(next);
+        }}
+        activeProject={activeProjectDetail?.project ?? null}
+        onExitProject={() => {
+          setActiveProjectDetail(null);
+          setViewMode('projects');
+          loadPortfolio();
+        }}
+        quotaStatus={quotaStatus}
+        allowedScopes={visibilityCtx?.allowedScopes || ['my']}
+        visibilityScope={effectiveVisibilityScope}
+        onChangeVisibilityScope={handleVisibilityScopeChange}
+        canShareProject={canShareProject}
+        onOpenShareModal={() => setShareModalOpen(true)}
+        onToggleArchiveProject={() => {
+          if (activeProjectDetail) {
+            handleToggleArchiveProject(activeProjectDetail.project);
+          }
+        }}
+        archivingProject={archivingProject}
+        onOpenCreateWizard={() => {
+          setCreateWizardMode('blank');
+          setCreateWizardOpen(true);
+        }}
+        onRefresh={() => {
+          if (activeProjectDetail) {
+            refreshActiveProject().catch((err: any) =>
+              setErrorMessage(err?.message || 'Failed to refresh VE project.')
+            );
+          } else {
+            loadPortfolio();
+          }
+        }}
+        refreshing={loadingPortfolio}
+      />
+
+      {errorMessage && (
+        <div className="flex items-start justify-between gap-3 p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{errorMessage}</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-text-primary">
-            Value Engineering
-          </h1>
-          <p className="text-xs sm:text-sm text-text-secondary max-w-2xl">
-            Quantify customer ROI, TCO reduction, payback timelines, and executive value cases grounded in GTMOS, Lead Qualification, and Pipeline Assessment records.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
-          {org?.org_type === 'Enterprise' && visibilityCtx && visibilityCtx.allowedScopes.length > 1 && (
-            <div className="flex items-center gap-2 bg-bg-surface border border-border rounded-xl px-3 py-1.5 shadow-sm">
-              <span className="text-[10px] font-mono font-bold text-text-secondary uppercase whitespace-nowrap">
-                Team View:
-              </span>
-              <select
-                value={effectiveVisibilityScope}
-                onChange={(e) => handleVisibilityScopeChange(e.target.value as RevOSVisibilityScope)}
-                className="bg-transparent text-text-primary font-sans text-xs font-bold focus:outline-none cursor-pointer pr-1"
-                aria-label="Value Engineering Hierarchy Scope"
-              >
-                {VISIBILITY_SCOPE_OPTIONS.filter((opt) =>
-                  visibilityCtx.allowedScopes.includes(opt.value)
-                ).map((opt) => (
-                  <option key={opt.value} value={opt.value} className="bg-bg-surface text-text-primary font-medium">
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-      </header>
-
-      <section className="rounded-2xl border border-border bg-bg-surface p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-5 border-b border-border/70">
-          <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-accent">
-              <Clock className="h-3.5 w-3.5" />
-              <span>Engine Workspace Holder — Coming Soon</span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-bold text-text-primary">
-              Value Engineering Engine Scheduled for Upcoming Release
-            </h2>
-            <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
-              This workspace placeholder reserves the Value Engineering engine route and already enforces all RevOS account governance, RBAC role entitlements, Enterprise hierarchy visibility rules, and strict per-user multi-tenant data isolation.
-            </p>
-          </div>
-
-          <Link
-            to="/product/revos"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 hover:text-accent transition-colors whitespace-nowrap shrink-0 self-start"
+          <button
+            type="button"
+            onClick={() => setErrorMessage(null)}
+            className="p-0.5 hover:opacity-75 cursor-pointer"
+            aria-label="Dismiss error"
           >
-            Back to Dashboard
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+            <X className="h-4 w-4" />
+          </button>
         </div>
+      )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-xl border border-border/80 bg-bg-primary/50 space-y-1.5">
-            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-text-secondary">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-              <span>Account Entitlement</span>
-            </div>
-            <div className="text-sm font-bold text-text-primary">
-              {getRevOSRoleDisplayLabel(profile.role)}
-            </div>
-            <p className="text-[11px] text-text-secondary">
-              Verified active license &amp; RBAC access for Value Engineering
-            </p>
+      {statusNotice && (
+        <div className="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{statusNotice}</span>
           </div>
+          <button
+            type="button"
+            onClick={() => setStatusNotice(null)}
+            className="p-0.5 hover:opacity-75 cursor-pointer"
+            aria-label="Dismiss notice"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
-          <div className="p-4 rounded-xl border border-border/80 bg-bg-primary/50 space-y-1.5">
-            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-text-secondary">
-              <Users className="h-3.5 w-3.5 text-accent shrink-0" />
-              <span>Hierarchy Visibility</span>
-            </div>
-            <div className="text-sm font-bold text-text-primary">
-              {org?.org_type === 'Enterprise' ? activeScopeOption.label : 'Personal Isolated'}
-            </div>
-            <p className="text-[11px] text-text-secondary">
-              {org?.org_type === 'Enterprise'
-                ? activeScopeOption.description
-                : 'Strict owner-only per-user tenant isolation'}
-            </p>
-          </div>
+      {!activeProjectDetail ? (
+        <VEProjectDashboard
+          viewMode={viewMode}
+          projects={projects}
+          loading={loadingPortfolio}
+          quotaStatus={quotaStatus}
+          includeArchived={includeArchived}
+          onToggleIncludeArchived={(next) => {
+            setIncludeArchived(next);
+            loadPortfolio(next);
+          }}
+          onOpenProject={(id) => openProject(id, 'overview')}
+          onOpenCreateWizard={(mode) => {
+            setCreateWizardMode(mode);
+            setCreateWizardOpen(true);
+          }}
+          onArchiveToggle={handleToggleArchiveProject}
+          openingProjectId={openingProjectId}
+        />
+      ) : (
+        <div className="flex flex-col lg:flex-row gap-6 items-start">
+          <VEWorkflowRail
+            workflowSteps={activeProjectDetail.workflow_steps}
+            activeSection={activeSection}
+            onSelectSection={setActiveSection}
+            classificationStatus={activeProjectDetail.project.classification_status}
+            evidenceCount={activeProjectDetail.counts.evidence}
+            completedWorkshopsCount={
+              activeProjectDetail.workshops.filter((w) => w.status === 'completed').length
+            }
+          />
 
-          <div className="p-4 rounded-xl border border-border/80 bg-bg-primary/50 space-y-1.5">
-            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-text-secondary">
-              <Layers className="h-3.5 w-3.5 text-accent shrink-0" />
-              <span>VE Business Case Quota</span>
-            </div>
-            <div className="text-sm font-bold text-text-primary tabular-nums">
-              {typeof veQuantityLimit === 'number' ? `${veQuantityLimit} Cases Entitled` : 'Configured by Plan'}
-            </div>
-            <p className="text-[11px] text-text-secondary">
-              Managed via Workspace Subscription &amp; Governance Console
-            </p>
-          </div>
+          <div className="flex-1 min-w-0 w-full">
+            {activeSection === 'overview' && (
+              <VEProjectOverviewView
+                detail={activeProjectDetail}
+                onNavigateSection={setActiveSection}
+                onOpenWorkshop={(wsType) => {
+                  setPreferredWorkshopType(wsType);
+                  setActiveSection(
+                    wsType === 'WS-01' ? 'step_3' : wsType === 'WS-02' ? 'step_4' : 'workshops'
+                  );
+                }}
+              />
+            )}
 
-          <div className="p-4 rounded-xl border border-border/80 bg-bg-primary/50 space-y-1.5">
-            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-text-secondary">
-              <Database className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-              <span>Data Governance</span>
-            </div>
-            <div className="text-sm font-bold text-text-primary tabular-nums">
-              {retentionDays}d Retention · Isolated
-            </div>
-            <p className="text-[11px] text-text-secondary">
-              Cache &amp; workspace state scrub automatically on user/org switch
-            </p>
+            {activeSection === 'step_1' && (
+              <VEInitialContextView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_2' && (
+              <VESolutionDefinitionView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'evidence' && (
+              <VEEvidenceRepositoryView
+                projectId={activeProjectDetail.project.id}
+                organizationId={org?.id ?? null}
+                workshops={activeProjectDetail.workshops}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {(activeSection === 'workshops' ||
+              activeSection === 'step_3' ||
+              activeSection === 'step_4') && (
+              <VEDiscoveryWorkshopsView
+                projectId={activeProjectDetail.project.id}
+                organizationId={org?.id ?? null}
+                workshops={activeProjectDetail.workshops}
+                initialWorkshopType={
+                  activeSection === 'step_3'
+                    ? 'WS-01'
+                    : activeSection === 'step_4'
+                      ? 'WS-02'
+                      : preferredWorkshopType
+                }
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_5' && (
+              <VEBusinessProblemsRootCausesView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_6' && (
+              <VEBusinessImpactDimensionsView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_7' && (
+              <VEValueDriverTreeView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_8' && (
+              <VEValueHypothesesView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_9' && (
+              <VEBaselinesKPIsView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_10' && (
+              <VEEconomicBenefitsView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_11' && (
+              <VEInvestmentTCOView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_12' && (
+              <VEFinancialOutcomesView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_13' && (
+              <VEBusinessCaseSynthesisView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                quotaStatus={quotaStatus}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
+
+            {activeSection === 'step_14' && (
+              <VEValueRealizationView
+                detail={activeProjectDetail}
+                organizationId={org?.id ?? null}
+                onRefreshProject={async () => {
+                  setErrorMessage(null);
+                  await refreshActiveProject();
+                }}
+                onNavigateSection={setActiveSection}
+                onNotice={(msg) => {
+                  setErrorMessage(null);
+                  setStatusNotice(msg);
+                }}
+                onError={(msg) => {
+                  setStatusNotice(null);
+                  setErrorMessage(msg);
+                }}
+              />
+            )}
           </div>
         </div>
-      </section>
+      )}
+
+      <VECreateProjectModal
+        isOpen={createWizardOpen}
+        initialMode={createWizardMode}
+        organizationId={org?.id ?? null}
+        onClose={() => setCreateWizardOpen(false)}
+        onCreated={handleCreatedProject}
+      />
+
+      {org?.id && activeProjectDetail && (
+        <RecordAccessModal
+          isOpen={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          organizationId={org.id}
+          resourceType="ve_project"
+          resourceId={activeProjectDetail.project.id}
+          recordTitle={activeProjectDetail.project.project_name}
+          onReassigned={() => {
+            refreshActiveProject().catch(() => {});
+          }}
+        />
+      )}
     </div>
   );
 };

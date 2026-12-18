@@ -1,0 +1,1665 @@
+
+{
+  "config_id": "financial_calculation_rules",
+  "config_name": "RevOS Financial Calculation Rules",
+  "config_type": "foundational_intelligence",
+  "version": "1.0.0",
+  "schema_version": "1.0.0",
+  "status": "active",
+  "description": "Defines the approved financial methodologies, calculation formulas, financial conventions, benefit and cost treatments, validation requirements, scenario rules, and calculation controls for the RevOS Value Engineering deterministic financial engine.",
+  "metadata": {
+    "owner": "RevOS Value Engineering",
+    "configuration_domain": "financial_methodology",
+    "configuration_file": "financial-calculation-rules.json",
+    "effective_version": "1.0.0",
+    "currency_model": "single_reporting_currency",
+    "calculation_engine": "deterministic_typescript",
+    "ai_role": "financial_method_recommendation_and_interpretation_only",
+    "default_calculation_frequency": "annual",
+    "supported_calculation_frequencies": [
+      "annual",
+      "monthly"
+    ],
+    "standard_analysis_period_years": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "financial_model_count_per_project": 1,
+    "tax_basis": "pre_tax",
+    "financing_basis": "unlevered_project_evaluation",
+    "price_basis": "constant_price",
+    "change_summary": "Initial V1 financial calculation methodology and deterministic calculation rules."
+  },
+  "dependencies": {
+    "required": [
+      {
+        "config_id": "value_driver_configuration",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides value-driver references and financial calculation method relationships."
+      },
+      {
+        "config_id": "ve_assessment_rules",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides assessed business problems, impacts, evidence and validation context."
+      },
+      {
+        "config_id": "ve_dimensions_framework",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides the analytical dimensions associated with assessed value opportunities."
+      }
+    ],
+    "contextual": [
+      {
+        "config_id": "business_case_template",
+        "minimum_version": "1.0.0",
+        "purpose": "Consumes validated financial model results for business case generation."
+      },
+      {
+        "config_id": "financial_model_template",
+        "minimum_version": "1.0.0",
+        "purpose": "Defines the financial model input and output structures."
+      },
+      {
+        "config_id": "cross_dimensional_intelligence",
+        "minimum_version": "1.0.0",
+        "purpose": "Supports identification of related value opportunities and potential overlap."
+      }
+    ]
+  },
+  "content": {
+    "framework_definition": {
+      "framework_id": "VE-FINANCIAL-RULES-001",
+      "framework_name": "RevOS Financial Calculation Rules Framework",
+      "purpose": "Standardize how operational improvements and business value opportunities are translated into defensible financial benefits, costs, cash flows and investment evaluation metrics.",
+      "core_principles": [
+        "Financial results must be calculated by the deterministic TypeScript financial engine.",
+        "Gemini must not independently generate authoritative financial metrics.",
+        "Every material financial benefit must have an identifiable calculation method and input basis.",
+        "Potential benefits must not automatically be treated as realized financial benefits.",
+        "The financial model must preserve traceability to evidence, assumptions, value drivers and source inputs.",
+        "Each economic outcome must have one primary financial representation.",
+        "All financial metrics must use the same validated cash-flow schedule.",
+        "Historical calculation runs must remain immutable."
+      ],
+      "responsibility_boundaries": {
+        "gemini_ai_reasoning": [
+          "Recommend applicable financial calculation methods.",
+          "Identify required inputs and missing information.",
+          "Suggest assumptions for user review.",
+          "Identify potential double counting and financial risks.",
+          "Explain calculation methodologies.",
+          "Interpret financial results returned by the calculation engine."
+        ],
+        "financial_calculation_rules": [
+          "Define financial conventions.",
+          "Define benefit and cost classifications.",
+          "Define approved calculation methods and formulas.",
+          "Define realization and cash-flow rules.",
+          "Define financial metric methodologies.",
+          "Define validation and reconciliation requirements."
+        ],
+        "deterministic_financial_engine": [
+          "Validate financial model inputs.",
+          "Calculate benefit and cost streams.",
+          "Generate realization schedules.",
+          "Generate periodic and cumulative cash flows.",
+          "Calculate financial metrics.",
+          "Execute scenario and sensitivity calculations.",
+          "Reconcile financial outputs.",
+          "Persist immutable calculation runs."
+        ]
+      }
+    },
+    "financial_model_conventions": {
+      "model_structure": {
+        "models_per_ve_project": 1,
+        "multiple_benefit_streams_allowed": true,
+        "multiple_cost_streams_allowed": true,
+        "calculation_run_history_enabled": true,
+        "input_snapshot_required": true
+      },
+      "analysis_period": {
+        "standard_year_options": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "custom_period_enabled": true,
+        "minimum_period": 1,
+        "maximum_period": 10,
+        "maximum_period_unit": "year",
+        "period_must_be_explicit": true
+      },
+      "calculation_frequency": {
+        "default": "annual",
+        "supported": [
+          "annual",
+          "monthly"
+        ],
+        "quarterly_enabled": false,
+        "period_alignment_required": true
+      },
+      "cash_flow_timing": {
+        "default_convention": "end_of_period",
+        "initial_period_index": 0,
+        "first_operating_period_index": 1,
+        "initial_investment_period": 0,
+        "future_cash_flows_discounted": true,
+        "beginning_of_period_cash_flow_requires_explicit_flag": true
+      },
+      "currency": {
+        "one_reporting_currency_per_model": true,
+        "default_currency": null,
+        "currency_required": true,
+        "multi_currency_forecasting_enabled": false,
+        "conversion_requires": [
+          "original_currency",
+          "reporting_currency",
+          "exchange_rate",
+          "exchange_rate_date_or_source",
+          "conversion_assumption",
+          "user_confirmation_status"
+        ],
+        "currency_conversion_must_precede_aggregation": true
+      },
+      "price_and_tax_basis": {
+        "default_price_basis": "constant_price",
+        "supported_price_basis": [
+          "constant_price",
+          "nominal_price"
+        ],
+        "default_tax_basis": "pre_tax",
+        "supported_tax_basis": [
+          "pre_tax"
+        ],
+        "tax_modeling_enabled": false,
+        "inflation_forecasting_enabled": false
+      },
+      "financing": {
+        "evaluation_basis": "unlevered_project_evaluation",
+        "loan_proceeds_included": false,
+        "interest_payments_included": false,
+        "debt_repayment_included": false,
+        "separate_financing_analysis_enabled": false,
+        "discount_rate_represents": "applicable_cost_of_capital_or_required_return"
+      },
+      "depreciation": {
+        "depreciation_as_cash_expenditure": false,
+        "tax_depreciation_effects_enabled": false
+      },
+      "financial_precision": {
+        "decimal_safe_arithmetic_required": true,
+        "monetary_intermediate_rounding": false,
+        "round_only_for_presentation": true,
+        "currency_decimal_places": 2,
+        "percentage_decimal_places": 2,
+        "irr_decimal_places": 2,
+        "payback_presentation": [
+          "years_and_months",
+          "decimal_years"
+        ]
+      }
+    },
+    "benefit_type_definitions": [
+      {
+        "benefit_type_id": "BT-01",
+        "benefit_type_name": "Recurring Cost Savings",
+        "description": "Recurring reduction in existing operating expenditure.",
+        "financial_class": "recurring_operating_benefit",
+        "recurrence": "recurring",
+        "default_cash_flow_treatment": "positive_periodic_cash_flow",
+        "eligible_for_roi": true,
+        "eligible_for_npv": true,
+        "eligible_for_irr": true,
+        "requires_baseline": true,
+        "requires_without_solution_forecast": true,
+        "requires_cost_comparison": true,
+        "monetization_rule": "Include only the defensible reduction in expenditure attributable to the improvement."
+      },
+      {
+        "benefit_type_id": "BT-02",
+        "benefit_type_name": "Cost Avoidance",
+        "description": "Expenditure that would otherwise reasonably be expected but is prevented by the proposed improvement.",
+        "financial_class": "avoided_expenditure",
+        "recurrence": "one_time_or_periodic",
+        "default_cash_flow_treatment": "positive_cash_flow_when_avoided",
+        "eligible_for_roi": true,
+        "eligible_for_npv": true,
+        "eligible_for_irr": true,
+        "requires_baseline": true,
+        "requires_without_solution_forecast": true,
+        "requires_expenditure_basis": true,
+        "monetization_rule": "Use the difference between expected expenditure without and with the solution; identify deferred expenditure separately."
+      },
+      {
+        "benefit_type_id": "BT-03",
+        "benefit_type_name": "Incremental Revenue",
+        "description": "Additional revenue generated by the improvement.",
+        "financial_class": "revenue",
+        "recurrence": "one_time_or_recurring",
+        "default_cash_flow_treatment": "not_eligible_as_full_profit_without_margin_adjustment",
+        "eligible_for_roi": false,
+        "eligible_for_npv": false,
+        "eligible_for_irr": false,
+        "requires_baseline": true,
+        "requires_without_solution_forecast": true,
+        "requires_contribution_margin_or_variable_cost_adjustment": true,
+        "monetization_rule": "Do not include gross incremental revenue as equivalent financial profit; convert to contribution margin or another defensible net economic benefit."
+      },
+      {
+        "benefit_type_id": "BT-04",
+        "benefit_type_name": "Incremental Contribution Margin",
+        "description": "Additional contribution generated after relevant variable costs.",
+        "financial_class": "contribution_margin",
+        "recurrence": "one_time_or_recurring",
+        "default_cash_flow_treatment": "positive_periodic_cash_flow",
+        "eligible_for_roi": true,
+        "eligible_for_npv": true,
+        "eligible_for_irr": true,
+        "requires_baseline": true,
+        "requires_without_solution_forecast": true,
+        "requires_contribution_margin_basis": true,
+        "monetization_rule": "Include contribution margin after applicable variable costs; do not deduct costs already included in the margin calculation a second time."
+      },
+      {
+        "benefit_type_id": "BT-05",
+        "benefit_type_name": "Productivity-Capacity Benefit",
+        "description": "Economic value generated from released labor, increased throughput or additional productive capacity.",
+        "financial_class": "productivity_capacity",
+        "recurrence": "one_time_or_recurring",
+        "default_cash_flow_treatment": "requires_monetization_method",
+        "eligible_for_roi": false,
+        "eligible_for_npv": false,
+        "eligible_for_irr": false,
+        "requires_operational_improvement": true,
+        "requires_monetization_method": true,
+        "monetization_options": [
+          "incremental_contribution_margin",
+          "avoided_future_hiring",
+          "avoided_outsourcing",
+          "actual_labor_cost_reduction",
+          "avoided_capacity_investment"
+        ],
+        "monetization_rule": "Released hours or capacity must not automatically be treated as cash savings."
+      },
+      {
+        "benefit_type_id": "BT-06",
+        "benefit_type_name": "Working Capital Release",
+        "description": "One-time improvement in cash tied up in inventory, receivables or other working capital.",
+        "financial_class": "working_capital",
+        "recurrence": "one_time",
+        "default_cash_flow_treatment": "one_time_positive_cash_flow",
+        "eligible_for_roi": true,
+        "eligible_for_npv": true,
+        "eligible_for_irr": true,
+        "requires_baseline": true,
+        "requires_release_period": true,
+        "recurring_annual_saving": false,
+        "monetization_rule": "Record the release once in the expected period; do not repeat it as annual savings."
+      },
+      {
+        "benefit_type_id": "BT-07",
+        "benefit_type_name": "Financing Cost Reduction",
+        "description": "Reduction in financing or capital carrying costs resulting from an improvement.",
+        "financial_class": "financing_cost_benefit",
+        "recurrence": "recurring_or_periodic",
+        "default_cash_flow_treatment": "positive_periodic_cash_flow",
+        "eligible_for_roi": true,
+        "eligible_for_npv": true,
+        "eligible_for_irr": true,
+        "requires_financing_cost_basis": true,
+        "monetization_rule": "Include only defensible financing or carrying-cost reductions and check for overlap with working capital benefits."
+      },
+      {
+        "benefit_type_id": "BT-08",
+        "benefit_type_name": "Expected Loss Reduction",
+        "description": "Reduction in probability-weighted expected financial loss.",
+        "financial_class": "risk_adjusted_benefit",
+        "recurrence": "periodic_or_event_based",
+        "default_cash_flow_treatment": "positive_expected_value",
+        "eligible_for_roi": true,
+        "eligible_for_npv": true,
+        "eligible_for_irr": true,
+        "requires_event_probability_before": true,
+        "requires_event_probability_after": true,
+        "requires_financial_impact": true,
+        "confidence_separate_from_probability": true,
+        "monetization_rule": "Calculate expected loss before and after improvement; identify the result as modeled expected value, not guaranteed savings."
+      },
+      {
+        "benefit_type_id": "BT-09",
+        "benefit_type_name": "Capital Expenditure Avoidance",
+        "description": "Capital investment that is permanently avoided, reduced or deferred.",
+        "financial_class": "capital_expenditure_benefit",
+        "recurrence": "event_based",
+        "default_cash_flow_treatment": "cash_flow_at_avoided_or_deferred_period",
+        "eligible_for_roi": true,
+        "eligible_for_npv": true,
+        "eligible_for_irr": true,
+        "requires_capex_timing": true,
+        "requires_avoidance_classification": true,
+        "avoidance_classifications": [
+          "permanently_avoided",
+          "deferred",
+          "reduced"
+        ],
+        "monetization_rule": "Represent deferred investment at its expected timing; do not automatically count it as a permanent saving."
+      },
+      {
+        "benefit_type_id": "BT-10",
+        "benefit_type_name": "Environmental Financial Benefit",
+        "description": "Financial benefit arising from environmental, energy, water, waste or emissions improvements.",
+        "financial_class": "environmental_financial_benefit",
+        "recurrence": "one_time_or_recurring",
+        "default_cash_flow_treatment": "requires_documented_financial_mechanism",
+        "eligible_for_roi": false,
+        "eligible_for_npv": false,
+        "eligible_for_irr": false,
+        "requires_financial_mechanism": true,
+        "financial_mechanisms": [
+          "energy_cost_reduction",
+          "water_cost_reduction",
+          "waste_cost_reduction",
+          "documented_carbon_price",
+          "documented_incentive",
+          "avoided_regulatory_cost"
+        ],
+        "monetization_rule": "Do not assign arbitrary monetary values to environmental improvements."
+      },
+      {
+        "benefit_type_id": "BT-11",
+        "benefit_type_name": "Non-Financial Benefit",
+        "description": "Strategic, organizational, operational or environmental value that has not been defensibly monetized.",
+        "financial_class": "non_financial",
+        "recurrence": "not_applicable",
+        "default_cash_flow_treatment": "excluded_from_financial_cash_flow",
+        "eligible_for_roi": false,
+        "eligible_for_npv": false,
+        "eligible_for_irr": false,
+        "requires_financial_monetization_method": false,
+        "monetization_rule": "Keep visible in the business case but exclude from financial return calculations until an approved monetary method is established."
+      }
+    ],
+    "cost_type_definitions": {
+      "initial_investment_categories": [
+        {
+          "cost_category_id": "IC-01",
+          "name": "Software / Solution Acquisition",
+          "examples": [
+            "Initial software license",
+            "Solution acquisition fee"
+          ]
+        },
+        {
+          "cost_category_id": "IC-02",
+          "name": "Hardware and Equipment",
+          "examples": [
+            "Hardware",
+            "Devices",
+            "Industrial equipment"
+          ]
+        },
+        {
+          "cost_category_id": "IC-03",
+          "name": "Implementation Services",
+          "examples": [
+            "Installation",
+            "Deployment",
+            "Implementation services"
+          ]
+        },
+        {
+          "cost_category_id": "IC-04",
+          "name": "Integration",
+          "examples": [
+            "System integration",
+            "Interface development"
+          ]
+        },
+        {
+          "cost_category_id": "IC-05",
+          "name": "Data and Migration",
+          "examples": [
+            "Data preparation",
+            "Data migration",
+            "Data cleansing"
+          ]
+        },
+        {
+          "cost_category_id": "IC-06",
+          "name": "Customization and Development",
+          "examples": [
+            "Custom configuration",
+            "Custom development"
+          ]
+        },
+        {
+          "cost_category_id": "IC-07",
+          "name": "Training and Change Management",
+          "examples": [
+            "Initial training",
+            "Change management"
+          ]
+        },
+        {
+          "cost_category_id": "IC-08",
+          "name": "Internal Implementation Resources",
+          "examples": [
+            "Customer project team",
+            "Internal implementation labor"
+          ]
+        },
+        {
+          "cost_category_id": "IC-09",
+          "name": "Infrastructure and Deployment",
+          "examples": [
+            "Initial infrastructure",
+            "Initial cloud deployment"
+          ]
+        },
+        {
+          "cost_category_id": "IC-10",
+          "name": "Other Initial Costs",
+          "examples": [
+            "Other documented initial expenditure"
+          ]
+        }
+      ],
+      "recurring_cost_categories": [
+        {
+          "cost_category_id": "RC-01",
+          "name": "Subscription and Licensing",
+          "examples": [
+            "Annual software subscription",
+            "Monthly licensing"
+          ]
+        },
+        {
+          "cost_category_id": "RC-02",
+          "name": "Maintenance and Support",
+          "examples": [
+            "Ongoing support",
+            "Maintenance"
+          ]
+        },
+        {
+          "cost_category_id": "RC-03",
+          "name": "Cloud and Infrastructure",
+          "examples": [
+            "Hosting",
+            "Cloud usage",
+            "Infrastructure"
+          ]
+        },
+        {
+          "cost_category_id": "RC-04",
+          "name": "Managed Services",
+          "examples": [
+            "Ongoing managed services"
+          ]
+        },
+        {
+          "cost_category_id": "RC-05",
+          "name": "Internal Operating Resources",
+          "examples": [
+            "Additional internal operating resources"
+          ]
+        },
+        {
+          "cost_category_id": "RC-06",
+          "name": "Training and Enablement",
+          "examples": [
+            "Recurring training",
+            "Enablement"
+          ]
+        },
+        {
+          "cost_category_id": "RC-07",
+          "name": "Integration and Data Services",
+          "examples": [
+            "Ongoing integration",
+            "Data services"
+          ]
+        },
+        {
+          "cost_category_id": "RC-08",
+          "name": "Other Recurring Costs",
+          "examples": [
+            "Other documented recurring expenditure"
+          ]
+        }
+      ],
+      "cost_attribution_types": [
+        "direct_solution_cost",
+        "customer_internal_cost",
+        "incremental_operating_cost",
+        "shared_or_allocated_cost",
+        "optional_cost",
+        "excluded_cost"
+      ],
+      "cost_inclusion_rule": "Include only costs relevant to the proposed solution and its evaluation over the selected analysis period."
+    },
+    "calculation_method_catalogue": [
+      {
+        "method_id": "FM-001",
+        "method_name": "Direct Operating Cost Reduction",
+        "description": "Calculates reduction in directly attributable operating expenditure.",
+        "benefit_type_refs": [
+          "BT-01"
+        ],
+        "required_inputs": [
+          "baseline_operating_cost",
+          "expected_operating_cost",
+          "measurement_period",
+          "currency"
+        ],
+        "formula": "baseline_operating_cost - expected_operating_cost",
+        "output": "periodic_operating_cost_saving",
+        "validation_rules": [
+          "Baseline and expected costs must use the same currency.",
+          "Baseline and expected costs must use equivalent measurement periods.",
+          "Expected cost must not be negative.",
+          "The reduction must be attributable to the assessed improvement."
+        ]
+      },
+      {
+        "method_id": "FM-002",
+        "method_name": "Labor Cost Reduction",
+        "description": "Calculates actual labor expenditure reduction, not merely released labor hours.",
+        "benefit_type_refs": [
+          "BT-01",
+          "BT-02"
+        ],
+        "required_inputs": [
+          "baseline_labor_cost",
+          "expected_labor_cost",
+          "measurement_period",
+          "realized_staffing_or_contractor_change"
+        ],
+        "formula": "baseline_labor_cost - expected_labor_cost",
+        "output": "periodic_labor_cost_saving",
+        "validation_rules": [
+          "Released hours alone do not qualify as labor cost savings.",
+          "Actual expenditure reduction or avoided expenditure must be supported.",
+          "Productivity benefits using the same labor hours must be reviewed for overlap."
+        ]
+      },
+      {
+        "method_id": "FM-003",
+        "method_name": "Material Cost Reduction",
+        "description": "Calculates financial savings from reduced material consumption or procurement cost.",
+        "benefit_type_refs": [
+          "BT-01"
+        ],
+        "required_inputs": [
+          "baseline_material_quantity",
+          "expected_material_quantity",
+          "unit_material_cost",
+          "measurement_period",
+          "currency"
+        ],
+        "formula": "(baseline_material_quantity - expected_material_quantity) * unit_material_cost",
+        "output": "periodic_material_cost_saving",
+        "validation_rules": [
+          "Material quantities must use the same unit.",
+          "Unit material cost must use the model currency.",
+          "Quality or production-volume changes must be considered."
+        ]
+      },
+      {
+        "method_id": "FM-004",
+        "method_name": "Energy Cost Reduction",
+        "description": "Calculates financial savings from reduced energy consumption or energy expenditure.",
+        "benefit_type_refs": [
+          "BT-01",
+          "BT-10"
+        ],
+        "required_inputs": [
+          "baseline_energy_consumption",
+          "expected_energy_consumption",
+          "energy_unit_price",
+          "measurement_period",
+          "energy_unit"
+        ],
+        "formula": "(baseline_energy_consumption - expected_energy_consumption) * energy_unit_price",
+        "output": "periodic_energy_cost_saving",
+        "validation_rules": [
+          "Energy quantities must use equivalent units.",
+          "Energy price must use a consistent basis.",
+          "Production or operating-volume changes must be considered.",
+          "The same energy expenditure reduction must not be counted twice."
+        ]
+      },
+      {
+        "method_id": "FM-005",
+        "method_name": "Recoverable Production Value",
+        "description": "Calculates economic value from recoverable production made possible by reduced downtime or improved asset performance.",
+        "benefit_type_refs": [
+          "BT-04",
+          "BT-05"
+        ],
+        "required_inputs": [
+          "reduced_downtime_hours",
+          "production_rate_per_hour",
+          "recoverability_factor",
+          "saleable_output_factor",
+          "contribution_margin_per_unit",
+          "demand_or_capacity_constraint"
+        ],
+        "formula": "reduced_downtime_hours * production_rate_per_hour * recoverability_factor * saleable_output_factor * contribution_margin_per_unit",
+        "output": "recoverable_production_contribution",
+        "validation_rules": [
+          "Recoverability factor must be between zero and one.",
+          "Saleable output factor must be between zero and one.",
+          "Production capacity and market demand must be considered.",
+          "The same recovered production must not be counted in another benefit stream."
+        ]
+      },
+      {
+        "method_id": "FM-006",
+        "method_name": "Incremental Contribution Margin",
+        "description": "Calculates contribution margin from incremental revenue after relevant variable costs.",
+        "benefit_type_refs": [
+          "BT-04"
+        ],
+        "required_inputs": [
+          "incremental_revenue",
+          "contribution_margin_percentage"
+        ],
+        "alternative_required_inputs": [
+          "incremental_revenue",
+          "incremental_variable_costs"
+        ],
+        "formula": "incremental_revenue * contribution_margin_percentage",
+        "alternative_formula": "incremental_revenue - incremental_variable_costs",
+        "output": "incremental_contribution_margin",
+        "validation_rules": [
+          "Contribution margin percentage must be between zero and one hundred percent.",
+          "Use either the validated margin percentage or explicit variable costs.",
+          "Do not deduct variable costs twice.",
+          "Revenue must be incremental relative to the without-solution forecast."
+        ]
+      },
+      {
+        "method_id": "FM-007",
+        "method_name": "Working Capital Release",
+        "description": "Calculates a one-time release of working capital.",
+        "benefit_type_refs": [
+          "BT-06"
+        ],
+        "required_inputs": [
+          "baseline_working_capital",
+          "expected_working_capital",
+          "release_period"
+        ],
+        "formula": "baseline_working_capital - expected_working_capital",
+        "output": "one_time_working_capital_release",
+        "recurrence": "one_time",
+        "validation_rules": [
+          "The benefit must be recorded only once.",
+          "The release period must be specified.",
+          "Recurring carrying-cost savings must be modeled separately.",
+          "Potential overlap with financing cost reduction must be reviewed."
+        ]
+      },
+      {
+        "method_id": "FM-008",
+        "method_name": "Financing Cost Reduction",
+        "description": "Calculates a reduction in financing or carrying cost resulting from an operational or working capital improvement.",
+        "benefit_type_refs": [
+          "BT-07"
+        ],
+        "required_inputs": [
+          "financing_exposure_reduction",
+          "applicable_financing_rate",
+          "measurement_period"
+        ],
+        "formula": "financing_exposure_reduction * applicable_financing_rate",
+        "output": "periodic_financing_cost_reduction",
+        "validation_rules": [
+          "Financing rate must be explicitly supplied.",
+          "Measurement period must align with the rate period.",
+          "Do not include the working capital release itself as recurring financing savings."
+        ]
+      },
+      {
+        "method_id": "FM-009",
+        "method_name": "Expected Loss Reduction",
+        "description": "Calculates reduction in expected financial loss using event probability and financial impact.",
+        "benefit_type_refs": [
+          "BT-08"
+        ],
+        "required_inputs": [
+          "event_probability_before",
+          "event_probability_after",
+          "financial_impact_before",
+          "financial_impact_after",
+          "measurement_period"
+        ],
+        "formula": "(event_probability_before * financial_impact_before) - (event_probability_after * financial_impact_after)",
+        "output": "expected_loss_reduction",
+        "validation_rules": [
+          "Event probabilities must be between zero and one.",
+          "Financial impact must use the model currency.",
+          "Evidence confidence must be stored separately from event probability.",
+          "Dependent or overlapping risk events must be reviewed."
+        ]
+      },
+      {
+        "method_id": "FM-010",
+        "method_name": "Capital Expenditure Avoidance",
+        "description": "Calculates the financial impact of permanently avoiding, reducing or deferring capital expenditure.",
+        "benefit_type_refs": [
+          "BT-09"
+        ],
+        "required_inputs": [
+          "expected_capex_without_solution",
+          "expected_capex_with_solution",
+          "expected_capex_period",
+          "avoidance_classification"
+        ],
+        "formula": "expected_capex_without_solution - expected_capex_with_solution",
+        "output": "period_specific_capex_benefit",
+        "validation_rules": [
+          "Avoided, deferred and reduced CAPEX must be distinguished.",
+          "The expected expenditure period must be identified.",
+          "Deferred CAPEX must not automatically be treated as permanently avoided.",
+          "Asset lifecycle and residual-value effects must not be double counted."
+        ]
+      },
+      {
+        "method_id": "FM-011",
+        "method_name": "Cost Avoidance",
+        "description": "Calculates expenditure avoided relative to a credible forecast without the proposed solution.",
+        "benefit_type_refs": [
+          "BT-02"
+        ],
+        "required_inputs": [
+          "expected_cost_without_solution",
+          "expected_cost_with_solution",
+          "applicable_period",
+          "expenditure_basis"
+        ],
+        "formula": "expected_cost_without_solution - expected_cost_with_solution",
+        "output": "periodic_cost_avoidance",
+        "validation_rules": [
+          "Without-solution expenditure must have a credible basis.",
+          "Avoided expenditure must not be confused with an existing cost reduction.",
+          "Deferred expenditure must be represented at the appropriate time."
+        ]
+      },
+      {
+        "method_id": "FM-012",
+        "method_name": "Revenue Leakage Recovery",
+        "description": "Calculates recovered revenue or contribution margin previously lost through leakage, errors or missed commercial opportunities.",
+        "benefit_type_refs": [
+          "BT-03",
+          "BT-04"
+        ],
+        "required_inputs": [
+          "baseline_revenue_leakage",
+          "expected_recovered_revenue",
+          "contribution_margin_percentage"
+        ],
+        "formula": "expected_recovered_revenue * contribution_margin_percentage",
+        "output": "recovered_contribution_margin",
+        "validation_rules": [
+          "Recovered revenue must be incremental and evidenced.",
+          "Contribution margin must be applied.",
+          "Recovered revenue must not overlap with another incremental revenue benefit."
+        ]
+      },
+      {
+        "method_id": "FM-013",
+        "method_name": "Time-to-Market Acceleration",
+        "description": "Calculates the financial impact of earlier commercial or operational availability.",
+        "benefit_type_refs": [
+          "BT-04",
+          "BT-08"
+        ],
+        "required_inputs": [
+          "baseline_commercialization_date",
+          "expected_commercialization_date",
+          "periodic_contribution_margin",
+          "commercialization_dependencies",
+          "scenario_or_probability_assumptions"
+        ],
+        "formula": "incremental_contribution_margin_in_periods_brought_forward",
+        "output": "time_to_market_financial_benefit",
+        "validation_rules": [
+          "Earlier timing must be distinguished from additional lifetime revenue.",
+          "Commercialization dependencies must be identified.",
+          "Trial completion, regulatory approval and commercial readiness must be considered where relevant.",
+          "Probability assumptions must be distinguished from evidence confidence.",
+          "The time value of earlier cash flows must not be confused with new lifetime revenue.",
+          "Potential overlap with other time-related benefits must be reviewed."
+        ]
+      },
+      {
+        "method_id": "FM-014",
+        "method_name": "Asset Lifecycle Extension",
+        "description": "Calculates the economic value of extending asset life through avoided or deferred replacement and separately supported operating savings.",
+        "benefit_type_refs": [
+          "BT-09",
+          "BT-01"
+        ],
+        "required_inputs": [
+          "baseline_replacement_period",
+          "expected_replacement_period",
+          "replacement_capex",
+          "maintenance_cost_change"
+        ],
+        "formula": "period_specific_difference_in_capex_and_eligible_maintenance_cash_flows",
+        "output": "asset_lifecycle_financial_benefit",
+        "validation_rules": [
+          "Avoided and deferred replacement must be distinguished.",
+          "Replacement expenditure must be assigned to its expected period.",
+          "Maintenance savings must be calculated separately.",
+          "The same asset benefit must not be counted in multiple streams."
+        ]
+      },
+      {
+        "method_id": "FM-015",
+        "method_name": "Productivity-Capacity Benefit",
+        "description": "Calculates economic value from additional productive capacity where a defensible monetization mechanism exists.",
+        "benefit_type_refs": [
+          "BT-05",
+          "BT-04",
+          "BT-02"
+        ],
+        "required_inputs": [
+          "released_capacity",
+          "capacity_unit",
+          "monetization_method",
+          "applicable_financial_value"
+        ],
+        "formula": "released_capacity * applicable_financial_value",
+        "output": "monetized_productivity_capacity_benefit",
+        "validation_rules": [
+          "Released capacity must not automatically be converted to cash savings.",
+          "Monetization method must be explicitly identified.",
+          "Redeployed capacity must be distinguished from actual expenditure reduction.",
+          "Overlap with incremental contribution margin and avoided hiring must be reviewed."
+        ]
+      }
+    ],
+    "financial_metric_definitions": [
+      {
+        "metric_id": "TOTAL_BENEFITS",
+        "metric_name": "Total Financial Benefits",
+        "formula": "sum_of_all_eligible_periodic_benefit_streams",
+        "unit": "currency",
+        "analysis_period_required": true,
+        "description": "Cumulative eligible financial benefits over the selected analysis period."
+      },
+      {
+        "metric_id": "TOTAL_COSTS",
+        "metric_name": "Total Costs",
+        "formula": "sum_of_all_included_periodic_cost_streams",
+        "unit": "currency",
+        "analysis_period_required": true,
+        "description": "Cumulative included initial and recurring costs over the selected analysis period."
+      },
+      {
+        "metric_id": "NET_FINANCIAL_BENEFIT",
+        "metric_name": "Net Financial Benefit",
+        "formula": "total_benefits - total_costs",
+        "unit": "currency",
+        "analysis_period_required": true,
+        "time_value_of_money_applied": false
+      },
+      {
+        "metric_id": "TCO",
+        "metric_name": "Total Cost of Ownership",
+        "formula": "sum_of_initial_investment_and_cumulative_recurring_costs",
+        "unit": "currency",
+        "analysis_period_required": true,
+        "discounted": false
+      },
+      {
+        "metric_id": "ROI",
+        "metric_name": "Return on Investment",
+        "formula": "(total_benefits - total_costs) / total_costs * 100",
+        "unit": "percentage",
+        "analysis_period_required": true,
+        "time_value_of_money_applied": false,
+        "zero_cost_handling": "not_calculable",
+        "description": "Cumulative undiscounted net financial benefit relative to total included costs."
+      },
+      {
+        "metric_id": "NPV",
+        "metric_name": "Net Present Value",
+        "formula": "sum_of_periodic_net_cash_flow_divided_by_period_discount_factor",
+        "unit": "currency",
+        "discount_rate_required": true,
+        "analysis_period_required": true,
+        "period_zero_discounted": false,
+        "description": "Present value of periodic net cash flows using the selected discount rate."
+      },
+      {
+        "metric_id": "IRR",
+        "metric_name": "Internal Rate of Return",
+        "formula": "discount_rate_at_which_npv_equals_zero",
+        "calculation_method": "deterministic_numerical_solver",
+        "unit": "percentage",
+        "analysis_period_required": true,
+        "validity_check_required": true,
+        "multiple_solution_detection_required": true
+      },
+      {
+        "metric_id": "SIMPLE_PAYBACK",
+        "metric_name": "Simple Payback Period",
+        "formula": "first_period_when_cumulative_undiscounted_cash_flow_is_non_negative",
+        "unit": "period",
+        "interpolation_supported": true,
+        "analysis_period_required": true
+      },
+      {
+        "metric_id": "DISCOUNTED_PAYBACK",
+        "metric_name": "Discounted Payback Period",
+        "formula": "first_period_when_cumulative_discounted_cash_flow_is_non_negative",
+        "unit": "period",
+        "discount_rate_required": true,
+        "interpolation_supported": true,
+        "analysis_period_required": true
+      },
+      {
+        "metric_id": "BCR",
+        "metric_name": "Benefit-Cost Ratio",
+        "formula": "present_value_of_eligible_benefits / present_value_of_included_costs",
+        "unit": "ratio",
+        "discount_rate_required": true,
+        "analysis_period_required": true,
+        "zero_cost_handling": "not_calculable"
+      }
+    ],
+    "benefit_realization_rules": {
+      "realization_states": [
+        "potential",
+        "expected",
+        "realizable",
+        "realized"
+      ],
+      "required_attributes": [
+        "benefit_stream_id",
+        "full_run_rate_benefit",
+        "realization_start_period",
+        "realization_frequency",
+        "realization_profile",
+        "benefit_duration",
+        "recurrence_type",
+        "one_time_or_recurring",
+        "implementation_dependencies"
+      ],
+      "realization_formula": "full_run_rate_benefit * period_realization_factor * active_period_proportion",
+      "realization_factor_range": {
+        "minimum": 0,
+        "maximum": 1
+      },
+      "ramp_profile": {
+        "project_specific": true,
+        "universal_default_enabled": false,
+        "illustrative_profile": [
+          {
+            "period": 1,
+            "realization_percentage": 25
+          },
+          {
+            "period": 2,
+            "realization_percentage": 65
+          },
+          {
+            "period": 3,
+            "realization_percentage": 90
+          },
+          {
+            "period": 4,
+            "realization_percentage": 100
+          }
+        ],
+        "illustrative_profile_is_default": false
+      },
+      "one_time_benefit_rules": [
+        "A one-time benefit must be recorded in its applicable period only.",
+        "Working capital release must not recur automatically.",
+        "One-time avoided expenditure must not be repeated in later periods without a new expenditure basis."
+      ],
+      "dependency_types": [
+        "implementation_completion",
+        "integration_completion",
+        "data_availability",
+        "workforce_training",
+        "customer_adoption",
+        "operational_process_redesign",
+        "regulatory_approval",
+        "production_capacity",
+        "market_demand",
+        "commercial_readiness"
+      ],
+      "duration_and_decline": {
+        "duration_enabled": true,
+        "simple_decline_profile_enabled": true,
+        "advanced_decay_forecasting_enabled": false
+      }
+    },
+    "cash_flow_rules": {
+      "periodic_cash_flow_formula": "total_period_benefits - total_period_costs",
+      "cumulative_cash_flow_formula": "sum_of_net_cash_flow_from_period_zero_to_current_period",
+      "period_zero_includes": [
+        "initial_investment",
+        "other_initial_costs",
+        "initial_one_time_benefits_if_applicable"
+      ],
+      "periodic_cost_rules": [
+        "Initial investment must be assigned to its actual expected period.",
+        "Recurring costs must be assigned to each applicable period.",
+        "Costs must not be repeated outside their defined recurrence.",
+        "Excluded costs must not enter financial cash flow."
+      ],
+      "cash_flow_reconciliation_required": true,
+      "single_cash_flow_schedule_for_all_metrics": true,
+      "cash_flow_sign_convention": {
+        "benefits": "positive",
+        "costs": "negative",
+        "net_cash_flow": "benefits_minus_costs"
+      }
+    },
+    "financial_metric_calculation_rules": {
+      "roi": {
+        "enabled": true,
+        "formula": "(total_benefits - total_costs) / total_costs * 100",
+        "benefit_basis": "eligible_cumulative_undiscounted_benefits",
+        "cost_basis": "cumulative_undiscounted_included_costs",
+        "period_required": true,
+        "zero_denominator_result": "not_calculable",
+        "display_period_label_required": true
+      },
+      "tco": {
+        "enabled": true,
+        "formula": "initial_investment + cumulative_recurring_costs + other_included_costs",
+        "discounted": false,
+        "present_value_of_costs_separate": true
+      },
+      "npv": {
+        "enabled": true,
+        "formula": "sum(net_cash_flow_t / (1 + periodic_discount_rate)^t)",
+        "period_zero_included": true,
+        "period_zero_discounted": false,
+        "annual_model_rate_conversion": "not_required",
+        "monthly_effective_rate_formula": "(1 + annual_effective_discount_rate)^(1/12) - 1",
+        "discount_rate_must_be_non_negative": true,
+        "discount_rate_must_be_explicit": true,
+        "interpretation": {
+          "positive": "Modeled project value exceeds the selected discount-rate threshold.",
+          "zero": "Modeled project value equals the selected discount-rate threshold.",
+          "negative": "Modeled project value does not meet the selected discount-rate threshold."
+        }
+      },
+      "irr": {
+        "enabled": true,
+        "calculation_method": "numerical_solver",
+        "primary_solver": "newton_raphson_with_safeguards",
+        "fallback_solver": "bisection_or_bracketed_method",
+        "monthly_annualization_formula": "(1 + monthly_irr)^12 - 1",
+        "annual_cash_flow_annualization_required": false,
+        "validity_checks": [
+          "no_valid_solution",
+          "multiple_possible_solutions",
+          "non_conventional_cash_flow_pattern",
+          "numerical_convergence_failure"
+        ],
+        "ambiguous_solution_must_not_be_presented_as_unambiguous": true
+      },
+      "simple_payback": {
+        "enabled": true,
+        "default_payback_method": true,
+        "formula": "first_period_when_cumulative_undiscounted_cash_flow_is_non_negative",
+        "interpolation_formula": "previous_period + abs(previous_cumulative_cash_flow) / current_period_net_cash_flow",
+        "interpolation_requires_positive_period_net_cash_flow": true,
+        "interpolation_assumption": "cash_flow_generated_evenly_within_period",
+        "not_achieved_result": "Payback Not Achieved Within Analysis Period"
+      },
+      "discounted_payback": {
+        "enabled": true,
+        "formula": "first_period_when_cumulative_discounted_cash_flow_is_non_negative",
+        "uses_same_discount_rate_as_npv": true,
+        "not_achieved_result": "Discounted Payback Not Achieved Within Analysis Period"
+      },
+      "bcr": {
+        "enabled": true,
+        "formula": "present_value_of_eligible_benefits / present_value_of_included_costs",
+        "uses_same_discount_rate_as_npv": true,
+        "uses_same_period_convention_as_npv": true,
+        "interpretation": {
+          "greater_than_one": "Present value of benefits exceeds present value of costs.",
+          "equal_to_one": "Present value of benefits equals present value of costs.",
+          "less_than_one": "Present value of benefits is lower than present value of costs."
+        }
+      },
+      "net_financial_benefit": {
+        "enabled": true,
+        "formula": "total_benefits - total_costs",
+        "discounted": false,
+        "must_not_be_confused_with_npv": true
+      }
+    },
+    "special_financial_scenario_rules": {
+      "time_to_market_acceleration": {
+        "enabled": true,
+        "requires_dependency_assessment": true,
+        "required_considerations": [
+          "baseline_completion_date",
+          "expected_completion_date",
+          "regulatory_approval",
+          "commercial_launch",
+          "commercial_readiness",
+          "revenue_forecast",
+          "contribution_margin",
+          "scenario_or_probability_assumptions"
+        ],
+        "earlier_timing_must_be_distinguished_from_incremental_lifetime_revenue": true,
+        "must_not_assume_guaranteed_commercialization": true
+      },
+      "reduced_downtime": {
+        "enabled": true,
+        "distinguish": [
+          "reduced_downtime_hours",
+          "recoverable_production",
+          "saleable_output",
+          "incremental_contribution_margin",
+          "avoided_restart_cost",
+          "avoided_maintenance_cost"
+        ],
+        "demand_and_capacity_constraints_required": true
+      },
+      "labor_productivity": {
+        "enabled": true,
+        "distinguish": [
+          "hours_released",
+          "hours_redeployed",
+          "additional_output",
+          "avoided_future_hiring",
+          "actual_labor_cost_reduction"
+        ],
+        "released_hours_automatically_monetized": false
+      },
+      "asset_lifecycle_extension": {
+        "enabled": true,
+        "distinguish": [
+          "permanently_avoided_replacement",
+          "deferred_replacement",
+          "reduced_replacement_cost",
+          "maintenance_cost_saving",
+          "availability_improvement"
+        ],
+        "deferred_capex_timing_required": true
+      },
+      "risk_reduction": {
+        "enabled": true,
+        "calculation_basis": "expected_loss_before_minus_expected_loss_after",
+        "probability_separate_from_confidence": true,
+        "guaranteed_savings_label_prohibited": true
+      },
+      "working_capital": {
+        "enabled": true,
+        "release_is_one_time": true,
+        "carrying_cost_savings_modeled_separately": true,
+        "overlap_review_required": true
+      }
+    },
+    "scenario_analysis_rules": {
+      "enabled": true,
+      "standard_scenarios": [
+        {
+          "scenario_id": "conservative",
+          "scenario_name": "Conservative"
+        },
+        {
+          "scenario_id": "base",
+          "scenario_name": "Base"
+        },
+        {
+          "scenario_id": "upside",
+          "scenario_name": "Upside"
+        }
+      ],
+      "scenario_inputs_must_be_explicit": true,
+      "supported_adjustment_variables": [
+        "benefit_realization",
+        "operational_improvement",
+        "implementation_cost",
+        "recurring_cost",
+        "implementation_timing",
+        "benefit_start_period",
+        "contribution_margin",
+        "discount_rate"
+      ],
+      "each_scenario_requires_independent_calculation": true,
+      "scenario_results_are_probability_forecasts": false,
+      "user_review_required": true
+    },
+    "sensitivity_analysis_rules": {
+      "enabled": true,
+      "method": "one_variable_at_a_time",
+      "supported_variables": [
+        "benefit_realization",
+        "operational_improvement",
+        "implementation_cost",
+        "recurring_cost",
+        "benefit_start_period",
+        "implementation_timing",
+        "contribution_margin",
+        "discount_rate"
+      ],
+      "sensitivity_outputs": [
+        "total_benefits",
+        "total_costs",
+        "net_financial_benefit",
+        "roi",
+        "npv",
+        "irr",
+        "payback",
+        "benefit_cost_ratio"
+      ],
+      "sensitivity_is_probability_forecast": false,
+      "monte_carlo_enabled": false,
+      "advanced_probabilistic_forecasting_enabled": false
+    },
+    "double_counting_rules": {
+      "enabled": true,
+      "fundamental_rule": "Each economic outcome must have one primary financial representation.",
+      "required_review_fields": [
+        "primary_economic_mechanism",
+        "related_operational_improvement",
+        "related_value_driver",
+        "related_benefit_streams",
+        "potential_overlap_group",
+        "dependency_relationships",
+        "independent_benefit_justification",
+        "double_counting_review_status"
+      ],
+      "review_statuses": [
+        "not_reviewed",
+        "no_identified_overlap",
+        "potential_overlap",
+        "overlap_confirmed",
+        "consolidated",
+        "excluded"
+      ],
+      "common_overlap_patterns": [
+        {
+          "overlap_id": "OVERLAP-001",
+          "name": "Productivity and Labor Cost Savings",
+          "rule": "The same released labor hours must not be counted as both productivity value and actual labor cost savings without independent economic justification."
+        },
+        {
+          "overlap_id": "OVERLAP-002",
+          "name": "Downtime and Production Throughput",
+          "rule": "Recovered production contribution must not be counted again as a separate downtime benefit."
+        },
+        {
+          "overlap_id": "OVERLAP-003",
+          "name": "Energy Efficiency and Energy Cost Savings",
+          "rule": "The same energy expenditure reduction must not be included more than once."
+        },
+        {
+          "overlap_id": "OVERLAP-004",
+          "name": "Working Capital Release and Financing Cost Reduction",
+          "rule": "One-time working capital release must be separated from recurring carrying-cost or financing savings."
+        },
+        {
+          "overlap_id": "OVERLAP-005",
+          "name": "Clinical Trial Acceleration and Commercialization",
+          "rule": "Trial operating cost savings and earlier commercialization may be separate benefits only when their economic mechanisms, timing and dependencies are independently established."
+        },
+        {
+          "overlap_id": "OVERLAP-006",
+          "name": "Asset Lifecycle Extension and CAPEX Avoidance",
+          "rule": "Deferred replacement expenditure must not be treated as permanently avoided CAPEX without supporting evidence."
+        }
+      ],
+      "excluded_or_consolidated_benefits_must_not_be_counted": true,
+      "user_confirmation_required_for_material_overlap_decisions": true
+    },
+    "input_validation_rules": [
+      {
+        "rule_id": "VAL-FIN-001",
+        "name": "Reporting Currency Required",
+        "severity": "error",
+        "condition": "financial_model.reporting_currency must be supplied."
+      },
+      {
+        "rule_id": "VAL-FIN-002",
+        "name": "Currency Consistency",
+        "severity": "error",
+        "condition": "All aggregated benefit and cost amounts must use the reporting currency."
+      },
+      {
+        "rule_id": "VAL-FIN-003",
+        "name": "Analysis Period Required",
+        "severity": "error",
+        "condition": "The analysis period must be explicitly defined."
+      },
+      {
+        "rule_id": "VAL-FIN-004",
+        "name": "Calculation Frequency Required",
+        "severity": "error",
+        "condition": "The model must use annual or monthly calculation frequency."
+      },
+      {
+        "rule_id": "VAL-FIN-005",
+        "name": "Benefit Classification Required",
+        "severity": "error",
+        "condition": "Every included financial benefit must reference an approved benefit type."
+      },
+      {
+        "rule_id": "VAL-FIN-006",
+        "name": "Calculation Method Required",
+        "severity": "error",
+        "condition": "Every monetized benefit stream must reference an approved calculation method."
+      },
+      {
+        "rule_id": "VAL-FIN-007",
+        "name": "Baseline Reference Required",
+        "severity": "error",
+        "condition": "Every benefit requiring a baseline must reference a baseline input or documented forecast."
+      },
+      {
+        "rule_id": "VAL-FIN-008",
+        "name": "Equivalent Measurement Period",
+        "severity": "error",
+        "condition": "Baseline and expected values must use equivalent measurement periods."
+      },
+      {
+        "rule_id": "VAL-FIN-009",
+        "name": "Unit Consistency",
+        "severity": "error",
+        "condition": "Quantities and unit rates must use compatible measurement units."
+      },
+      {
+        "rule_id": "VAL-FIN-010",
+        "name": "Realization Factor Range",
+        "severity": "error",
+        "condition": "Benefit realization factors must be between zero and one."
+      },
+      {
+        "rule_id": "VAL-FIN-011",
+        "name": "Probability Range",
+        "severity": "error",
+        "condition": "Event probabilities must be between zero and one."
+      },
+      {
+        "rule_id": "VAL-FIN-012",
+        "name": "Discount Rate Required",
+        "severity": "error",
+        "condition": "NPV, discounted payback and BCR require an explicit discount rate."
+      },
+      {
+        "rule_id": "VAL-FIN-013",
+        "name": "One-Time Benefit Recurrence",
+        "severity": "error",
+        "condition": "One-time benefits must not be repeated in subsequent periods."
+      },
+      {
+        "rule_id": "VAL-FIN-014",
+        "name": "Revenue Margin Treatment",
+        "severity": "error",
+        "condition": "Gross incremental revenue must not be treated as equivalent financial profit."
+      },
+      {
+        "rule_id": "VAL-FIN-015",
+        "name": "Productivity Monetization",
+        "severity": "warning",
+        "condition": "Productivity benefits without an explicit monetization method must be excluded from financial returns."
+      },
+      {
+        "rule_id": "VAL-FIN-016",
+        "name": "Working Capital Treatment",
+        "severity": "error",
+        "condition": "Working capital release must be classified as a one-time benefit."
+      },
+      {
+        "rule_id": "VAL-FIN-017",
+        "name": "Double-Counting Review",
+        "severity": "warning",
+        "condition": "Potentially overlapping benefit streams must be reviewed before approval."
+      },
+      {
+        "rule_id": "VAL-FIN-018",
+        "name": "Benefit Timing Dependency",
+        "severity": "warning",
+        "condition": "Material benefits with implementation or commercialization dependencies must identify those dependencies."
+      },
+      {
+        "rule_id": "VAL-FIN-019",
+        "name": "Cost Classification Required",
+        "severity": "error",
+        "condition": "Every included cost must reference an approved initial or recurring cost category."
+      },
+      {
+        "rule_id": "VAL-FIN-020",
+        "name": "Negative Input Review",
+        "severity": "warning",
+        "condition": "Unexpected negative quantities, rates, costs or benefits must be reviewed."
+      }
+    ],
+    "reconciliation_rules": [
+      {
+        "rule_id": "REC-FIN-001",
+        "name": "Total Benefit Reconciliation",
+        "condition": "total_benefits must equal the sum of all eligible benefit streams."
+      },
+      {
+        "rule_id": "REC-FIN-002",
+        "name": "Total Cost Reconciliation",
+        "condition": "total_costs must equal the sum of all included cost streams."
+      },
+      {
+        "rule_id": "REC-FIN-003",
+        "name": "Net Cash Flow Reconciliation",
+        "condition": "periodic_net_cash_flow must equal periodic_benefits minus periodic_costs."
+      },
+      {
+        "rule_id": "REC-FIN-004",
+        "name": "Cumulative Cash Flow Reconciliation",
+        "condition": "cumulative_cash_flow must equal the cumulative sum of periodic net cash flows."
+      },
+      {
+        "rule_id": "REC-FIN-005",
+        "name": "ROI Reconciliation",
+        "condition": "ROI must use the same total benefits and total costs as the financial model summary."
+      },
+      {
+        "rule_id": "REC-FIN-006",
+        "name": "NPV Reconciliation",
+        "condition": "NPV must be calculated from the approved periodic cash-flow schedule and discount rate."
+      },
+      {
+        "rule_id": "REC-FIN-007",
+        "name": "IRR Reconciliation",
+        "condition": "IRR must be calculated from the same periodic cash-flow schedule used for NPV."
+      },
+      {
+        "rule_id": "REC-FIN-008",
+        "name": "Payback Reconciliation",
+        "condition": "Payback must use the same periodic cash-flow schedule and applicable discount convention."
+      },
+      {
+        "rule_id": "REC-FIN-009",
+        "name": "Analysis Period Consistency",
+        "condition": "All cumulative financial metrics must use the same selected analysis period."
+      },
+      {
+        "rule_id": "REC-FIN-010",
+        "name": "Business Case Consistency",
+        "condition": "Business case financial results must reference one approved calculation run."
+      }
+    ],
+    "financial_reporting_rules": {
+      "required_metric_labels": [
+        "Total Financial Benefits",
+        "Total Costs",
+        "Net Financial Benefit",
+        "Total Cost of Ownership",
+        "ROI Over Analysis Period",
+        "NPV Over Analysis Period",
+        "IRR Over Analysis Period",
+        "Simple Payback Period",
+        "Discounted Payback Period",
+        "Benefit-Cost Ratio"
+      ],
+      "annual_benefit_must_not_be_confused_with_cumulative_benefit": true,
+      "gross_benefit_must_be_distinguished_from_net_benefit": true,
+      "roi_must_show_analysis_period": true,
+      "npv_must_show_discount_rate": true,
+      "irr_must_show_annualization_convention": true,
+      "payback_must_show_analysis_period": true,
+      "non_financial_benefits_must_remain_visible": true,
+      "potential_benefit_must_not_be_labeled_as_realized": true,
+      "warnings_must_be_visible": true
+    },
+    "calculation_execution_rules": {
+      "execution_environment": "backend_typescript",
+      "frontend_authoritative_calculation_enabled": false,
+      "gemini_authoritative_calculation_enabled": false,
+      "calculation_sequence": [
+        "retrieve_financial_model",
+        "retrieve_configuration_version",
+        "validate_model_inputs",
+        "retrieve_benefit_streams",
+        "retrieve_cost_streams",
+        "retrieve_assumptions",
+        "apply_realization_schedules",
+        "calculate_periodic_benefits",
+        "calculate_periodic_costs",
+        "generate_periodic_cash_flow",
+        "generate_cumulative_cash_flow",
+        "calculate_tco",
+        "calculate_net_financial_benefit",
+        "calculate_roi",
+        "calculate_npv",
+        "calculate_irr_if_valid",
+        "calculate_simple_payback",
+        "calculate_discounted_payback",
+        "calculate_benefit_cost_ratio",
+        "calculate_scenarios",
+        "calculate_sensitivity",
+        "execute_reconciliation",
+        "persist_immutable_calculation_run"
+      ],
+      "logical_engine_modules": [
+        "financial_input_validator",
+        "benefit_stream_calculator",
+        "cost_stream_calculator",
+        "benefit_realization_scheduler",
+        "cash_flow_generator",
+        "financial_metric_calculator",
+        "scenario_calculator",
+        "sensitivity_calculator",
+        "financial_reconciliation",
+        "financial_result_formatter"
+      ],
+      "modules_may_be_implemented_as_shared_typescript_modules": true
+    },
+    "calculation_run_versioning": {
+      "immutable_calculation_run_required": true,
+      "historical_runs_overwritten": false,
+      "new_run_required_when": [
+        "baseline_changes",
+        "benefit_input_changes",
+        "cost_input_changes",
+        "assumption_changes",
+        "discount_rate_changes",
+        "analysis_period_changes",
+        "calculation_frequency_changes",
+        "realization_schedule_changes",
+        "scenario_assumption_changes"
+      ],
+      "required_run_metadata": [
+        "financial_model_id",
+        "calculation_run_id",
+        "financial_model_version",
+        "configuration_version",
+        "calculation_engine_version",
+        "calculation_timestamp",
+        "analysis_period",
+        "calculation_frequency",
+        "reporting_currency",
+        "discount_rate",
+        "input_snapshot",
+        "assumption_snapshot",
+        "benefit_stream_references",
+        "cost_stream_references",
+        "validation_status",
+        "validation_errors",
+        "validation_warnings",
+        "calculated_results"
+      ],
+      "business_case_must_reference_calculation_run": true,
+      "changed_model_marks_previous_business_case_stale": true
+    },
+    "v1_scope_boundaries": {
+      "included": [
+        "One primary financial model per VE project.",
+        "Annual and monthly calculation frequency.",
+        "Single reporting currency per model.",
+        "Configurable analysis period.",
+        "Standard benefit classifications.",
+        "Standard initial and recurring cost classifications.",
+        "Benefit realization schedules.",
+        "One-time and recurring benefits.",
+        "Periodic and cumulative cash flow.",
+        "TCO.",
+        "Net financial benefit.",
+        "ROI.",
+        "NPV.",
+        "IRR with validity checks.",
+        "Simple payback.",
+        "Discounted payback.",
+        "Benefit-cost ratio.",
+        "Conservative, base and upside scenarios.",
+        "Basic sensitivity analysis.",
+        "Double-counting review.",
+        "Input validation and financial reconciliation.",
+        "Immutable calculation history."
+      ],
+      "excluded": [
+        "Multiple independent financial models per project.",
+        "Quarterly calculation frequency.",
+        "Monte Carlo simulation.",
+        "Advanced probabilistic forecasting.",
+        "Complex tax modeling.",
+        "Depreciation tax effects.",
+        "Debt financing and leveraged investment modeling.",
+        "Multi-currency financial forecasting.",
+        "Advanced real-options analysis.",
+        "Automated external benchmark purchasing.",
+        "Full accounting-system integration.",
+        "Complex portfolio-level financial modeling."
+      ]
+    },
+    "configuration_validation_rules": [
+      "The root configuration must follow the frozen RevOS JSON configuration architecture.",
+      "All configuration identifiers must be unique and stable.",
+      "All benefit type references must resolve to an approved benefit type.",
+      "All calculation method references must resolve to a method in the calculation method catalogue.",
+      "All metric identifiers must be unique.",
+      "All cost category identifiers must be unique.",
+      "All financial formula definitions must include their required inputs and output descriptions.",
+      "All financial calculation rules must be executable by deterministic TypeScript services.",
+      "Gemini must not be designated as the authoritative financial calculator.",
+      "All cash-flow and financial metric calculations must use consistent period conventions.",
+      "The same cash-flow schedule must drive NPV, IRR and payback.",
+      "The configuration must preserve the distinction between financial benefits and non-financial benefits.",
+      "The configuration must preserve the distinction between event probability and evidence confidence.",
+      "The configuration must include double-counting prevention rules.",
+      "The configuration must include immutable calculation run requirements.",
+      "The configuration must not contain project-specific customer financial inputs or precomputed financial results."
+    ]
+  }
+}

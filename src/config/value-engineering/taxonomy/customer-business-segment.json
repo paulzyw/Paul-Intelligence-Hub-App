@@ -1,0 +1,803 @@
+{
+  "config_id": "VE_CUSTOMER_BUSINESS_SEGMENT",
+  "config_name": "RevOS Customer Business Segment Taxonomy",
+  "config_type": "taxonomy",
+  "version": "1.0.0",
+  "schema_version": "1.0.0",
+  "status": "active",
+  "description": "Defines the standardized Customer Business Segment taxonomy used by RevOS Value Engineering to classify the actual operating business of customer organizations.",
+  "metadata": {
+    "product": "RevOS",
+    "application": "Value Engineering",
+    "owner": "RevOS Product",
+    "created_date": "2026-12-14",
+    "last_updated": "2026-12-14",
+    "source_specification": "RevOS Customer Business Segment Configuration Specification & JSON v1.0",
+    "change_summary": "Initial release of the Customer Business Segment taxonomy containing 12 business sectors and 79 customer business segments."
+  },
+  "dependencies": [],
+  "content": {
+    "taxonomy": {
+      "taxonomy_id": "VE_CUSTOMER_BUSINESS_SEGMENT",
+      "taxonomy_name": "Customer Business Segment",
+      "taxonomy_description": "A two-level taxonomy identifying the actual business sector and operating business of a customer organization.",
+      "hierarchy": {
+        "level_1": {
+          "id": "business_sector",
+          "name": "Business Sector",
+          "description": "Broad classification of the customer's operating business."
+        },
+        "level_2": {
+          "id": "customer_business_segment",
+          "name": "Customer Business Segment",
+          "description": "Specific classification of the customer's operating business.",
+          "selection_level": 2
+        }
+      },
+      "total_level_1_sectors": 12,
+      "total_level_2_segments": 79,
+      "primary_selection_level": 2
+    },
+    "classification_rules": {
+      "classification_subject": "customer_actual_operating_business",
+      "classification_is_solution_category": false,
+      "classification_is_revenue_motion": false,
+      "primary_selection": {
+        "required": true,
+        "selection_type": "single",
+        "selection_level": 2
+      },
+      "secondary_selection": {
+        "allowed": true,
+        "selection_type": "multiple",
+        "required": false,
+        "maximum": null
+      },
+      "not_yet_determined": {
+        "allowed": true,
+        "value": "not_yet_determined",
+        "is_taxonomy_item": false,
+        "description": "Temporary classification state used when the customer's business segment cannot yet be reliably determined."
+      },
+      "user_confirmation_required": true,
+      "ai_recommendation_allowed": true,
+      "ai_automatic_classification_allowed": false,
+      "ai_automatic_overwrite_allowed": false,
+      "ready_for_discovery_requires_confirmed_primary_segment": true,
+      "customer_organization_multiple_segments_allowed": true,
+      "project_multiple_primary_segments_allowed": false,
+      "classification_basis": [
+        "customer_operating_business",
+        "customer_business_description",
+        "project_business_context",
+        "business_operation_relevant_to_opportunity"
+      ]
+    },
+    "classification_guidance": {
+      "principles": [
+        "Classify the actual business activities of the customer organization.",
+        "Select the segment most relevant to the specific VE project.",
+        "Do not classify the customer according to the solution vendor's industry.",
+        "Do not infer customer business segment from Solution Category.",
+        "Do not infer customer business segment from Revenue Motion.",
+        "Use secondary segments only when they materially contribute to project context.",
+        "Use not_yet_determined when available information is insufficient.",
+        "Require user confirmation before treating an AI recommendation as a confirmed classification."
+      ],
+      "multi_business_guidance": "When a customer operates multiple businesses, select the business segment most relevant to the specific opportunity or VE project as the primary segment. Record other relevant operating businesses as secondary segments where appropriate.",
+      "diversified_enterprise_guidance": "For diversified enterprises, classify the specific business unit, operating facility, or business activity involved in the VE project rather than automatically using the parent company's broadest business classification."
+    },
+    "sectors": [
+      {
+        "id": "CBS-SEC-EN",
+        "code": "EN",
+        "name": "Energy & Utilities",
+        "description": "Organizations involved in energy production, processing, distribution, utility operations, and related infrastructure.",
+        "status": "active",
+        "sort_order": 1,
+        "segments": [
+          {
+            "id": "CBS-EN-001",
+            "name": "Oil & Gas Exploration and Production",
+            "description": "Organizations involved in upstream exploration, drilling, field development, and hydrocarbon production.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-EN-002",
+            "name": "Oil & Gas Midstream and Transportation",
+            "description": "Organizations operating pipelines, terminals, storage, and transportation infrastructure for oil and gas.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-EN-003",
+            "name": "Oil Refining",
+            "description": "Organizations processing crude oil into fuels, refined petroleum products, and related products.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-EN-004",
+            "name": "Petrochemical Manufacturing",
+            "description": "Organizations producing petrochemicals and chemical feedstocks from petroleum or natural gas.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-EN-005",
+            "name": "Natural Gas Processing and LNG",
+            "description": "Organizations processing natural gas, operating gas treatment facilities, and producing or handling liquefied natural gas.",
+            "status": "active",
+            "sort_order": 5
+          },
+          {
+            "id": "CBS-EN-006",
+            "name": "Chemical Manufacturing",
+            "description": "Organizations manufacturing industrial, specialty, and other chemical products.",
+            "status": "active",
+            "sort_order": 6
+          },
+          {
+            "id": "CBS-EN-007",
+            "name": "Electric Power Generation",
+            "description": "Organizations generating electricity through conventional, renewable, nuclear, or other generation technologies.",
+            "status": "active",
+            "sort_order": 7
+          },
+          {
+            "id": "CBS-EN-008",
+            "name": "Renewable Energy Generation",
+            "description": "Organizations developing and operating renewable energy generation assets, including solar, wind, hydro, and other renewable sources.",
+            "status": "active",
+            "sort_order": 8
+          },
+          {
+            "id": "CBS-EN-009",
+            "name": "Power Transmission and Distribution",
+            "description": "Organizations operating electricity transmission networks, distribution grids, substations, and related infrastructure.",
+            "status": "active",
+            "sort_order": 9
+          },
+          {
+            "id": "CBS-EN-010",
+            "name": "Water and Wastewater Utilities",
+            "description": "Organizations supplying water and collecting, treating, and managing wastewater.",
+            "status": "active",
+            "sort_order": 10
+          },
+          {
+            "id": "CBS-EN-011",
+            "name": "District Energy and Utility Networks",
+            "description": "Organizations operating district heating, cooling, and other centralized utility distribution networks.",
+            "status": "active",
+            "sort_order": 11
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-IM",
+        "code": "IM",
+        "name": "Industrial Manufacturing",
+        "description": "Organizations manufacturing industrial products, equipment, components, materials, and consumer goods.",
+        "status": "active",
+        "sort_order": 2,
+        "segments": [
+          {
+            "id": "CBS-IM-001",
+            "name": "Automotive Manufacturing",
+            "description": "Organizations manufacturing vehicles, automotive systems, and automotive components.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-IM-002",
+            "name": "Aerospace and Aviation Manufacturing",
+            "description": "Organizations manufacturing aircraft, aerospace systems, engines, and aviation components.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-IM-003",
+            "name": "Machinery and Industrial Equipment Manufacturing",
+            "description": "Organizations manufacturing industrial machinery, production equipment, and mechanical systems.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-IM-004",
+            "name": "Electrical and Electronics Manufacturing",
+            "description": "Organizations manufacturing electrical equipment, electronic products, and electronic components.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-IM-005",
+            "name": "Semiconductor Manufacturing",
+            "description": "Organizations manufacturing semiconductor wafers, chips, and integrated circuits.",
+            "status": "active",
+            "sort_order": 5
+          },
+          {
+            "id": "CBS-IM-006",
+            "name": "Steel Manufacturing",
+            "description": "Organizations producing steel through integrated or specialized steelmaking and processing operations.",
+            "status": "active",
+            "sort_order": 6
+          },
+          {
+            "id": "CBS-IM-007",
+            "name": "Non-Ferrous Metals Manufacturing",
+            "description": "Organizations producing and processing aluminum, copper, and other non-ferrous metals.",
+            "status": "active",
+            "sort_order": 7
+          },
+          {
+            "id": "CBS-IM-008",
+            "name": "Cement and Building Materials Manufacturing",
+            "description": "Organizations manufacturing cement, concrete products, and other construction materials.",
+            "status": "active",
+            "sort_order": 8
+          },
+          {
+            "id": "CBS-IM-009",
+            "name": "Pulp and Paper Manufacturing",
+            "description": "Organizations producing pulp, paper, paperboard, and related products.",
+            "status": "active",
+            "sort_order": 9
+          },
+          {
+            "id": "CBS-IM-010",
+            "name": "Textile and Apparel Manufacturing",
+            "description": "Organizations manufacturing textiles, fabrics, clothing, and apparel products.",
+            "status": "active",
+            "sort_order": 10
+          },
+          {
+            "id": "CBS-IM-011",
+            "name": "Consumer Goods Manufacturing",
+            "description": "Organizations manufacturing consumer products for household and personal use.",
+            "status": "active",
+            "sort_order": 11
+          },
+          {
+            "id": "CBS-IM-012",
+            "name": "Plastics and Rubber Manufacturing",
+            "description": "Organizations manufacturing plastic, rubber, polymer, and related industrial products.",
+            "status": "active",
+            "sort_order": 12
+          },
+          {
+            "id": "CBS-IM-013",
+            "name": "Industrial Components and Precision Manufacturing",
+            "description": "Organizations manufacturing precision-engineered components, industrial parts, and specialized mechanical products.",
+            "status": "active",
+            "sort_order": 13
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-LH",
+        "code": "LH",
+        "name": "Life Sciences & Healthcare",
+        "description": "Organizations involved in pharmaceutical, biotechnology, medical device, clinical research, diagnostic, and healthcare service operations.",
+        "status": "active",
+        "sort_order": 3,
+        "segments": [
+          {
+            "id": "CBS-LH-001",
+            "name": "Pharmaceutical Manufacturing",
+            "description": "Organizations manufacturing pharmaceutical products, medicines, and drug substances.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-LH-002",
+            "name": "Biotechnology Manufacturing",
+            "description": "Organizations producing biotechnology-based products, biological materials, and biopharmaceutical products.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-LH-003",
+            "name": "Medical Device Manufacturing",
+            "description": "Organizations designing and manufacturing medical devices, diagnostic equipment, and related healthcare technologies.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-LH-004",
+            "name": "Hospitals and Healthcare Providers",
+            "description": "Organizations providing hospital-based, clinical, and other direct patient healthcare services.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-LH-005",
+            "name": "Clinical Research and Contract Research Organizations",
+            "description": "Organizations conducting clinical trials, clinical research, and outsourced research services for life sciences companies.",
+            "status": "active",
+            "sort_order": 5
+          },
+          {
+            "id": "CBS-LH-006",
+            "name": "Healthcare Laboratories and Diagnostics",
+            "description": "Organizations providing laboratory testing, diagnostic services, and clinical diagnostic operations.",
+            "status": "active",
+            "sort_order": 6
+          },
+          {
+            "id": "CBS-LH-007",
+            "name": "Healthcare Services and Networks",
+            "description": "Organizations operating healthcare delivery networks, integrated healthcare services, and specialized healthcare service businesses.",
+            "status": "active",
+            "sort_order": 7
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-MN",
+        "code": "MN",
+        "name": "Mining & Natural Resources",
+        "description": "Organizations involved in mining, mineral processing, metals refining, forestry, and extraction of natural resources.",
+        "status": "active",
+        "sort_order": 4,
+        "segments": [
+          {
+            "id": "CBS-MN-001",
+            "name": "Mining Operations",
+            "description": "Organizations extracting minerals, ores, and other natural resources from mining operations.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-MN-002",
+            "name": "Mineral Processing and Beneficiation",
+            "description": "Organizations processing extracted ores and minerals to improve their quality, concentration, or commercial usability.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-MN-003",
+            "name": "Metals Smelting and Refining",
+            "description": "Organizations extracting and refining metals through smelting, refining, and related metallurgical processes.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-MN-004",
+            "name": "Forestry and Timber Operations",
+            "description": "Organizations managing forestry resources, harvesting timber, and operating related timber production activities.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-MN-005",
+            "name": "Industrial Minerals and Aggregates",
+            "description": "Organizations extracting and processing industrial minerals, sand, gravel, aggregates, and related materials.",
+            "status": "active",
+            "sort_order": 5
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-TL",
+        "code": "TL",
+        "name": "Transportation & Logistics",
+        "description": "Organizations providing transportation, freight, logistics, warehousing, distribution, and passenger mobility services.",
+        "status": "active",
+        "sort_order": 5,
+        "segments": [
+          {
+            "id": "CBS-TL-001",
+            "name": "Rail Transportation",
+            "description": "Organizations operating passenger or freight rail transportation services and railway infrastructure.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-TL-002",
+            "name": "Aviation and Airport Operations",
+            "description": "Organizations operating airports, aviation infrastructure, airport services, and aviation operations.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-TL-003",
+            "name": "Maritime and Port Operations",
+            "description": "Organizations operating maritime transportation, shipping terminals, ports, and related marine logistics infrastructure.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-TL-004",
+            "name": "Road Transportation and Fleet Operations",
+            "description": "Organizations operating road freight, commercial vehicle fleets, and road-based transportation services.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-TL-005",
+            "name": "Logistics and Supply Chain Services",
+            "description": "Organizations providing logistics management, supply chain execution, freight coordination, and related services.",
+            "status": "active",
+            "sort_order": 5
+          },
+          {
+            "id": "CBS-TL-006",
+            "name": "Warehousing and Distribution",
+            "description": "Organizations operating warehouses, distribution centers, fulfillment facilities, and inventory distribution networks.",
+            "status": "active",
+            "sort_order": 6
+          },
+          {
+            "id": "CBS-TL-007",
+            "name": "Passenger Transportation Services",
+            "description": "Organizations providing passenger mobility and transportation services through road, rail, air, or other transportation modes.",
+            "status": "active",
+            "sort_order": 7
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-CI",
+        "code": "CI",
+        "name": "Construction & Infrastructure",
+        "description": "Organizations providing construction, engineering, infrastructure development, project delivery, and property operations.",
+        "status": "active",
+        "sort_order": 6,
+        "segments": [
+          {
+            "id": "CBS-CI-001",
+            "name": "Engineering and Construction Services",
+            "description": "Organizations providing engineering, construction, contracting, and project execution services.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-CI-002",
+            "name": "EPC and Project Delivery Services",
+            "description": "Organizations delivering engineering, procurement, and construction projects through integrated project delivery models.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-CI-003",
+            "name": "Infrastructure Development and Operations",
+            "description": "Organizations developing, operating, and maintaining infrastructure assets and public or private infrastructure networks.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-CI-004",
+            "name": "Building and Property Management",
+            "description": "Organizations managing buildings, commercial properties, facilities, and property operations.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-CI-005",
+            "name": "Engineering Design and Technical Consulting",
+            "description": "Organizations providing engineering design, technical consulting, and specialized engineering advisory services.",
+            "status": "active",
+            "sort_order": 5
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-AF",
+        "code": "AF",
+        "name": "Agriculture & Food",
+        "description": "Organizations engaged in agriculture, farming, food production, food processing, and agribusiness operations.",
+        "status": "active",
+        "sort_order": 7,
+        "segments": [
+          {
+            "id": "CBS-AF-001",
+            "name": "Agriculture and Crop Production",
+            "description": "Organizations engaged in crop cultivation, agricultural production, and commercial farming operations.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-AF-002",
+            "name": "Livestock and Animal Production",
+            "description": "Organizations engaged in livestock farming, animal production, and related agricultural operations.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-AF-003",
+            "name": "Food and Beverage Manufacturing",
+            "description": "Organizations manufacturing processed food, beverages, and related consumer food products.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-AF-004",
+            "name": "Food Processing and Packaging",
+            "description": "Organizations processing agricultural and food materials and operating food packaging activities.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-AF-005",
+            "name": "Agricultural Processing and Agri-business",
+            "description": "Organizations providing agricultural processing, commodity handling, and integrated agricultural commercial services.",
+            "status": "active",
+            "sort_order": 5
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-IT",
+        "code": "IT",
+        "name": "Information Technology & Telecommunications",
+        "description": "Organizations developing software, providing IT services, operating digital infrastructure, telecommunications, and cybersecurity services.",
+        "status": "active",
+        "sort_order": 8,
+        "segments": [
+          {
+            "id": "CBS-IT-001",
+            "name": "Enterprise Software and SaaS",
+            "description": "Organizations developing and commercializing enterprise software products and software-as-a-service offerings.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-IT-002",
+            "name": "IT Services and Systems Integration",
+            "description": "Organizations providing IT consulting, technology implementation, systems integration, and related professional services.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-IT-003",
+            "name": "Cloud and Data Center Operations",
+            "description": "Organizations operating cloud infrastructure, data centers, and associated computing environments.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-IT-004",
+            "name": "Telecommunications Network Operations",
+            "description": "Organizations operating telecommunications networks, connectivity infrastructure, and network services.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-IT-005",
+            "name": "Digital Platforms and Internet Services",
+            "description": "Organizations operating digital platforms, internet-based services, and online technology businesses.",
+            "status": "active",
+            "sort_order": 5
+          },
+          {
+            "id": "CBS-IT-006",
+            "name": "Cybersecurity Services",
+            "description": "Organizations providing cybersecurity products, security operations, and managed security services.",
+            "status": "active",
+            "sort_order": 6
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-FS",
+        "code": "FS",
+        "name": "Financial Services & Insurance",
+        "description": "Organizations providing banking, investment, insurance, financial technology, asset management, and lending services.",
+        "status": "active",
+        "sort_order": 9,
+        "segments": [
+          {
+            "id": "CBS-FS-001",
+            "name": "Banking",
+            "description": "Organizations providing commercial banking, retail banking, corporate banking, and related banking services.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-FS-002",
+            "name": "Investment and Capital Markets",
+            "description": "Organizations operating investment banking, securities trading, capital markets, and investment-related financial activities.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-FS-003",
+            "name": "Insurance",
+            "description": "Organizations providing life, property, casualty, health, and other insurance products and services.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-FS-004",
+            "name": "Asset and Wealth Management",
+            "description": "Organizations managing investment portfolios, institutional assets, and individual or family wealth.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-FS-005",
+            "name": "Financial Technology and Payment Services",
+            "description": "Organizations providing financial technology, payment processing, digital financial services, and transaction platforms.",
+            "status": "active",
+            "sort_order": 5
+          },
+          {
+            "id": "CBS-FS-006",
+            "name": "Lending and Consumer Finance",
+            "description": "Organizations providing consumer lending, commercial lending, credit services, and financing products.",
+            "status": "active",
+            "sort_order": 6
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-RC",
+        "code": "RC",
+        "name": "Retail & Consumer Services",
+        "description": "Organizations providing retail, wholesale, hospitality, foodservice, and consumer-facing services.",
+        "status": "active",
+        "sort_order": 10,
+        "segments": [
+          {
+            "id": "CBS-RC-001",
+            "name": "Retail and E-commerce",
+            "description": "Organizations selling consumer products through physical retail stores, digital commerce, or integrated retail channels.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-RC-002",
+            "name": "Wholesale and Distribution",
+            "description": "Organizations purchasing, storing, and distributing products to retailers, commercial customers, or other intermediaries.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-RC-003",
+            "name": "Hospitality and Tourism",
+            "description": "Organizations providing accommodation, tourism, travel-related hospitality, and guest services.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-RC-004",
+            "name": "Foodservice and Restaurant Operations",
+            "description": "Organizations operating restaurants, foodservice businesses, catering, and commercial dining services.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-RC-005",
+            "name": "Consumer and Personal Services",
+            "description": "Organizations providing consumer-facing personal services and other commercial services for individuals.",
+            "status": "active",
+            "sort_order": 5
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-PB",
+        "code": "PB",
+        "name": "Professional & Business Services",
+        "description": "Organizations providing professional consulting, technical services, outsourced business operations, legal, accounting, and workforce services.",
+        "status": "active",
+        "sort_order": 11,
+        "segments": [
+          {
+            "id": "CBS-PB-001",
+            "name": "Management and Business Consulting",
+            "description": "Organizations providing management consulting, business advisory, and organizational transformation services.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-PB-002",
+            "name": "Professional and Technical Services",
+            "description": "Organizations providing specialized professional, technical, scientific, and advisory services.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-PB-003",
+            "name": "Business Process Outsourcing",
+            "description": "Organizations providing outsourced business processes and operational support services.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-PB-004",
+            "name": "Legal and Accounting Services",
+            "description": "Organizations providing legal, accounting, auditing, tax, and related professional services.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-PB-005",
+            "name": "Human Capital and Workforce Services",
+            "description": "Organizations providing recruitment, staffing, workforce management, and human capital services.",
+            "status": "active",
+            "sort_order": 5
+          }
+        ]
+      },
+      {
+        "id": "CBS-SEC-GP",
+        "code": "GP",
+        "name": "Government & Public Services",
+        "description": "Government bodies and public institutions providing administration, infrastructure, education, safety, and defense services.",
+        "status": "active",
+        "sort_order": 12,
+        "segments": [
+          {
+            "id": "CBS-GP-001",
+            "name": "Government Administration",
+            "description": "Government departments and public institutions responsible for public administration, policy execution, and government operations.",
+            "status": "active",
+            "sort_order": 1
+          },
+          {
+            "id": "CBS-GP-002",
+            "name": "Public Infrastructure and Municipal Services",
+            "description": "Public organizations responsible for municipal operations, public infrastructure, and essential public services.",
+            "status": "active",
+            "sort_order": 2
+          },
+          {
+            "id": "CBS-GP-003",
+            "name": "Public Education and Research Institutions",
+            "description": "Publicly funded educational institutions, universities, and research organizations.",
+            "status": "active",
+            "sort_order": 3
+          },
+          {
+            "id": "CBS-GP-004",
+            "name": "Public Safety and Emergency Services",
+            "description": "Public organizations providing emergency response, public safety, and related protective services.",
+            "status": "active",
+            "sort_order": 4
+          },
+          {
+            "id": "CBS-GP-005",
+            "name": "Defense and Public Security",
+            "description": "Government organizations responsible for defense, national security, and public security operations.",
+            "status": "active",
+            "sort_order": 5
+          }
+        ]
+      }
+    ],
+    "lookup_rules": {
+      "lookup_key": "customer_business_segment_id",
+      "parent_lookup_key": "business_sector_id",
+      "primary_intelligence_reference": "segment_id",
+      "case_sensitive_ids": true,
+      "match_by_name_allowed": true,
+      "match_by_name_requires_confirmation": true,
+      "deprecated_items_available_for_historical_reference": true
+    },
+    "ai_classification_guidance": {
+      "enabled": true,
+      "requires_user_confirmation": true,
+      "automatic_overwrite": false,
+      "required_recommendation_fields": [
+        "recommended_segment_id",
+        "recommended_segment_name",
+        "explanation",
+        "supporting_input_references",
+        "confidence",
+        "alternative_candidates"
+      ],
+      "classification_principles": [
+        "Recommend the segment that best represents the actual customer operating business relevant to the VE project.",
+        "Do not infer the customer's business segment from the solution category.",
+        "Do not infer the customer's business segment from the vendor's business activities.",
+        "Do not classify a customer based solely on its organization name when operating context is insufficient.",
+        "If multiple segments are plausible, explain the distinction and present alternatives.",
+        "If insufficient information is available, recommend not_yet_determined."
+      ]
+    }
+  }
+}

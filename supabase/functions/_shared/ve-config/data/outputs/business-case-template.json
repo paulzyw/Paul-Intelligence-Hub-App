@@ -1,0 +1,2123 @@
+
+{
+  "config_id": "business_case_template",
+  "config_name": "RevOS Business Case Template",
+  "config_type": "output_template",
+  "version": "1.0.0",
+  "schema_version": "1.0.0",
+  "status": "active",
+  "description": "Defines the standard 13-section customer-facing business case structure, content blocks, source data references, evidence requirements, financial result mappings, conditional display rules, AI generation guidance, validation requirements and versioning rules for the RevOS Value Engineering Engine.",
+  "metadata": {
+    "owner": "RevOS Value Engineering",
+    "configuration_domain": "business_case_generation",
+    "configuration_file": "business-case-template.json",
+    "effective_version": "1.0.0",
+    "template_type": "standard_customer_business_case",
+    "template_count": 1,
+    "section_count": 13,
+    "primary_reference": "clinical_trial_business_case",
+    "financial_results_source": "financial_calculation_run",
+    "ai_generation_enabled": true,
+    "human_review_required": true,
+    "financial_recalculation_enabled": false,
+    "output_languages": [
+      "en"
+    ],
+    "supported_output_formats": [
+      "in_app",
+      "pdf",
+      "editable_document"
+    ],
+    "change_summary": "Initial standard 13-section RevOS customer business case template."
+  },
+  "dependencies": {
+    "required": [
+      {
+        "config_id": "ve_assessment_rules",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides assessed business problems, root causes, impacts, evidence and analytical findings."
+      },
+      {
+        "config_id": "ve_dimensions_framework",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides the VE dimensions associated with customer problems and value opportunities."
+      },
+      {
+        "config_id": "value_driver_configuration",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides approved value driver definitions and relationships."
+      },
+      {
+        "config_id": "financial_calculation_rules",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides the authoritative financial calculation methodology and metric definitions."
+      }
+    ],
+    "contextual": [
+      {
+        "config_id": "customer_business_segment",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides customer business segment context."
+      },
+      {
+        "config_id": "revenue_motion",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides customer revenue motion context where relevant."
+      },
+      {
+        "config_id": "solution_category",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides proposed solution category context."
+      },
+      {
+        "config_id": "segment_intelligence",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides segment-specific business context and terminology."
+      },
+      {
+        "config_id": "revenue_motion_intelligence",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides revenue motion-specific context where applicable."
+      },
+      {
+        "config_id": "solution_category_intelligence",
+        "minimum_version": "1.0.0",
+        "purpose": "Provides solution category-specific capabilities and value context."
+      },
+      {
+        "config_id": "cross_dimensional_intelligence",
+        "minimum_version": "1.0.0",
+        "purpose": "Supports contextual interpretation of customer segment, revenue motion and solution category."
+      }
+    ],
+    "runtime_data_dependencies": [
+      "ve_project_context",
+      "customer_business_evidence",
+      "ve_business_problem",
+      "ve_root_cause",
+      "ve_solution_capability",
+      "ve_solution_problem_value_mapping",
+      "ve_dimension_assessment",
+      "ve_value_driver_tree",
+      "ve_benefit_record",
+      "ve_financial_model",
+      "ve_financial_calculation_run",
+      "ve_implementation_plan",
+      "ve_value_realization_plan"
+    ]
+  },
+  "content": {
+    "template_definition": {
+      "template_id": "BC-TEMPLATE-001",
+      "template_name": "RevOS Standard Customer Business Case",
+      "template_purpose": "Generate an evidence-based, solution-specific and financially consistent customer business case that explains the business challenge, proposed solution, expected operational improvements, value creation mechanisms, financial outcomes, implementation considerations and executive decision requirements.",
+      "primary_audience": [
+        "CEO",
+        "CFO",
+        "COO",
+        "CIO",
+        "CTO",
+        "business_unit_leader",
+        "department_leader",
+        "operational_leader",
+        "investment_decision_maker",
+        "procurement_decision_maker"
+      ],
+      "document_structure": {
+        "section_count": 13,
+        "section_order_mandatory": true,
+        "section_ids": [
+          "BC-01",
+          "BC-02",
+          "BC-03",
+          "BC-04",
+          "BC-05",
+          "BC-06",
+          "BC-07",
+          "BC-08",
+          "BC-09",
+          "BC-10",
+          "BC-11",
+          "BC-12",
+          "BC-13"
+        ],
+        "conditional_content_blocks_enabled": true,
+        "empty_section_handling": "display_unavailable_or_omit_optional_block",
+        "unsupported_claims_allowed": false
+      },
+      "core_principles": [
+        "The business case must use approved VE project analysis and source records.",
+        "The business case must preserve traceability to customer evidence and assumptions.",
+        "The business case must reflect the actual proposed solution and documented solution capabilities.",
+        "The business case must use one selected authoritative financial calculation run.",
+        "The business case generator must not independently calculate or alter financial results.",
+        "Evidence, assumptions, estimates, hypotheses and realized outcomes must remain distinguishable.",
+        "Material customer-facing claims require human review.",
+        "The template must remain reusable across customer business segments and solution categories.",
+        "Historical business case versions must remain preserved."
+      ]
+    },
+    "generation_architecture": {
+      "generation_type": "structured_ai_synthesis",
+      "primary_generation_component": "business_case_generator",
+      "generation_inputs": [
+        "ve_project_context",
+        "customer_business_evidence",
+        "business_problem_records",
+        "root_cause_records",
+        "solution_capability_profile",
+        "solution_problem_value_mapping",
+        "ve_dimension_assessments",
+        "value_driver_tree",
+        "benefit_records",
+        "financial_model",
+        "financial_calculation_run",
+        "implementation_plan",
+        "value_realization_plan"
+      ],
+      "generation_sequence": [
+        "retrieve_approved_project_context",
+        "retrieve_customer_evidence",
+        "retrieve_approved_business_problems_and_root_causes",
+        "retrieve_solution_capability_profile",
+        "retrieve_approved_solution_problem_value_mappings",
+        "retrieve_approved_dimension_assessments",
+        "retrieve_approved_value_driver_tree",
+        "retrieve_approved_benefit_records",
+        "retrieve_selected_financial_model",
+        "retrieve_selected_financial_calculation_run",
+        "retrieve_implementation_and_realization_plan",
+        "validate_source_references",
+        "validate_financial_run_consistency",
+        "generate_section_content",
+        "validate_generated_claims",
+        "assemble_13_section_document",
+        "present_for_human_review",
+        "persist_business_case_version"
+      ],
+      "generation_constraints": {
+        "generate_from_approved_sources": true,
+        "allow_ai_synthesis": true,
+        "allow_ai_hypothesis_as_confirmed_fact": false,
+        "allow_unsupported_financial_claims": false,
+        "allow_independent_financial_calculation": false,
+        "allow_ai_modification_of_financial_results": false,
+        "allow_invention_of_solution_capabilities": false,
+        "allow_invention_of_customer_commitments": false,
+        "human_review_required": true
+      }
+    },
+    "document_sections": [
+      {
+        "section_id": "BC-01",
+        "section_order": 1,
+        "section_name": "Executive Summary",
+        "section_type": "executive_summary",
+        "required": true,
+        "purpose": "Present a concise executive overview of the customer business challenge, proposed solution, expected value, investment and modeled financial outcomes.",
+        "content_blocks": [
+          {
+            "block_id": "BC-01-B01",
+            "block_name": "Customer and Project Context",
+            "required": true,
+            "source_data_refs": [
+              "ve_project_context.customer",
+              "ve_project_context.business_segment",
+              "ve_project_context.business_unit",
+              "ve_project_context.project_name",
+              "ve_project_context.proposed_solution"
+            ],
+            "evidence_required": [
+              "customer_identity_source",
+              "project_context_source"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "project_context_available",
+              "missing_data_action": "identify_missing_context"
+            },
+            "ai_generation_guidance": "Summarize the customer, business segment, relevant business unit, project and proposed solution. Do not invent missing customer information."
+          },
+          {
+            "block_id": "BC-01-B02",
+            "block_name": "Business Challenge",
+            "required": true,
+            "source_data_refs": [
+              "ve_business_problem",
+              "ve_root_cause",
+              "customer_business_evidence"
+            ],
+            "evidence_required": [
+              "business_problem_evidence",
+              "root_cause_evidence"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "business_problem_records_available",
+              "missing_data_action": "identify_evidence_gap"
+            },
+            "ai_generation_guidance": "Summarize the most material business problems, root causes and consequences. Distinguish validated findings from hypotheses."
+          },
+          {
+            "block_id": "BC-01-B03",
+            "block_name": "Proposed Solution",
+            "required": true,
+            "source_data_refs": [
+              "ve_project_context.proposed_solution",
+              "ve_solution_capability",
+              "ve_solution_problem_value_mapping"
+            ],
+            "evidence_required": [
+              "solution_description_source",
+              "solution_capability_source"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "proposed_solution_available",
+              "missing_data_action": "identify_missing_solution_information"
+            },
+            "ai_generation_guidance": "Describe the actual proposed solution and the capabilities relevant to the identified business problems. Do not imply unconfirmed deployment or guaranteed effectiveness."
+          },
+          {
+            "block_id": "BC-01-B04",
+            "block_name": "Expected Business Value",
+            "required": true,
+            "source_data_refs": [
+              "ve_benefit_record",
+              "ve_value_driver_tree",
+              "ve_dimension_assessment"
+            ],
+            "evidence_required": [
+              "benefit_evidence",
+              "value_driver_evidence"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.total_benefits",
+              "financial_calculation_run.benefit_contributions"
+            ],
+            "display_rules": {
+              "display_when": "benefit_records_available",
+              "missing_data_action": "separate_quantified_and_non_financial_value"
+            },
+            "ai_generation_guidance": "Summarize material financial and non-financial benefits. Distinguish potential benefits from modeled financial outcomes and actual realized benefits."
+          },
+          {
+            "block_id": "BC-01-B05",
+            "block_name": "Investment and Financial Outcome",
+            "required": true,
+            "source_data_refs": [
+              "ve_financial_model",
+              "ve_financial_calculation_run"
+            ],
+            "evidence_required": [
+              "financial_model_input_traceability",
+              "calculation_run_reference"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.total_benefits",
+              "financial_calculation_run.total_costs",
+              "financial_calculation_run.net_financial_benefit",
+              "financial_calculation_run.tco",
+              "financial_calculation_run.roi",
+              "financial_calculation_run.npv",
+              "financial_calculation_run.irr",
+              "financial_calculation_run.simple_payback",
+              "financial_calculation_run.discounted_payback"
+            ],
+            "display_rules": {
+              "display_when": "valid_financial_calculation_run_available",
+              "missing_data_action": "display_financial_evaluation_pending",
+              "irr_display_condition": "irr_validity_status_is_valid",
+              "payback_display_condition": "payback_result_available"
+            },
+            "ai_generation_guidance": "Present the selected calculation run results with currency, analysis period and relevant financial conventions. Do not recalculate or modify values."
+          },
+          {
+            "block_id": "BC-01-B06",
+            "block_name": "Executive Conclusion and Decision Considerations",
+            "required": true,
+            "source_data_refs": [
+              "ve_project_context",
+              "ve_business_problem",
+              "ve_value_driver_tree",
+              "ve_financial_calculation_run",
+              "ve_risk_and_dependency_records"
+            ],
+            "evidence_required": [
+              "supporting_business_case_sources",
+              "material_assumption_references"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.calculated_results",
+              "financial_calculation_run.validation_warnings"
+            ],
+            "display_rules": {
+              "display_when": "business_case_analysis_available",
+              "missing_data_action": "present_provisional_conclusion"
+            },
+            "ai_generation_guidance": "Explain why the opportunity matters, how the proposed solution relates to the business challenge, what modeled outcomes are expected and which assumptions require attention. Do not issue an unsupported guarantee or investment recommendation."
+          }
+        ],
+        "validation_rules": [
+          "The executive summary must reflect the approved project context.",
+          "The business challenge must be supported by business problem records.",
+          "The proposed solution must reference documented solution capabilities.",
+          "Financial results must come from the selected calculation run.",
+          "The analysis period and reporting currency must be displayed with financial results.",
+          "Modeled outcomes must not be described as actual realized results."
+        ]
+      },
+      {
+        "section_id": "BC-02",
+        "section_order": 2,
+        "section_name": "Business Need and Current State",
+        "section_type": "business_problem_analysis",
+        "required": true,
+        "purpose": "Establish the customer's current business situation, material problems, root causes, baseline performance and consequences of maintaining the current state.",
+        "content_blocks": [
+          {
+            "block_id": "BC-02-B01",
+            "block_name": "Customer Business Background",
+            "required": true,
+            "source_data_refs": [
+              "ve_project_context.customer",
+              "ve_project_context.business_segment",
+              "ve_project_context.business_unit",
+              "ve_project_context.operating_context"
+            ],
+            "evidence_required": [
+              "customer_context_source"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "project_context_available"
+            },
+            "ai_generation_guidance": "Describe only the relevant customer business context and operating environment."
+          },
+          {
+            "block_id": "BC-02-B02",
+            "block_name": "Current Processes and Operating Environment",
+            "required": true,
+            "source_data_refs": [
+              "customer_business_evidence",
+              "ve_current_state_process"
+            ],
+            "evidence_required": [
+              "process_evidence",
+              "operating_environment_evidence"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "current_state_information_available"
+            },
+            "ai_generation_guidance": "Describe existing processes, workflows, constraints and operating conditions using available evidence."
+          },
+          {
+            "block_id": "BC-02-B03",
+            "block_name": "Business Problems and Root Causes",
+            "required": true,
+            "source_data_refs": [
+              "ve_business_problem",
+              "ve_root_cause"
+            ],
+            "evidence_required": [
+              "problem_evidence",
+              "root_cause_evidence"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "problem_records_available"
+            },
+            "ai_generation_guidance": "Explain the material business problems and associated root causes. Label unvalidated root causes as hypotheses."
+          },
+          {
+            "block_id": "BC-02-B04",
+            "block_name": "Current Performance and Baseline",
+            "required": true,
+            "source_data_refs": [
+              "ve_baseline_kpi",
+              "customer_business_evidence"
+            ],
+            "evidence_required": [
+              "baseline_source",
+              "measurement_period",
+              "validation_status"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "baseline_kpi_records_available",
+              "missing_data_action": "show_baseline_not_established"
+            },
+            "ai_generation_guidance": "Present available baseline KPIs with definitions, units, measurement periods and source references. Do not infer missing values."
+          },
+          {
+            "block_id": "BC-02-B05",
+            "block_name": "Business and Strategic Consequences",
+            "required": true,
+            "source_data_refs": [
+              "ve_business_problem",
+              "ve_business_impact",
+              "customer_business_evidence"
+            ],
+            "evidence_required": [
+              "impact_evidence",
+              "financial_impact_basis_where_applicable"
+            ],
+            "financial_data_refs": [
+              "ve_benefit_record.baseline_financial_impact"
+            ],
+            "display_rules": {
+              "display_when": "business_impact_available",
+              "missing_data_action": "qualify_impact_as_unquantified"
+            },
+            "ai_generation_guidance": "Explain operational, financial and strategic consequences. Distinguish quantified impacts from qualitative assessments."
+          }
+        ],
+        "validation_rules": [
+          "Material business problems must reference source records.",
+          "Root causes must retain their validation status.",
+          "Baseline KPIs must include units and measurement periods where available.",
+          "Unsupported financial impact claims must not be presented as quantified facts."
+        ]
+      },
+      {
+        "section_id": "BC-03",
+        "section_order": 3,
+        "section_name": "Current-State and Future-State Process",
+        "section_type": "process_transformation",
+        "required": true,
+        "purpose": "Explain how the proposed solution is expected to change the customer's operating processes and workflows.",
+        "content_blocks": [
+          {
+            "block_id": "BC-03-B01",
+            "block_name": "Current-State Process",
+            "required": true,
+            "source_data_refs": [
+              "ve_current_state_process",
+              "customer_business_evidence",
+              "ve_business_problem"
+            ],
+            "evidence_required": [
+              "current_process_evidence"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "current_process_information_available"
+            },
+            "ai_generation_guidance": "Describe the existing process and the material inefficiencies or constraints identified."
+          },
+          {
+            "block_id": "BC-03-B02",
+            "block_name": "Proposed Solution Capabilities",
+            "required": true,
+            "source_data_refs": [
+              "ve_solution_capability",
+              "ve_project_context.proposed_solution"
+            ],
+            "evidence_required": [
+              "solution_capability_documentation"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "solution_capability_records_available"
+            },
+            "ai_generation_guidance": "Describe the solution capabilities relevant to the current-state issues. Do not introduce capabilities not present in the approved solution profile."
+          },
+          {
+            "block_id": "BC-03-B03",
+            "block_name": "Future-State Process",
+            "required": true,
+            "source_data_refs": [
+              "ve_future_state_process",
+              "ve_solution_problem_value_mapping"
+            ],
+            "evidence_required": [
+              "approved_solution_process_mapping"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "future_state_mapping_available",
+              "missing_data_action": "label_future_state_as_proposed"
+            },
+            "ai_generation_guidance": "Explain the expected future workflow and distinguish proposed process changes from already implemented capabilities."
+          },
+          {
+            "block_id": "BC-03-B04",
+            "block_name": "Current-to-Future Transformation Mapping",
+            "required": true,
+            "source_data_refs": [
+              "ve_business_problem",
+              "ve_solution_capability",
+              "ve_solution_problem_value_mapping",
+              "ve_operational_improvement"
+            ],
+            "evidence_required": [
+              "problem_capability_relationship",
+              "operational_improvement_support"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "solution_problem_value_mapping_available"
+            },
+            "ai_generation_guidance": "Present the mapping from current-state issue to solution capability to expected operational change. Preserve the validation status of each relationship."
+          }
+        ],
+        "validation_rules": [
+          "Every material future-state improvement must reference a proposed solution capability.",
+          "Solution capabilities must resolve to the approved solution profile.",
+          "Proposed changes must not be described as completed implementation."
+        ]
+      },
+      {
+        "section_id": "BC-04",
+        "section_order": 4,
+        "section_name": "Business Objectives and KPI Framework",
+        "section_type": "business_objectives_and_kpis",
+        "required": true,
+        "purpose": "Translate customer business needs into measurable business objectives and KPI outcomes.",
+        "content_blocks": [
+          {
+            "block_id": "BC-04-B01",
+            "block_name": "Business Objectives",
+            "required": true,
+            "source_data_refs": [
+              "ve_business_objective",
+              "ve_business_problem"
+            ],
+            "evidence_required": [
+              "objective_problem_relationship"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "business_objectives_available"
+            },
+            "ai_generation_guidance": "Summarize the approved business objectives and their relationship to customer problems."
+          },
+          {
+            "block_id": "BC-04-B02",
+            "block_name": "KPI Framework",
+            "required": true,
+            "source_data_refs": [
+              "ve_kpi_record",
+              "ve_baseline_kpi",
+              "ve_target_kpi"
+            ],
+            "evidence_required": [
+              "kpi_definition",
+              "unit",
+              "measurement_period",
+              "baseline_source",
+              "target_basis"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "kpi_records_available",
+              "missing_data_action": "identify_kpi_data_gap"
+            },
+            "ai_generation_guidance": "Present KPI definitions, units, baseline, target, measurement period and evidence status. Do not invent KPI values."
+          },
+          {
+            "block_id": "BC-04-B03",
+            "block_name": "Objective-to-KPI Mapping",
+            "required": true,
+            "source_data_refs": [
+              "ve_business_objective",
+              "ve_kpi_record",
+              "ve_business_problem",
+              "ve_dimension_assessment"
+            ],
+            "evidence_required": [
+              "objective_kpi_relationship"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "objective_kpi_mapping_available"
+            },
+            "ai_generation_guidance": "Explain how each KPI measures progress toward its related business objective."
+          }
+        ],
+        "validation_rules": [
+          "Each material objective should reference at least one KPI where measurable.",
+          "KPI units and measurement periods must be explicit where available.",
+          "Baseline and target must not be confused with actual results.",
+          "Unvalidated targets must be identified."
+        ]
+      },
+      {
+        "section_id": "BC-05",
+        "section_order": 5,
+        "section_name": "Value Driver Tree",
+        "section_type": "value_driver_tree",
+        "required": true,
+        "purpose": "Explain how the proposed solution creates customer value through the relationship between business problems, root causes, solution capabilities, operational improvements, value drivers and benefits.",
+        "content_blocks": [
+          {
+            "block_id": "BC-05-B01",
+            "block_name": "Value Creation Logic",
+            "required": true,
+            "source_data_refs": [
+              "ve_value_driver_tree",
+              "ve_business_problem",
+              "ve_root_cause",
+              "ve_solution_capability",
+              "ve_operational_improvement",
+              "ve_benefit_record"
+            ],
+            "evidence_required": [
+              "value_relationship_evidence"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "approved_value_driver_tree_available"
+            },
+            "ai_generation_guidance": "Explain the value creation logic using the approved relationships. Distinguish confirmed relationships from hypotheses."
+          },
+          {
+            "block_id": "BC-05-B02",
+            "block_name": "Value Driver Tree Visualization",
+            "required": true,
+            "source_data_refs": [
+              "ve_value_driver_tree.nodes",
+              "ve_value_driver_tree.relationships"
+            ],
+            "evidence_required": [
+              "node_validation_status",
+              "relationship_validation_status"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "value_driver_tree_visualization_available",
+              "fallback": "structured_value_relationship_table"
+            },
+            "ai_generation_guidance": "Use the approved tree structure. Do not create unsupported relationships merely to complete the visualization."
+          },
+          {
+            "block_id": "BC-05-B03",
+            "block_name": "Value Driver Explanations",
+            "required": true,
+            "source_data_refs": [
+              "ve_value_driver_tree.value_drivers",
+              "value_driver_configuration",
+              "ve_benefit_record"
+            ],
+            "evidence_required": [
+              "value_driver_evidence",
+              "benefit_relationship_evidence"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.benefit_contributions"
+            ],
+            "display_rules": {
+              "display_when": "value_driver_records_available"
+            },
+            "ai_generation_guidance": "Explain the economic or non-financial mechanism of each material value driver and its contribution to the benefit model."
+          }
+        ],
+        "validation_rules": [
+          "The Value Driver Tree must reference approved project records.",
+          "Material relationships must preserve validation status.",
+          "Financial benefit relationships must resolve to benefit stream records.",
+          "Potential overlap must be disclosed."
+        ]
+      },
+      {
+        "section_id": "BC-06",
+        "section_order": 6,
+        "section_name": "Benefits Model",
+        "section_type": "benefit_model",
+        "required": true,
+        "purpose": "Explain and present individual financial and non-financial benefits, their economic mechanisms, calculation methods, evidence, assumptions and expected realization.",
+        "content_blocks": [
+          {
+            "block_id": "BC-06-B01",
+            "block_name": "Benefit Overview",
+            "required": true,
+            "source_data_refs": [
+              "ve_benefit_record",
+              "ve_value_driver_tree"
+            ],
+            "evidence_required": [
+              "benefit_source",
+              "value_driver_reference"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.total_benefits"
+            ],
+            "display_rules": {
+              "display_when": "benefit_records_available"
+            },
+            "ai_generation_guidance": "Summarize the identified benefit categories and explain how they connect to the Value Driver Tree."
+          },
+          {
+            "block_id": "BC-06-B02",
+            "block_name": "Individual Benefit Stream Detail",
+            "required": true,
+            "repeat_for": "each_included_benefit_stream",
+            "source_data_refs": [
+              "ve_benefit_record.benefit_id",
+              "ve_benefit_record.benefit_name",
+              "ve_benefit_record.benefit_type",
+              "ve_benefit_record.value_driver_ref",
+              "ve_benefit_record.problem_ref",
+              "ve_benefit_record.solution_capability_ref",
+              "ve_benefit_record.baseline",
+              "ve_benefit_record.target",
+              "ve_benefit_record.calculation_method",
+              "ve_benefit_record.assumptions",
+              "ve_benefit_record.evidence_refs",
+              "ve_benefit_record.validation_status"
+            ],
+            "evidence_required": [
+              "benefit_evidence",
+              "baseline_evidence_where_required",
+              "calculation_input_sources",
+              "assumption_references"
+            ],
+            "financial_data_refs": [
+              "financial_model.benefit_streams",
+              "financial_calculation_run.benefit_stream_results"
+            ],
+            "display_rules": {
+              "display_when": "benefit_stream_included",
+              "exclude_when": "benefit_stream_excluded",
+              "show_non_financial_benefits": true
+            },
+            "ai_generation_guidance": "Explain the benefit mechanism, baseline, target, calculation method, evidence, assumptions, validation status and expected timing. Do not change financial values."
+          },
+          {
+            "block_id": "BC-06-B03",
+            "block_name": "Benefit Classification",
+            "required": true,
+            "source_data_refs": [
+              "ve_benefit_record.benefit_type"
+            ],
+            "evidence_required": [],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "benefit_records_available"
+            },
+            "ai_generation_guidance": "Use only approved benefit type classifications from the Financial Calculation Rules."
+          },
+          {
+            "block_id": "BC-06-B04",
+            "block_name": "Benefit Quantification and Contribution",
+            "required": true,
+            "source_data_refs": [
+              "ve_benefit_record.calculation_method",
+              "ve_benefit_record.calculation_inputs",
+              "ve_benefit_record.assumptions"
+            ],
+            "evidence_required": [
+              "calculation_method_reference",
+              "calculation_input_traceability"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.benefit_stream_results",
+              "financial_calculation_run.benefit_contributions"
+            ],
+            "display_rules": {
+              "display_when": "financially_eligible_benefit_available",
+              "non_financial_fallback": "present_as_non_financial_benefit"
+            },
+            "ai_generation_guidance": "Explain the calculation basis and use only values returned by the financial calculation run."
+          },
+          {
+            "block_id": "BC-06-B05",
+            "block_name": "Benefit Confidence and Validation",
+            "required": true,
+            "source_data_refs": [
+              "ve_benefit_record.confidence",
+              "ve_benefit_record.validation_status",
+              "ve_benefit_record.evidence_refs"
+            ],
+            "evidence_required": [
+              "confidence_basis",
+              "validation_evidence"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "benefit_records_available"
+            },
+            "ai_generation_guidance": "Explain evidence confidence and validation status separately from event probability and financial scenario assumptions."
+          }
+        ],
+        "validation_rules": [
+          "Every included financial benefit must reference an approved benefit type.",
+          "Every monetized benefit must reference an approved calculation method.",
+          "Material benefits must retain evidence and assumption references.",
+          "Productivity must not automatically be described as cash savings.",
+          "Incremental revenue must not be described as equivalent profit.",
+          "Working capital release must not be described as recurring annual savings.",
+          "Non-financial benefits must remain distinguishable from financial benefits.",
+          "Excluded or consolidated benefit streams must not be counted in financial totals."
+        ]
+      },
+      {
+        "section_id": "BC-07",
+        "section_order": 7,
+        "section_name": "Investment and Total Cost of Ownership",
+        "section_type": "investment_and_tco",
+        "required": true,
+        "purpose": "Present initial investment, recurring costs, relevant internal costs and total cost of ownership over the selected analysis period.",
+        "content_blocks": [
+          {
+            "block_id": "BC-07-B01",
+            "block_name": "Initial Investment",
+            "required": true,
+            "source_data_refs": [
+              "ve_financial_model.initial_investment_streams"
+            ],
+            "evidence_required": [
+              "cost_source",
+              "cost_assumption"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.initial_investment"
+            ],
+            "display_rules": {
+              "display_when": "initial_investment_records_available",
+              "missing_data_action": "identify_cost_data_gap"
+            },
+            "ai_generation_guidance": "Present the included initial investment categories and amounts from the financial model."
+          },
+          {
+            "block_id": "BC-07-B02",
+            "block_name": "Recurring and Operating Costs",
+            "required": true,
+            "source_data_refs": [
+              "ve_financial_model.recurring_cost_streams"
+            ],
+            "evidence_required": [
+              "recurring_cost_source",
+              "cost_frequency",
+              "cost_duration"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.recurring_costs"
+            ],
+            "display_rules": {
+              "display_when": "recurring_cost_records_available"
+            },
+            "ai_generation_guidance": "Present recurring costs by category and period. Distinguish customer internal costs from direct solution costs where the source data supports it."
+          },
+          {
+            "block_id": "BC-07-B03",
+            "block_name": "Cost Summary",
+            "required": true,
+            "source_data_refs": [
+              "ve_financial_model.cost_streams"
+            ],
+            "evidence_required": [
+              "included_cost_references",
+              "excluded_cost_disclosures"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.total_costs",
+              "financial_calculation_run.tco"
+            ],
+            "display_rules": {
+              "display_when": "financial_calculation_run_available"
+            },
+            "ai_generation_guidance": "Summarize total costs and TCO using the authoritative calculation run. Do not independently aggregate or recalculate cost amounts."
+          },
+          {
+            "block_id": "BC-07-B04",
+            "block_name": "Cost Assumptions and Exclusions",
+            "required": true,
+            "source_data_refs": [
+              "ve_financial_model.assumptions",
+              "ve_financial_model.cost_streams"
+            ],
+            "evidence_required": [
+              "cost_assumption_references",
+              "cost_exclusion_rationale"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.validation_warnings"
+            ],
+            "display_rules": {
+              "display_when": "cost_assumptions_or_exclusions_exist"
+            },
+            "ai_generation_guidance": "Disclose material cost assumptions, optional costs, exclusions and unresolved cost inputs."
+          }
+        ],
+        "validation_rules": [
+          "Initial and recurring costs must be separately identified.",
+          "All included cost streams must resolve to the financial model.",
+          "TCO must come from the selected calculation run.",
+          "The TCO analysis period must match the financial evaluation period.",
+          "Material exclusions must be disclosed."
+        ]
+      },
+      {
+        "section_id": "BC-08",
+        "section_order": 8,
+        "section_name": "Benefit Realization Ramp",
+        "section_type": "benefit_realization",
+        "required": true,
+        "purpose": "Explain the timing, ramp-up, duration and dependencies of the expected benefit streams.",
+        "content_blocks": [
+          {
+            "block_id": "BC-08-B01",
+            "block_name": "Benefit Realization Overview",
+            "required": true,
+            "source_data_refs": [
+              "ve_financial_model.benefit_realization_schedule"
+            ],
+            "evidence_required": [
+              "benefit_start_assumptions",
+              "implementation_dependency_references"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.periodic_benefits"
+            ],
+            "display_rules": {
+              "display_when": "benefit_realization_schedule_available"
+            },
+            "ai_generation_guidance": "Summarize when benefits are expected to start and how they are expected to ramp up."
+          },
+          {
+            "block_id": "BC-08-B02",
+            "block_name": "Benefit Ramp by Stream",
+            "required": true,
+            "source_data_refs": [
+              "ve_financial_model.benefit_realization_schedule.streams"
+            ],
+            "evidence_required": [
+              "realization_factor_assumptions",
+              "benefit_duration_assumptions"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.benefit_stream_period_results"
+            ],
+            "display_rules": {
+              "display_when": "benefit_stream_realization_data_available"
+            },
+            "ai_generation_guidance": "Present the expected realization profile for each material benefit stream. Do not invent ramp percentages or dates."
+          },
+          {
+            "block_id": "BC-08-B03",
+            "block_name": "Implementation and Realization Dependencies",
+            "required": true,
+            "source_data_refs": [
+              "ve_risk_and_dependency_records",
+              "ve_implementation_plan",
+              "ve_value_realization_plan"
+            ],
+            "evidence_required": [
+              "dependency_source",
+              "dependency_validation_status"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "material_dependencies_available"
+            },
+            "ai_generation_guidance": "Explain the dependencies that may affect the timing or amount of expected benefits."
+          },
+          {
+            "block_id": "BC-08-B04",
+            "block_name": "One-Time and Recurring Benefit Distinction",
+            "required": true,
+            "source_data_refs": [
+              "ve_benefit_record.recurrence_type",
+              "ve_financial_model.benefit_realization_schedule"
+            ],
+            "evidence_required": [],
+            "financial_data_refs": [
+              "financial_calculation_run.periodic_benefits"
+            ],
+            "display_rules": {
+              "display_when": "benefit_records_available"
+            },
+            "ai_generation_guidance": "Clearly distinguish one-time benefits from recurring benefits and show their respective timing."
+          }
+        ],
+        "validation_rules": [
+          "Benefit timing must match the financial model realization schedule.",
+          "One-time benefits must not be displayed as recurring.",
+          "Material realization dependencies must be disclosed.",
+          "Expected realization must not be described as actual realization."
+        ]
+      },
+      {
+        "section_id": "BC-09",
+        "section_order": 9,
+        "section_name": "Cash-Flow Summary",
+        "section_type": "cash_flow_summary",
+        "required": true,
+        "purpose": "Present the financial impact of the proposed solution through periodic and cumulative cash flows.",
+        "content_blocks": [
+          {
+            "block_id": "BC-09-B01",
+            "block_name": "Periodic Cash-Flow Table",
+            "required": true,
+            "source_data_refs": [
+              "financial_calculation_run.periodic_cash_flows"
+            ],
+            "evidence_required": [
+              "calculation_run_reference",
+              "cash_flow_validation_status"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.periodic_benefits",
+              "financial_calculation_run.periodic_costs",
+              "financial_calculation_run.periodic_net_cash_flow"
+            ],
+            "display_rules": {
+              "display_when": "valid_cash_flow_schedule_available"
+            },
+            "ai_generation_guidance": "Present the periodic benefit, cost and net cash-flow figures exactly as returned by the selected calculation run."
+          },
+          {
+            "block_id": "BC-09-B02",
+            "block_name": "Cumulative Cash Flow",
+            "required": true,
+            "source_data_refs": [
+              "financial_calculation_run.cumulative_cash_flows"
+            ],
+            "evidence_required": [
+              "calculation_run_reference"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.cumulative_cash_flows"
+            ],
+            "display_rules": {
+              "display_when": "cumulative_cash_flow_available"
+            },
+            "ai_generation_guidance": "Explain the cumulative cash-flow trend and investment recovery point without recalculating the schedule."
+          },
+          {
+            "block_id": "BC-09-B03",
+            "block_name": "Cash-Flow Visualization",
+            "required": false,
+            "source_data_refs": [
+              "financial_calculation_run.periodic_cash_flows",
+              "financial_calculation_run.cumulative_cash_flows"
+            ],
+            "evidence_required": [
+              "calculation_run_reference"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.periodic_cash_flows",
+              "financial_calculation_run.cumulative_cash_flows"
+            ],
+            "display_rules": {
+              "display_when": "cash_flow_visualization_supported",
+              "fallback": "periodic_cash_flow_table"
+            },
+            "ai_generation_guidance": "Use the authoritative cash-flow schedule for visualization. Do not generate independent chart values."
+          }
+        ],
+        "validation_rules": [
+          "All cash-flow values must come from one calculation run.",
+          "Periodic benefits and costs must reconcile with net cash flow.",
+          "Cumulative cash flow must reconcile with periodic cash flow.",
+          "Currency and analysis period must be displayed."
+        ]
+      },
+      {
+        "section_id": "BC-10",
+        "section_order": 10,
+        "section_name": "Financial Evaluation",
+        "section_type": "financial_evaluation",
+        "required": true,
+        "purpose": "Present the financial attractiveness of the modeled investment using authoritative financial metrics.",
+        "content_blocks": [
+          {
+            "block_id": "BC-10-B01",
+            "block_name": "Financial Evaluation Context",
+            "required": true,
+            "source_data_refs": [
+              "financial_calculation_run.analysis_period",
+              "financial_calculation_run.calculation_frequency",
+              "financial_calculation_run.reporting_currency",
+              "financial_calculation_run.discount_rate",
+              "financial_calculation_run.calculation_run_id"
+            ],
+            "evidence_required": [
+              "calculation_run_reference",
+              "financial_model_version"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.model_metadata"
+            ],
+            "display_rules": {
+              "display_when": "calculation_run_available"
+            },
+            "ai_generation_guidance": "Identify the analysis period, reporting currency, calculation frequency, discount rate and selected calculation run."
+          },
+          {
+            "block_id": "BC-10-B02",
+            "block_name": "Financial KPI Summary",
+            "required": true,
+            "source_data_refs": [
+              "financial_calculation_run.calculated_results"
+            ],
+            "evidence_required": [
+              "calculation_run_reference",
+              "financial_reconciliation_status"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.total_benefits",
+              "financial_calculation_run.total_costs",
+              "financial_calculation_run.net_financial_benefit",
+              "financial_calculation_run.tco",
+              "financial_calculation_run.roi",
+              "financial_calculation_run.npv",
+              "financial_calculation_run.irr",
+              "financial_calculation_run.simple_payback",
+              "financial_calculation_run.discounted_payback",
+              "financial_calculation_run.benefit_cost_ratio"
+            ],
+            "display_rules": {
+              "display_when": "calculation_run_available",
+              "irr_display_condition": "irr_validity_status_is_valid",
+              "discounted_payback_display_condition": "discounted_payback_available",
+              "bcr_display_condition": "benefit_cost_ratio_available"
+            },
+            "ai_generation_guidance": "Present financial metrics exactly as returned by the calculation engine. Explain their meaning without altering the underlying values."
+          },
+          {
+            "block_id": "BC-10-B03",
+            "block_name": "Financial Metric Interpretation",
+            "required": true,
+            "source_data_refs": [
+              "financial_calculation_run.calculated_results",
+              "financial_calculation_run.validation_warnings"
+            ],
+            "evidence_required": [
+              "financial_methodology_reference"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.calculated_results"
+            ],
+            "display_rules": {
+              "display_when": "financial_metrics_available"
+            },
+            "ai_generation_guidance": "Explain the implications of the modeled metrics. Distinguish ROI from NPV, simple payback from discounted payback and net financial benefit from discounted value."
+          },
+          {
+            "block_id": "BC-10-B04",
+            "block_name": "Financial Limitations and Warnings",
+            "required": true,
+            "source_data_refs": [
+              "financial_calculation_run.validation_warnings",
+              "financial_calculation_run.validation_errors",
+              "financial_calculation_run.validation_status"
+            ],
+            "evidence_required": [
+              "calculation_validation_results"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.validation_warnings",
+              "financial_calculation_run.validation_errors"
+            ],
+            "display_rules": {
+              "display_when": "financial_warnings_or_limitations_exist"
+            },
+            "ai_generation_guidance": "Disclose material calculation limitations, unresolved warnings and invalid metrics. Do not conceal or reinterpret calculation errors."
+          }
+        ],
+        "validation_rules": [
+          "All displayed financial metrics must come from the selected calculation run.",
+          "ROI must display its analysis period.",
+          "NPV must display its discount rate.",
+          "IRR must display its applicable period and annualization convention.",
+          "Invalid or ambiguous IRR must not be presented as an unqualified valid result.",
+          "Payback must not be extrapolated beyond the analysis period.",
+          "Net financial benefit must not be confused with NPV.",
+          "Financial warnings must remain visible."
+        ]
+      },
+      {
+        "section_id": "BC-11",
+        "section_order": 11,
+        "section_name": "Sensitivity and Scenario Analysis",
+        "section_type": "scenario_and_sensitivity_analysis",
+        "required": true,
+        "purpose": "Explain how the modeled business case changes under alternative assumptions and scenarios.",
+        "content_blocks": [
+          {
+            "block_id": "BC-11-B01",
+            "block_name": "Scenario Definitions",
+            "required": true,
+            "source_data_refs": [
+              "financial_model.scenarios"
+            ],
+            "evidence_required": [
+              "scenario_assumption_references"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "scenario_definitions_available"
+            },
+            "ai_generation_guidance": "Describe the conservative, base and upside assumptions actually used by the financial model."
+          },
+          {
+            "block_id": "BC-11-B02",
+            "block_name": "Scenario Financial Results",
+            "required": true,
+            "source_data_refs": [
+              "financial_calculation_run.scenario_results"
+            ],
+            "evidence_required": [
+              "scenario_calculation_run_reference"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.scenario_results"
+            ],
+            "display_rules": {
+              "display_when": "scenario_results_available"
+            },
+            "ai_generation_guidance": "Compare calculated scenario results and explain material differences. Do not interpret scenario labels as probabilities."
+          },
+          {
+            "block_id": "BC-11-B03",
+            "block_name": "Sensitivity Variables",
+            "required": true,
+            "source_data_refs": [
+              "financial_model.sensitivity_inputs"
+            ],
+            "evidence_required": [
+              "sensitivity_input_assumptions"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.sensitivity_results"
+            ],
+            "display_rules": {
+              "display_when": "sensitivity_results_available"
+            },
+            "ai_generation_guidance": "Identify the assumptions tested and explain their effect on modeled financial results."
+          },
+          {
+            "block_id": "BC-11-B04",
+            "block_name": "Financial Resilience and Key Assumptions",
+            "required": true,
+            "source_data_refs": [
+              "financial_model.assumptions",
+              "ve_risk_and_dependency_records"
+            ],
+            "evidence_required": [
+              "material_assumption_sources",
+              "dependency_references"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.sensitivity_results",
+              "financial_calculation_run.scenario_results"
+            ],
+            "display_rules": {
+              "display_when": "material_assumptions_available"
+            },
+            "ai_generation_guidance": "Explain the assumptions and dependencies that materially influence the business case. Distinguish sensitivity from probability forecasting."
+          }
+        ],
+        "validation_rules": [
+          "Scenario results must come from the financial calculation engine.",
+          "Scenario assumptions must be explicit.",
+          "Sensitivity results must reference the tested variables.",
+          "Scenario results must not be described as probability forecasts unless probability modeling is explicitly supported.",
+          "No uncalculated scenario or sensitivity result may be displayed."
+        ]
+      },
+      {
+        "section_id": "BC-12",
+        "section_order": 12,
+        "section_name": "Implementation and Value Realization Plan",
+        "section_type": "implementation_and_value_realization",
+        "required": true,
+        "purpose": "Explain how the proposed solution will be implemented and how the customer will monitor, validate and realize the expected benefits.",
+        "content_blocks": [
+          {
+            "block_id": "BC-12-B01",
+            "block_name": "Implementation Overview",
+            "required": true,
+            "source_data_refs": [
+              "ve_implementation_plan",
+              "ve_project_context"
+            ],
+            "evidence_required": [
+              "implementation_scope_source",
+              "implementation_assumptions"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "implementation_plan_available",
+              "missing_data_action": "label_as_proposed_implementation_approach"
+            },
+            "ai_generation_guidance": "Summarize the proposed implementation approach and clearly distinguish confirmed plans from recommendations."
+          },
+          {
+            "block_id": "BC-12-B02",
+            "block_name": "Implementation Stages and Milestones",
+            "required": true,
+            "source_data_refs": [
+              "ve_implementation_plan.stages",
+              "ve_implementation_plan.milestones"
+            ],
+            "evidence_required": [
+              "milestone_source",
+              "timing_assumption"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "implementation_stages_available"
+            },
+            "ai_generation_guidance": "Present implementation stages, key activities, deliverables, dependencies and timing. Do not invent named owners or agreed dates."
+          },
+          {
+            "block_id": "BC-12-B03",
+            "block_name": "Roles and Responsibilities",
+            "required": false,
+            "source_data_refs": [
+              "ve_implementation_plan.roles",
+              "ve_implementation_plan.responsibilities"
+            ],
+            "evidence_required": [
+              "role_assignment_source"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "role_assignments_available",
+              "missing_data_action": "omit_named_owner_details"
+            },
+            "ai_generation_guidance": "Present confirmed roles and responsibilities. Use role descriptions rather than invented personal names."
+          },
+          {
+            "block_id": "BC-12-B04",
+            "block_name": "Value Realization KPIs and Measurement",
+            "required": true,
+            "source_data_refs": [
+              "ve_value_realization_plan",
+              "ve_kpi_record",
+              "ve_benefit_record"
+            ],
+            "evidence_required": [
+              "kpi_measurement_definition",
+              "baseline_reference",
+              "target_reference",
+              "measurement_source"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.benefit_stream_results",
+              "financial_calculation_run.benefit_realization_schedule"
+            ],
+            "display_rules": {
+              "display_when": "value_realization_measurement_available"
+            },
+            "ai_generation_guidance": "Explain how the customer can monitor each material benefit and compare expected performance with actual results."
+          },
+          {
+            "block_id": "BC-12-B05",
+            "block_name": "Benefit Review and Continuous Improvement",
+            "required": true,
+            "source_data_refs": [
+              "ve_value_realization_plan.review_cycles",
+              "ve_value_realization_plan.benefit_owners",
+              "ve_risk_and_dependency_records"
+            ],
+            "evidence_required": [
+              "review_process_source",
+              "ownership_reference_where_available"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "value_realization_review_plan_available",
+              "missing_data_action": "present_as_recommended_review_approach"
+            },
+            "ai_generation_guidance": "Describe how benefit realization should be reviewed and how gaps between expected and actual outcomes should be addressed."
+          }
+        ],
+        "validation_rules": [
+          "Implementation statements must distinguish proposed activities from agreed commitments.",
+          "Material implementation dependencies must be identified.",
+          "Value realization KPIs must have measurable definitions where available.",
+          "Implementation timing must not contradict the financial model benefit schedule."
+        ]
+      },
+      {
+        "section_id": "BC-13",
+        "section_order": 13,
+        "section_name": "Executive Decision Page",
+        "section_type": "executive_decision",
+        "required": true,
+        "purpose": "Provide a concise final summary of the investment opportunity, modeled value, investment requirements and decision requested.",
+        "content_blocks": [
+          {
+            "block_id": "BC-13-B01",
+            "block_name": "The Opportunity",
+            "required": true,
+            "source_data_refs": [
+              "ve_project_context",
+              "ve_business_problem",
+              "ve_business_impact"
+            ],
+            "evidence_required": [
+              "business_problem_evidence",
+              "business_impact_evidence"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "business_opportunity_available"
+            },
+            "ai_generation_guidance": "Summarize the business opportunity and the consequences of maintaining the current state."
+          },
+          {
+            "block_id": "BC-13-B02",
+            "block_name": "The Proposed Solution",
+            "required": true,
+            "source_data_refs": [
+              "ve_project_context.proposed_solution",
+              "ve_solution_capability",
+              "ve_solution_problem_value_mapping"
+            ],
+            "evidence_required": [
+              "solution_capability_source"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "proposed_solution_available"
+            },
+            "ai_generation_guidance": "Summarize how the proposed solution addresses the identified business problems."
+          },
+          {
+            "block_id": "BC-13-B03",
+            "block_name": "The Expected Value",
+            "required": true,
+            "source_data_refs": [
+              "ve_benefit_record",
+              "ve_value_driver_tree"
+            ],
+            "evidence_required": [
+              "benefit_evidence",
+              "assumption_references"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.total_benefits",
+              "financial_calculation_run.net_financial_benefit"
+            ],
+            "display_rules": {
+              "display_when": "benefit_records_available"
+            },
+            "ai_generation_guidance": "Summarize the most material financial and non-financial outcomes and clearly label them as modeled or expected."
+          },
+          {
+            "block_id": "BC-13-B04",
+            "block_name": "The Investment",
+            "required": true,
+            "source_data_refs": [
+              "ve_financial_model"
+            ],
+            "evidence_required": [
+              "cost_stream_references"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.total_costs",
+              "financial_calculation_run.tco"
+            ],
+            "display_rules": {
+              "display_when": "financial_calculation_run_available"
+            },
+            "ai_generation_guidance": "Present the modeled investment and TCO using the selected calculation run."
+          },
+          {
+            "block_id": "BC-13-B05",
+            "block_name": "Modeled Financial Outcomes",
+            "required": true,
+            "source_data_refs": [
+              "financial_calculation_run"
+            ],
+            "evidence_required": [
+              "calculation_run_reference",
+              "financial_reconciliation_status"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.roi",
+              "financial_calculation_run.npv",
+              "financial_calculation_run.irr",
+              "financial_calculation_run.simple_payback",
+              "financial_calculation_run.discounted_payback"
+            ],
+            "display_rules": {
+              "display_when": "financial_calculation_run_available",
+              "irr_display_condition": "irr_validity_status_is_valid"
+            },
+            "ai_generation_guidance": "Present financial metrics and their analysis period without changing or independently calculating them."
+          },
+          {
+            "block_id": "BC-13-B06",
+            "block_name": "Key Decision Considerations",
+            "required": true,
+            "source_data_refs": [
+              "ve_risk_and_dependency_records",
+              "financial_calculation_run.validation_warnings",
+              "financial_model.assumptions",
+              "customer_business_evidence"
+            ],
+            "evidence_required": [
+              "material_assumption_references",
+              "unresolved_validation_items"
+            ],
+            "financial_data_refs": [
+              "financial_calculation_run.validation_warnings"
+            ],
+            "display_rules": {
+              "display_when": "decision_considerations_available"
+            },
+            "ai_generation_guidance": "Identify the material evidence, assumptions, dependencies and validation items that executives should consider before making a decision."
+          },
+          {
+            "block_id": "BC-13-B07",
+            "block_name": "Decision Requested",
+            "required": true,
+            "source_data_refs": [
+              "ve_project_context",
+              "ve_implementation_plan",
+              "ve_business_case_review"
+            ],
+            "evidence_required": [
+              "decision_scope_source"
+            ],
+            "financial_data_refs": [],
+            "display_rules": {
+              "display_when": "decision_scope_available",
+              "missing_data_action": "present_decision_request_as_proposed"
+            },
+            "ai_generation_guidance": "State the decision or next step being requested. Do not imply that the customer has approved the investment."
+          }
+        ],
+        "validation_rules": [
+          "The Executive Decision Page must remain consistent with the Executive Summary.",
+          "Financial outcomes must reference the selected calculation run.",
+          "Material assumptions and unresolved issues must be disclosed.",
+          "The decision requested must not be represented as an actual customer approval."
+        ]
+      }
+    ],
+    "evidence_and_assumption_rules": {
+      "claim_classifications": [
+        "verified_fact",
+        "customer_reported_fact",
+        "validated_analytical_finding",
+        "user_approved_assumption",
+        "ai_generated_hypothesis",
+        "external_benchmark",
+        "modeled_estimate",
+        "actual_realized_result"
+      ],
+      "required_claim_attributes": [
+        "claim_id",
+        "claim_text",
+        "claim_classification",
+        "source_references",
+        "validation_status",
+        "confidence_level",
+        "confidence_explanation"
+      ],
+      "evidence_traceability_required": true,
+      "material_claims_require_source_reference": true,
+      "ai_hypotheses_must_be_labeled": true,
+      "external_benchmarks_require_source": true,
+      "assumptions_must_be_disclosed": true,
+      "missing_evidence_handling": {
+        "identify_missing_information": true,
+        "explain_materiality": true,
+        "allow_provisional_statement": true,
+        "allow_unqualified_confirmed_claim": false,
+        "require_review_for_material_gap": true
+      },
+      "confidence_and_probability": {
+        "store_separately": true,
+        "confidence_represents": "strength_of_supporting_evidence",
+        "probability_represents": "likelihood_of_an_event_or_outcome",
+        "substitution_allowed": false
+      }
+    },
+    "financial_integrity_rules": {
+      "authoritative_source": "financial_calculation_run",
+      "single_calculation_run_per_business_case_version": true,
+      "independent_financial_calculation_enabled": false,
+      "ai_financial_result_modification_enabled": false,
+      "frontend_financial_result_generation_enabled": false,
+      "required_financial_references": [
+        "financial_model_id",
+        "calculation_run_id",
+        "financial_model_version",
+        "financial_calculation_rules_version",
+        "calculation_engine_version",
+        "analysis_period",
+        "calculation_frequency",
+        "reporting_currency",
+        "discount_rate"
+      ],
+      "prohibited_independent_calculations": [
+        "total_benefits",
+        "total_costs",
+        "net_financial_benefit",
+        "tco",
+        "roi",
+        "npv",
+        "irr",
+        "simple_payback",
+        "discounted_payback",
+        "benefit_cost_ratio",
+        "periodic_cash_flow",
+        "cumulative_cash_flow",
+        "scenario_results",
+        "sensitivity_results"
+      ],
+      "financial_display_rules": [
+        "All financial figures must originate from the selected calculation run.",
+        "Financial metrics must display the relevant analysis period.",
+        "NPV must display the applicable discount rate.",
+        "IRR must display its period and annualization convention.",
+        "Invalid or ambiguous IRR must not be presented as an unqualified result.",
+        "Payback must not be extrapolated beyond the analysis horizon.",
+        "Net financial benefit must remain distinct from NPV.",
+        "Annual benefits must remain distinct from cumulative benefits.",
+        "Non-financial benefits must remain visible but excluded from financial totals unless validly monetized."
+      ],
+      "calculation_run_change_handling": {
+        "new_run_requires_business_case_review": true,
+        "historical_business_case_preserved": true,
+        "historical_calculation_run_reference_preserved": true,
+        "previous_business_case_marked_stale": true,
+        "automatic_overwrite_enabled": false
+      }
+    },
+    "ai_generation_rules": {
+      "allowed_tasks": [
+        "synthesize_approved_ve_analysis",
+        "organize_business_findings",
+        "generate_explanatory_narratives",
+        "explain_solution_to_value_relationships",
+        "explain_financial_results",
+        "identify_material_assumptions",
+        "identify_dependencies_and_risks",
+        "identify_evidence_gaps",
+        "adapt_narrative_to_executive_audience",
+        "recommend_content_for_human_review"
+      ],
+      "prohibited_tasks": [
+        "invent_customer_facts",
+        "invent_evidence_references",
+        "invent_solution_capabilities",
+        "invent_financial_metrics",
+        "modify_financial_calculation_results",
+        "convert_unvalidated_hypotheses_into_confirmed_findings",
+        "present_targets_as_actual_results",
+        "claim_guaranteed_financial_outcomes",
+        "invent_customer_commitments",
+        "invent_customer_approval",
+        "conceal_material_assumptions",
+        "conceal_financial_validation_warnings"
+      ],
+      "audience_adaptation": {
+        "enabled": true,
+        "supported_audiences": [
+          "CEO",
+          "CFO",
+          "COO",
+          "CIO",
+          "CTO",
+          "business_unit_leader",
+          "operational_leader",
+          "investment_decision_maker",
+          "procurement_decision_maker",
+          "general_executive"
+        ],
+        "adaptable_elements": [
+          "narrative_emphasis",
+          "business_terminology",
+          "priority_outcomes",
+          "relevant_kpis",
+          "decision_considerations"
+        ],
+        "underlying_evidence_change_allowed": false,
+        "financial_results_change_allowed": false,
+        "assumption_change_allowed": false
+      },
+      "human_review": {
+        "required": true,
+        "section_level_review_enabled": true,
+        "whole_document_review_required": true,
+        "financial_result_review_required": true,
+        "evidence_reference_review_enabled": true,
+        "approval_before_final_status": true
+      }
+    },
+    "output_format_rules": {
+      "default_output_format": "in_app",
+      "supported_formats": [
+        "in_app",
+        "pdf",
+        "editable_document"
+      ],
+      "document_layout": {
+        "section_order_preserved": true,
+        "section_numbering_enabled": true,
+        "table_of_contents_enabled": true,
+        "executive_summary_first": true,
+        "executive_decision_page_last": true,
+        "evidence_references_supported": true,
+        "financial_tables_supported": true,
+        "charts_supported": true,
+        "page_numbering_enabled_for_export": true
+      },
+      "visualization_types": [
+        {
+          "visualization_id": "BC-VIS-01",
+          "name": "Value Driver Tree",
+          "source_data": "ve_value_driver_tree",
+          "required_section": "BC-05",
+          "fallback": "structured_relationship_table"
+        },
+        {
+          "visualization_id": "BC-VIS-02",
+          "name": "Benefit Contribution",
+          "source_data": "financial_calculation_run.benefit_contributions",
+          "required_section": "BC-06",
+          "fallback": "benefit_contribution_table"
+        },
+        {
+          "visualization_id": "BC-VIS-03",
+          "name": "Benefit Realization Ramp",
+          "source_data": "financial_calculation_run.benefit_realization_schedule",
+          "required_section": "BC-08",
+          "fallback": "benefit_realization_table"
+        },
+        {
+          "visualization_id": "BC-VIS-04",
+          "name": "Cash Flow",
+          "source_data": "financial_calculation_run.periodic_cash_flows",
+          "required_section": "BC-09",
+          "fallback": "cash_flow_table"
+        },
+        {
+          "visualization_id": "BC-VIS-05",
+          "name": "Scenario Comparison",
+          "source_data": "financial_calculation_run.scenario_results",
+          "required_section": "BC-11",
+          "fallback": "scenario_comparison_table"
+        }
+      ]
+    },
+    "business_case_versioning": {
+      "versioning_enabled": true,
+      "historical_versions_immutable": true,
+      "required_metadata": [
+        "business_case_id",
+        "ve_project_id",
+        "organization_id",
+        "created_by_user_id",
+        "business_case_version",
+        "source_analysis_version",
+        "business_case_template_version",
+        "financial_model_id",
+        "financial_calculation_run_id",
+        "financial_calculation_rules_version",
+        "ai_prompt_version",
+        "generation_timestamp",
+        "review_status",
+        "approval_status",
+        "approved_by_user_id",
+        "approval_timestamp"
+      ],
+      "lifecycle_statuses": [
+        "draft",
+        "generated",
+        "under_review",
+        "approved",
+        "superseded",
+        "archived"
+      ],
+      "source_change_triggers": [
+        "business_problem_changed",
+        "root_cause_changed",
+        "solution_capability_changed",
+        "value_driver_tree_changed",
+        "benefit_record_changed",
+        "baseline_changed",
+        "financial_assumption_changed",
+        "financial_model_changed",
+        "calculation_run_changed",
+        "implementation_plan_changed"
+      ],
+      "change_handling": {
+        "mark_affected_business_case_for_review": true,
+        "preserve_previous_version": true,
+        "require_new_version_for_regeneration": true,
+        "silent_overwrite_enabled": false
+      }
+    },
+    "review_and_approval_rules": {
+      "review_required": true,
+      "approval_required_for_final_status": true,
+      "review_scope": [
+        "business_problem_accuracy",
+        "root_cause_accuracy",
+        "solution_capability_accuracy",
+        "value_driver_relationships",
+        "benefit_assumptions",
+        "evidence_traceability",
+        "financial_results",
+        "implementation_assumptions",
+        "executive_decision_content"
+      ],
+      "review_statuses": [
+        "not_reviewed",
+        "in_review",
+        "review_completed",
+        "changes_requested"
+      ],
+      "approval_statuses": [
+        "not_submitted",
+        "pending_approval",
+        "approved",
+        "rejected"
+      ],
+      "approval_conditions": [
+        "all_required_sections_present",
+        "no_unresolved_critical_validation_errors",
+        "financial_calculation_run_reference_valid",
+        "material_financial_results_reconciled",
+        "material_claims_traceable",
+        "material_assumptions_disclosed",
+        "human_review_completed"
+      ]
+    },
+    "validation_rules": [
+      {
+        "rule_id": "BC-VAL-001",
+        "name": "Required Section Count",
+        "severity": "error",
+        "condition": "The business case must contain exactly thirteen major sections."
+      },
+      {
+        "rule_id": "BC-VAL-002",
+        "name": "Section Sequence",
+        "severity": "error",
+        "condition": "The thirteen sections must follow the configured section order from BC-01 through BC-13."
+      },
+      {
+        "rule_id": "BC-VAL-003",
+        "name": "Required Content Blocks",
+        "severity": "error",
+        "condition": "All required content blocks must be populated or explicitly marked unavailable."
+      },
+      {
+        "rule_id": "BC-VAL-004",
+        "name": "Business Claim Traceability",
+        "severity": "error",
+        "condition": "Every material business claim must reference supporting source records or be explicitly classified as an assumption or hypothesis."
+      },
+      {
+        "rule_id": "BC-VAL-005",
+        "name": "Problem and Root Cause Validation",
+        "severity": "warning",
+        "condition": "Material business problems and root causes must retain their validation status."
+      },
+      {
+        "rule_id": "BC-VAL-006",
+        "name": "Solution Capability Traceability",
+        "severity": "error",
+        "condition": "Material solution capability claims must resolve to the approved solution capability profile."
+      },
+      {
+        "rule_id": "BC-VAL-007",
+        "name": "Value Driver References",
+        "severity": "error",
+        "condition": "Value Driver Tree references must resolve to valid project records and configured value driver definitions."
+      },
+      {
+        "rule_id": "BC-VAL-008",
+        "name": "Benefit Classification",
+        "severity": "error",
+        "condition": "Every included benefit must reference an approved financial or non-financial benefit type."
+      },
+      {
+        "rule_id": "BC-VAL-009",
+        "name": "Financial Calculation Run Reference",
+        "severity": "error",
+        "condition": "Every displayed financial result must reference the selected valid calculation run."
+      },
+      {
+        "rule_id": "BC-VAL-010",
+        "name": "Single Calculation Run Consistency",
+        "severity": "error",
+        "condition": "All financial figures in one business case version must use the same selected calculation run."
+      },
+      {
+        "rule_id": "BC-VAL-011",
+        "name": "Financial Metric Reconciliation",
+        "severity": "error",
+        "condition": "Displayed financial metrics must match the results and validation status of the selected calculation run."
+      },
+      {
+        "rule_id": "BC-VAL-012",
+        "name": "Financial Period and Currency",
+        "severity": "error",
+        "condition": "The reporting currency and analysis period must be explicit wherever financial results are presented."
+      },
+      {
+        "rule_id": "BC-VAL-013",
+        "name": "Assumption Disclosure",
+        "severity": "warning",
+        "condition": "Material assumptions affecting benefits, costs, timing or financial outcomes must be disclosed."
+      },
+      {
+        "rule_id": "BC-VAL-014",
+        "name": "Double-Counting Disclosure",
+        "severity": "warning",
+        "condition": "Potential benefit overlap or unresolved double-counting concerns must be disclosed."
+      },
+      {
+        "rule_id": "BC-VAL-015",
+        "name": "Missing Evidence Disclosure",
+        "severity": "warning",
+        "condition": "Material evidence gaps must be visible and must not be silently replaced with invented information."
+      },
+      {
+        "rule_id": "BC-VAL-016",
+        "name": "Financial Metric Validity",
+        "severity": "error",
+        "condition": "Invalid or ambiguous financial metrics must not be displayed as unqualified valid results."
+      },
+      {
+        "rule_id": "BC-VAL-017",
+        "name": "Unsupported Commitment Prevention",
+        "severity": "error",
+        "condition": "The business case must not invent customer approvals, implementation commitments, named owners or guaranteed outcomes."
+      },
+      {
+        "rule_id": "BC-VAL-018",
+        "name": "Human Review",
+        "severity": "error",
+        "condition": "A business case must complete required human review before reaching approved status."
+      },
+      {
+        "rule_id": "BC-VAL-019",
+        "name": "Version Metadata",
+        "severity": "error",
+        "condition": "The business case must retain its template, source analysis, financial model and calculation run versions."
+      },
+      {
+        "rule_id": "BC-VAL-020",
+        "name": "Historical Version Preservation",
+        "severity": "error",
+        "condition": "Previously generated business case versions must not be silently overwritten."
+      }
+    ],
+    "validation_status_model": {
+      "statuses": [
+        "not_validated",
+        "valid_with_warnings",
+        "valid",
+        "invalid"
+      ],
+      "severity_levels": [
+        "error",
+        "warning",
+        "information"
+      ],
+      "generation_allowed_when": [
+        "valid",
+        "valid_with_warnings"
+      ],
+      "approval_blocked_when": [
+        "critical_errors_unresolved",
+        "financial_run_reference_invalid",
+        "material_financial_reconciliation_failed",
+        "required_human_review_incomplete"
+      ]
+    },
+    "clinical_trial_reference_case": {
+      "reference_case_id": "clinical_trial_case",
+      "reference_purpose": [
+        "business_case_structure",
+        "section_sequence",
+        "value_driver_presentation",
+        "benefit_model_presentation",
+        "investment_and_tco_presentation",
+        "benefit_realization_presentation",
+        "financial_evaluation_presentation",
+        "executive_decision_presentation"
+      ],
+      "reference_benefit_areas": [
+        "study_cost_avoidance",
+        "productivity",
+        "site_management_savings",
+        "earlier_commercialization"
+      ],
+      "reference_investment_areas": [
+        "initial_implementation",
+        "subscription",
+        "software",
+        "services"
+      ],
+      "financial_values_are_project_defaults": false,
+      "financial_values_are_authoritative": false,
+      "must_recalculate_using_financial_engine": true,
+      "required_test_conditions": [
+        "benefit_classification_is_consistent",
+        "productivity_monetization_is_supported",
+        "commercialization_dependencies_are_disclosed",
+        "investment_and_recurring_costs_reconcile",
+        "analysis_period_is_consistent",
+        "annual_and_cumulative_benefits_are_distinguished",
+        "cash_flow_reconciles",
+        "roi_npv_irr_and_payback_use_same_calculation_run",
+        "evidence_confidence_is_separate_from_event_probability",
+        "double_counting_is_reviewed"
+      ]
+    },
+    "v1_scope_boundaries": {
+      "included": [
+        "One standard reusable business case template.",
+        "Thirteen mandatory sections.",
+        "Configuration-driven content blocks.",
+        "Project data references.",
+        "Evidence and assumption traceability.",
+        "Value Driver Tree integration.",
+        "Benefit model integration.",
+        "Financial model integration.",
+        "One selected calculation run per business case version.",
+        "Conditional content display.",
+        "AI-assisted narrative generation.",
+        "Executive audience adaptation.",
+        "Human review and approval.",
+        "Business case versioning.",
+        "Validation and reconciliation checks.",
+        "In-app business case presentation.",
+        "PDF and editable document output where supported."
+      ],
+      "excluded": [
+        "Multiple independent industry-specific templates.",
+        "Fully customizable drag-and-drop report designer.",
+        "Multiple business case formats per project.",
+        "Automated external benchmark insertion.",
+        "Automated legal or regulatory approval.",
+        "Advanced collaborative document editing.",
+        "Automatic customer sign-off.",
+        "Automated post-deployment actual-benefit integration.",
+        "Independent financial calculation within the Business Case Generator."
+      ]
+    },
+    "configuration_validation_rules": [
+      "The root configuration must follow the frozen RevOS JSON configuration architecture.",
+      "The configuration ID must be business_case_template.",
+      "The configuration must define exactly thirteen major document sections.",
+      "Section IDs must be unique and follow the configured order.",
+      "Content block IDs must be unique within the configuration.",
+      "Every section must define its purpose, content blocks and validation rules.",
+      "Every content block must define source data references, evidence requirements, financial data references, display rules and AI generation guidance.",
+      "Required dependencies must resolve to approved configuration IDs.",
+      "Financial references must use the selected financial calculation run.",
+      "The Business Case Generator must not independently calculate financial results.",
+      "Material claims must preserve evidence and assumption traceability.",
+      "AI hypotheses must remain distinguishable from validated findings.",
+      "The configuration must support human review and approval.",
+      "The configuration must preserve historical business case versions.",
+      "The configuration must not contain project-specific customer facts or hard-coded financial results."
+    ]
+  }
+}

@@ -1,0 +1,2048 @@
+{
+  "metadata": {
+    "config_id": "VE_VALUE_DRIVER_CONFIGURATION",
+    "config_name": "Value Driver Configuration",
+    "config_version": "1.0.0",
+    "schema_version": "1.0.0",
+    "config_type": "value_driver_framework",
+    "application": "RevOS Value Engineering",
+    "status": "baseline_v1",
+    "created_date": "2026-12-15",
+    "description": "Defines standardized value driver families, value drivers, value creation mechanisms, KPI guidance, VE dimension relationships and financial benefit references.",
+    "design_principles": [
+      "Standardized_value_driver_classification",
+      "Evidence_based_value_identification",
+      "Traceable_value_creation_mechanisms",
+      "Financial_benefit_separation",
+      "Cross_industry_reusability",
+      "Human_confirmation",
+      "Double_counting_control"
+    ]
+  },
+  "dependencies": {
+    "required": [
+      {
+        "config_id": "VE_DIMENSIONS_FRAMEWORK",
+        "file_name": "ve-dimensions-framework.json",
+        "purpose": "VE analytical dimension references."
+      },
+      {
+        "config_id": "VE_ASSESSMENT_RULES",
+        "file_name": "ve-assessment-rules.json",
+        "purpose": "Value driver identification and validation methodology."
+      },
+      {
+        "config_id": "VE_FINANCIAL_CALCULATION_RULES",
+        "file_name": "financial-calculation-rules.json",
+        "purpose": "Financial benefit classifications and calculation governance."
+      },
+      {
+        "config_id": "VE_CROSS_DIMENSIONAL_INTELLIGENCE",
+        "file_name": "cross-dimensional-intelligence.json",
+        "purpose": "Project-specific contextual intelligence."
+      }
+    ],
+    "optional": [
+      {
+        "config_id": "VE_SEGMENT_INTELLIGENCE",
+        "file_name": "segment-intelligence.json",
+        "purpose": "Industry-specific KPI and value opportunity context."
+      },
+      {
+        "config_id": "VE_SOLUTION_CATEGORY_INTELLIGENCE",
+        "file_name": "solution-category-intelligence.json",
+        "purpose": "Solution-related value creation context."
+      },
+      {
+        "config_id": "VE_REVENUE_MOTION_INTELLIGENCE",
+        "file_name": "revenue-motion-intelligence.json",
+        "purpose": "Commercial value creation context."
+      }
+    ]
+  },
+  "framework": {
+    "framework_id": "VE_VALUE_DRIVER_FRAMEWORK_V1",
+    "framework_name": "RevOS Value Driver Framework",
+    "hierarchy": [
+      "value_driver_family",
+      "canonical_value_driver",
+      "project_specific_value_driver_instance"
+    ],
+    "family_count": 6,
+    "canonical_value_driver_count": 29,
+    "project_specific_instances_enabled": true,
+    "custom_canonical_driver_creation_enabled": false,
+    "custom_project_descriptions_enabled": true,
+    "user_confirmation_required": true,
+    "value_driver_families": [
+      {
+        "family_id": "VD-F01",
+        "family_code": "OP",
+        "family_name": "Operational Efficiency",
+        "description": "Value created through improved process performance, productivity, reliability, quality and operational capacity.",
+        "primary_ve_dimensions": [
+          "VE-D01",
+          "VE-D02",
+          "VE-D08"
+        ],
+        "value_creation_focus": [
+          "Process productivity",
+          "Process cycle time",
+          "Throughput and capacity",
+          "Quality and rework",
+          "Workflow automation"
+        ],
+        "value_drivers": [
+          {
+            "value_driver_id": "VD-OP-001",
+            "value_driver_name": "Process Productivity Improvement",
+            "definition": "Increase the amount of output or completed work generated relative to the resources consumed.",
+            "value_creation_mechanism": "Improve the productivity of business processes by increasing output, reducing resource consumption per unit of output, or improving the effective use of existing resources.",
+            "primary_ve_dimensions": [
+              "VE-D01",
+              "VE-D03",
+              "VE-D08"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Output per Employee",
+                "unit": "output per employee",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Labor Hours per Unit",
+                "unit": "hours per unit",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Process Productivity",
+                "unit": "output per resource unit",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-02",
+              "BT-05"
+            ],
+            "financial_conditions": [
+              "Productivity improvement must be linked to an identifiable economic outcome.",
+              "Released capacity must not automatically be classified as labor cost savings.",
+              "Actual cost reduction or avoided expenditure must be separately established."
+            ],
+            "common_value_mechanisms": [
+              "Higher output with existing resources",
+              "Reduced labor input per unit",
+              "Avoided future resource requirements",
+              "Additional usable production or service capacity"
+            ],
+            "typical_overlap_drivers": [
+              "VD-OP-003",
+              "VD-OP-005",
+              "VD-CO-001"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-OP-002",
+            "value_driver_name": "Process Cycle Time Reduction",
+            "definition": "Reduce the time required to complete a business process, workflow or operational activity.",
+            "value_creation_mechanism": "Remove delays, unnecessary steps, manual handoffs and process bottlenecks to shorten process completion time.",
+            "primary_ve_dimensions": [
+              "VE-D01",
+              "VE-D08"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Process Completion Time",
+                "unit": "hours or days",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Order-to-Delivery Time",
+                "unit": "days",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Approval Cycle Time",
+                "unit": "hours or days",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-02",
+              "BT-05",
+              "BT-03",
+              "BT-04"
+            ],
+            "financial_conditions": [
+              "Identify whether reduced cycle time releases resources, increases throughput or accelerates revenue.",
+              "Do not monetize time savings without a defined economic mechanism.",
+              "Avoid counting the same released capacity under multiple value drivers."
+            ],
+            "common_value_mechanisms": [
+              "Reduced process waiting time",
+              "Reduced administrative effort",
+              "Faster order or service completion",
+              "Accelerated revenue realization"
+            ],
+            "typical_overlap_drivers": [
+              "VD-OP-001",
+              "VD-OP-003",
+              "VD-OP-005",
+              "VD-RG-006"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-OP-003",
+            "value_driver_name": "Throughput and Capacity Improvement",
+            "definition": "Increase usable production, processing or service delivery capacity.",
+            "value_creation_mechanism": "Remove operational bottlenecks, improve resource utilization or reduce constraints that limit throughput.",
+            "primary_ve_dimensions": [
+              "VE-D01",
+              "VE-D02"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Production Throughput",
+                "unit": "units per period",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Capacity Utilization",
+                "unit": "percentage",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Output per Operating Hour",
+                "unit": "units per hour",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-03",
+              "BT-04",
+              "BT-05",
+              "BT-09"
+            ],
+            "financial_conditions": [
+              "Establish that additional capacity can be used.",
+              "Validate demand, saleable output and operational constraints.",
+              "Use contribution margin rather than gross revenue when calculating incremental economic benefit.",
+              "Avoid treating unused theoretical capacity as realized financial value."
+            ],
+            "common_value_mechanisms": [
+              "Additional production capacity",
+              "Higher service delivery capacity",
+              "Reduced bottleneck constraints",
+              "Deferred capacity expansion investment"
+            ],
+            "typical_overlap_drivers": [
+              "VD-OP-001",
+              "VD-OP-002",
+              "VD-OP-005"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-OP-004",
+            "value_driver_name": "Quality and Rework Improvement",
+            "definition": "Improve process and output quality by reducing defects, errors, rework and process failures.",
+            "value_creation_mechanism": "Improve process consistency, early error detection, quality controls and first-pass success.",
+            "primary_ve_dimensions": [
+              "VE-D01",
+              "VE-D03"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Defect Rate",
+                "unit": "percentage",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "First Pass Yield",
+                "unit": "percentage",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Rework Hours",
+                "unit": "hours",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Scrap Rate",
+                "unit": "percentage",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-02",
+              "BT-05"
+            ],
+            "financial_conditions": [
+              "Separate direct scrap and rework cost savings from productivity benefits.",
+              "Do not count the same avoided defect cost twice.",
+              "Establish the baseline defect or rework rate."
+            ],
+            "common_value_mechanisms": [
+              "Reduced material waste",
+              "Reduced rework labor",
+              "Reduced quality-related operating costs",
+              "Improved process consistency"
+            ],
+            "typical_overlap_drivers": [
+              "VD-CO-002",
+              "VD-CO-006",
+              "VD-OP-001"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-OP-005",
+            "value_driver_name": "Workflow Automation",
+            "definition": "Reduce manual process activities and improve the efficiency, consistency and execution of workflows through automation.",
+            "value_creation_mechanism": "Automate repetitive tasks, information processing, workflow routing and manual handoffs.",
+            "primary_ve_dimensions": [
+              "VE-D01",
+              "VE-D03",
+              "VE-D08"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Workflow Automation Rate",
+                "unit": "percentage",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Manual Processing Hours",
+                "unit": "hours",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Manual Touchpoints per Process",
+                "unit": "count",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-02",
+              "BT-05"
+            ],
+            "financial_conditions": [
+              "Identify whether released employee time creates actual cost reduction, avoided hiring or additional capacity.",
+              "Include relevant automation operating costs.",
+              "Do not automatically classify all released labor hours as cash savings."
+            ],
+            "common_value_mechanisms": [
+              "Reduced manual processing",
+              "Reduced administrative effort",
+              "Improved workflow consistency",
+              "Faster task completion"
+            ],
+            "typical_overlap_drivers": [
+              "VD-OP-001",
+              "VD-OP-002",
+              "VD-CO-001"
+            ],
+            "double_counting_review_required": true
+          }
+        ]
+      },
+      {
+        "family_id": "VD-F02",
+        "family_code": "CO",
+        "family_name": "Cost Optimization",
+        "description": "Value created through reduced operating expenditure and more efficient utilization of labor, materials, energy, assets and other resources.",
+        "primary_ve_dimensions": [
+          "VE-D02",
+          "VE-D03",
+          "VE-D07"
+        ],
+        "value_creation_focus": [
+          "Labor expenditure",
+          "Material and consumable expenditure",
+          "Energy and utility consumption",
+          "Maintenance and asset operating expenditure",
+          "Procurement expenditure",
+          "Waste and resource losses"
+        ],
+        "value_drivers": [
+          {
+            "value_driver_id": "VD-CO-001",
+            "value_driver_name": "Labor Cost Optimization",
+            "definition": "Reduce labor expenditure or avoid future labor expenditure through improved workforce utilization and process efficiency.",
+            "value_creation_mechanism": "Reduce overtime, external labor, unnecessary staffing requirements or future hiring needs, where operationally and financially demonstrable.",
+            "primary_ve_dimensions": [
+              "VE-D03",
+              "VE-D01",
+              "VE-D08"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Labor Cost per Unit",
+                "unit": "currency per unit",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Overtime Expenditure",
+                "unit": "currency per period",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "External Labor Cost",
+                "unit": "currency per period",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-02"
+            ],
+            "financial_conditions": [
+              "Establish actual labor expenditure changes or documented avoided hiring.",
+              "Distinguish time released from payroll cost eliminated.",
+              "Do not count labor productivity benefits and labor savings twice."
+            ],
+            "common_value_mechanisms": [
+              "Reduced overtime",
+              "Reduced contractor expenditure",
+              "Avoided future hiring",
+              "Reduced staffing requirements"
+            ],
+            "typical_overlap_drivers": [
+              "VD-OP-001",
+              "VD-OP-005",
+              "VD-ST-004"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-CO-002",
+            "value_driver_name": "Material and Consumable Optimization",
+            "definition": "Reduce material, component and consumable expenditure per unit of production or service delivery.",
+            "value_creation_mechanism": "Improve material utilization, reduce consumption, optimize specifications and reduce material losses.",
+            "primary_ve_dimensions": [
+              "VE-D03",
+              "VE-D07"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Material Cost per Unit",
+                "unit": "currency per unit",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Material Consumption per Unit",
+                "unit": "quantity per unit",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Material Yield",
+                "unit": "percentage",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-02"
+            ],
+            "financial_conditions": [
+              "Establish the material cost baseline and consumption quantity.",
+              "Separate price reductions from consumption reductions.",
+              "Avoid overlap with scrap and quality improvement benefits."
+            ],
+            "common_value_mechanisms": [
+              "Reduced material consumption",
+              "Improved material yield",
+              "Reduced component losses",
+              "Reduced consumable expenditure"
+            ],
+            "typical_overlap_drivers": [
+              "VD-OP-004",
+              "VD-CO-006"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-CO-003",
+            "value_driver_name": "Energy and Utility Optimization",
+            "definition": "Reduce energy and utility consumption or expenditure while maintaining required operational performance.",
+            "value_creation_mechanism": "Improve energy efficiency, optimize operating conditions and reduce unnecessary energy and utility consumption.",
+            "primary_ve_dimensions": [
+              "VE-D03",
+              "VE-D07",
+              "VE-D02"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Energy Consumption per Unit",
+                "unit": "kWh per unit",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Energy Cost",
+                "unit": "currency per period",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Water Consumption per Unit",
+                "unit": "volume per unit",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-02",
+              "BT-10"
+            ],
+            "financial_conditions": [
+              "Distinguish physical consumption reduction from energy price changes.",
+              "Use consistent operating and production conditions.",
+              "Do not count the same energy savings under both cost savings and environmental financial benefits.",
+              "Environmental monetization requires a defensible methodology."
+            ],
+            "common_value_mechanisms": [
+              "Reduced electricity consumption",
+              "Reduced fuel consumption",
+              "Improved utility efficiency",
+              "Reduced water and other utility expenditure"
+            ],
+            "typical_overlap_drivers": [
+              "VD-ST-001",
+              "VD-ST-002"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-CO-004",
+            "value_driver_name": "Maintenance and Asset Cost Optimization",
+            "definition": "Reduce maintenance expenditure and asset operating costs while maintaining or improving required asset performance.",
+            "value_creation_mechanism": "Reduce reactive maintenance, optimize maintenance schedules, improve condition monitoring and reduce unnecessary maintenance activities.",
+            "primary_ve_dimensions": [
+              "VE-D02",
+              "VE-D03"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Maintenance Cost per Asset",
+                "unit": "currency per asset per period",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Emergency Maintenance Expenditure",
+                "unit": "currency per period",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Maintenance Cost per Operating Hour",
+                "unit": "currency per operating hour",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-02",
+              "BT-09"
+            ],
+            "financial_conditions": [
+              "Distinguish recurring maintenance cost reductions from deferred maintenance expenditure.",
+              "Avoid double-counting downtime-related production benefits.",
+              "Validate maintenance quality and asset reliability are not adversely affected."
+            ],
+            "common_value_mechanisms": [
+              "Reduced reactive maintenance",
+              "Reduced emergency repair expenditure",
+              "Optimized preventive maintenance",
+              "Reduced unnecessary maintenance activities"
+            ],
+            "typical_overlap_drivers": [
+              "VD-RK-001",
+              "VD-OP-003",
+              "VD-CO-006"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-CO-005",
+            "value_driver_name": "Procurement Cost Optimization",
+            "definition": "Reduce purchasing expenditure and improve procurement economics through better sourcing, purchasing decisions and supplier management.",
+            "value_creation_mechanism": "Improve purchasing visibility, sourcing efficiency, supplier terms, purchasing compliance and procurement processes.",
+            "primary_ve_dimensions": [
+              "VE-D03",
+              "VE-D05"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Purchase Cost per Unit",
+                "unit": "currency per unit",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Procurement Savings",
+                "unit": "currency per period",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Maverick Spend",
+                "unit": "currency per period",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-02"
+            ],
+            "financial_conditions": [
+              "Separate price reductions from volume changes.",
+              "Establish a comparable purchasing baseline.",
+              "Validate that negotiated savings are realized in actual purchasing expenditure.",
+              "Do not count procurement price savings again as material consumption savings."
+            ],
+            "common_value_mechanisms": [
+              "Improved sourcing decisions",
+              "Reduced purchase prices",
+              "Improved contract compliance",
+              "Reduced procurement process costs"
+            ],
+            "typical_overlap_drivers": [
+              "VD-CO-002",
+              "VD-OP-005"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-CO-006",
+            "value_driver_name": "Waste and Loss Reduction",
+            "definition": "Reduce avoidable waste, losses, leakage and inefficient resource consumption.",
+            "value_creation_mechanism": "Identify and eliminate sources of material waste, process losses, leakage, spoilage and avoidable resource consumption.",
+            "primary_ve_dimensions": [
+              "VE-D03",
+              "VE-D01",
+              "VE-D07"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Waste per Unit",
+                "unit": "quantity per unit",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Scrap Rate",
+                "unit": "percentage",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Resource Loss Rate",
+                "unit": "percentage",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-02",
+              "BT-10"
+            ],
+            "financial_conditions": [
+              "Identify the actual cost of waste or losses.",
+              "Avoid counting the same material or energy savings in multiple drivers.",
+              "Separate direct cost savings from environmental benefits."
+            ],
+            "common_value_mechanisms": [
+              "Reduced scrap",
+              "Reduced spoilage",
+              "Reduced process leakage",
+              "Improved resource yield"
+            ],
+            "typical_overlap_drivers": [
+              "VD-OP-004",
+              "VD-CO-002",
+              "VD-CO-003",
+              "VD-ST-001"
+            ],
+            "double_counting_review_required": true
+          }
+        ]
+      },
+      {
+        "family_id": "VD-F03",
+        "family_code": "RG",
+        "family_name": "Revenue and Commercial Growth",
+        "description": "Value created through improved customer acquisition, commercial conversion, customer retention, expansion, pricing and commercialization performance.",
+        "primary_ve_dimensions": [
+          "VE-D04",
+          "VE-D08"
+        ],
+        "value_creation_focus": [
+          "Customer acquisition",
+          "Commercial conversion",
+          "Customer retention",
+          "Customer expansion",
+          "Pricing and margin",
+          "Time-to-market"
+        ],
+        "value_drivers": [
+          {
+            "value_driver_id": "VD-RG-001",
+            "value_driver_name": "Customer Acquisition Improvement",
+            "definition": "Improve the organization's ability to acquire new customers and generate new customer revenue.",
+            "value_creation_mechanism": "Improve customer targeting, acquisition processes, sales effectiveness and new customer conversion.",
+            "primary_ve_dimensions": [
+              "VE-D04"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "New Customers Acquired",
+                "unit": "customers per period",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Customer Acquisition Cost",
+                "unit": "currency per customer",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "New Customer Revenue",
+                "unit": "currency per period",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-03",
+              "BT-04"
+            ],
+            "financial_conditions": [
+              "Use incremental revenue or contribution margin.",
+              "Account for acquisition costs and variable delivery costs.",
+              "Avoid attributing existing customer revenue to new customer acquisition."
+            ],
+            "common_value_mechanisms": [
+              "Higher new customer conversion",
+              "Improved targeting",
+              "Reduced acquisition friction",
+              "Improved acquisition productivity"
+            ],
+            "typical_overlap_drivers": [
+              "VD-RG-002",
+              "VD-RG-005"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-RG-002",
+            "value_driver_name": "Revenue Conversion Improvement",
+            "definition": "Increase the proportion of qualified commercial opportunities that convert into realized business.",
+            "value_creation_mechanism": "Improve lead qualification, opportunity management, sales execution, commercial decision-making and conversion effectiveness.",
+            "primary_ve_dimensions": [
+              "VE-D04",
+              "VE-D08"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Opportunity Win Rate",
+                "unit": "percentage",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Lead Conversion Rate",
+                "unit": "percentage",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Sales Cycle Duration",
+                "unit": "days",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-03",
+              "BT-04"
+            ],
+            "financial_conditions": [
+              "Establish a comparable historical conversion baseline.",
+              "Use incremental revenue or contribution margin.",
+              "Avoid counting the same incremental wins under customer acquisition and conversion improvement."
+            ],
+            "common_value_mechanisms": [
+              "Higher opportunity conversion",
+              "Improved lead qualification",
+              "Reduced commercial friction",
+              "Improved sales execution"
+            ],
+            "typical_overlap_drivers": [
+              "VD-RG-001",
+              "VD-RG-005",
+              "VD-OP-002"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-RG-003",
+            "value_driver_name": "Customer Retention Improvement",
+            "definition": "Improve customer retention and reduce customer churn.",
+            "value_creation_mechanism": "Improve customer experience, service performance, product adoption, relationship management and renewal effectiveness.",
+            "primary_ve_dimensions": [
+              "VE-D04",
+              "VE-D08"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Customer Churn Rate",
+                "unit": "percentage",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Customer Retention Rate",
+                "unit": "percentage",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Renewal Rate",
+                "unit": "percentage",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-03",
+              "BT-04",
+              "BT-08"
+            ],
+            "financial_conditions": [
+              "Establish the customer retention baseline.",
+              "Distinguish retained revenue from incremental contribution margin.",
+              "Avoid counting the same retained revenue in customer expansion.",
+              "Use expected loss reduction only where the risk methodology is appropriate."
+            ],
+            "common_value_mechanisms": [
+              "Reduced customer churn",
+              "Improved renewal success",
+              "Improved customer experience",
+              "Improved product or service adoption"
+            ],
+            "typical_overlap_drivers": [
+              "VD-RG-004",
+              "VD-RG-005"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-RG-004",
+            "value_driver_name": "Customer Expansion Improvement",
+            "definition": "Increase commercial value generated from existing customers through additional products, services, deployments or use cases.",
+            "value_creation_mechanism": "Improve cross-selling, upselling, deployment expansion and customer account development.",
+            "primary_ve_dimensions": [
+              "VE-D04"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Revenue per Existing Customer",
+                "unit": "currency per customer",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Expansion Revenue",
+                "unit": "currency per period",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Product Adoption",
+                "unit": "percentage",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-03",
+              "BT-04"
+            ],
+            "financial_conditions": [
+              "Distinguish expansion revenue from renewal revenue.",
+              "Account for incremental delivery and servicing costs.",
+              "Avoid double-counting expansion revenue under new customer acquisition."
+            ],
+            "common_value_mechanisms": [
+              "Cross-selling",
+              "Upselling",
+              "Deployment expansion",
+              "New use case adoption"
+            ],
+            "typical_overlap_drivers": [
+              "VD-RG-003",
+              "VD-RG-005"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-RG-005",
+            "value_driver_name": "Pricing and Margin Optimization",
+            "definition": "Improve pricing realization, discount discipline, product mix and contribution margin.",
+            "value_creation_mechanism": "Improve pricing decisions, commercial controls, discount management and profitability analysis.",
+            "primary_ve_dimensions": [
+              "VE-D04",
+              "VE-D05"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Average Selling Price",
+                "unit": "currency per unit",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Gross Margin",
+                "unit": "percentage",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Discount Rate",
+                "unit": "percentage",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Contribution Margin",
+                "unit": "currency or percentage",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-04"
+            ],
+            "financial_conditions": [
+              "Separate price improvement from volume changes.",
+              "Use contribution margin where appropriate.",
+              "Validate demand and competitive effects.",
+              "Avoid counting the same margin improvement under revenue conversion."
+            ],
+            "common_value_mechanisms": [
+              "Reduced discount leakage",
+              "Improved pricing realization",
+              "Improved product mix",
+              "Improved contribution margin"
+            ],
+            "typical_overlap_drivers": [
+              "VD-RG-001",
+              "VD-RG-002",
+              "VD-RG-004"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-RG-006",
+            "value_driver_name": "Time-to-Market Acceleration",
+            "definition": "Reduce the time required to develop, approve, launch or commercialize products, services or projects.",
+            "value_creation_mechanism": "Accelerate development, operational readiness, regulatory processes, project execution or commercialization activities.",
+            "primary_ve_dimensions": [
+              "VE-D04",
+              "VE-D01",
+              "VE-D08"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Time-to-Market",
+                "unit": "days or months",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Commercialization Lead Time",
+                "unit": "days or months",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Time to Operational Readiness",
+                "unit": "days",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-03",
+              "BT-04",
+              "BT-05"
+            ],
+            "financial_conditions": [
+              "Distinguish accelerated revenue from additional lifetime revenue.",
+              "Identify the critical path and relevant dependencies.",
+              "Use contribution margin for accelerated commercial value.",
+              "Do not assume earlier launch guarantees incremental market demand.",
+              "Avoid counting the same revenue acceleration under multiple benefit streams."
+            ],
+            "common_value_mechanisms": [
+              "Earlier commercial launch",
+              "Earlier service availability",
+              "Reduced development delays",
+              "Accelerated project commissioning"
+            ],
+            "typical_overlap_drivers": [
+              "VD-OP-002",
+              "VD-OP-003",
+              "VD-RG-002"
+            ],
+            "double_counting_review_required": true
+          }
+        ]
+      },
+      {
+        "family_id": "VD-F04",
+        "family_code": "WC",
+        "family_name": "Working Capital and Financial Efficiency",
+        "description": "Value created through improved working capital management, cash flow and financial resource utilization.",
+        "primary_ve_dimensions": [
+          "VE-D05"
+        ],
+        "value_creation_focus": [
+          "Receivables",
+          "Inventory",
+          "Payables",
+          "Cash flow",
+          "Capital utilization"
+        ],
+        "value_drivers": [
+          {
+            "value_driver_id": "VD-WC-001",
+            "value_driver_name": "Receivables and Collection Efficiency",
+            "definition": "Accelerate collection of customer receivables and improve accounts receivable management.",
+            "value_creation_mechanism": "Improve billing accuracy, invoice processing, collections visibility and overdue receivables management.",
+            "primary_ve_dimensions": [
+              "VE-D05",
+              "VE-D01"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Days Sales Outstanding",
+                "unit": "days",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Overdue Receivables",
+                "unit": "currency",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Collection Effectiveness",
+                "unit": "percentage",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-06",
+              "BT-07"
+            ],
+            "financial_conditions": [
+              "Distinguish working capital release from recurring financial savings.",
+              "Financing cost reduction must use an appropriate financing rate.",
+              "Do not treat faster collection as additional revenue."
+            ],
+            "common_value_mechanisms": [
+              "Reduced collection delays",
+              "Reduced overdue receivables",
+              "Improved cash availability",
+              "Reduced financing requirements"
+            ],
+            "typical_overlap_drivers": [
+              "VD-WC-004"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-WC-002",
+            "value_driver_name": "Inventory Capital Optimization",
+            "definition": "Reduce unnecessary inventory investment while maintaining required service and production availability.",
+            "value_creation_mechanism": "Improve inventory visibility, demand planning, stock management and inventory utilization.",
+            "primary_ve_dimensions": [
+              "VE-D05",
+              "VE-D03",
+              "VE-D01"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Days Inventory Outstanding",
+                "unit": "days",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Inventory Turnover",
+                "unit": "times per period",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Excess Inventory",
+                "unit": "currency",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-06",
+              "BT-07",
+              "BT-02"
+            ],
+            "financial_conditions": [
+              "Inventory reduction is normally a working capital release, not recurring annual cost savings.",
+              "Separate carrying-cost savings from working capital release.",
+              "Account for service levels and stockout risk.",
+              "Do not count inventory value reduction and financing savings as the same benefit."
+            ],
+            "common_value_mechanisms": [
+              "Reduced excess inventory",
+              "Improved stock utilization",
+              "Reduced obsolete inventory",
+              "Reduced inventory carrying costs"
+            ],
+            "typical_overlap_drivers": [
+              "VD-WC-004",
+              "VD-RK-004"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-WC-003",
+            "value_driver_name": "Payables and Payment Management",
+            "definition": "Improve accounts payable processes and payment timing while maintaining contractual and supplier obligations.",
+            "value_creation_mechanism": "Improve invoice processing, payment controls, supplier terms and payment scheduling.",
+            "primary_ve_dimensions": [
+              "VE-D05",
+              "VE-D01"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Days Payables Outstanding",
+                "unit": "days",
+                "direction": "context_dependent"
+              },
+              {
+                "kpi_name": "Invoice Processing Time",
+                "unit": "days",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Early Payment Discount Capture",
+                "unit": "percentage",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-07"
+            ],
+            "financial_conditions": [
+              "Payment timing must respect contractual obligations.",
+              "Do not assume that extending payment periods is always beneficial.",
+              "Account for supplier discounts and financing implications.",
+              "Distinguish process efficiency from financing benefit."
+            ],
+            "common_value_mechanisms": [
+              "Reduced invoice processing cost",
+              "Improved payment scheduling",
+              "Improved supplier payment terms",
+              "Better capture of economically justified discounts"
+            ],
+            "typical_overlap_drivers": [
+              "VD-WC-004"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-WC-004",
+            "value_driver_name": "Capital and Cash Flow Efficiency",
+            "definition": "Improve cash flow visibility, financial resource utilization and the efficiency of working capital and capital deployment.",
+            "value_creation_mechanism": "Improve cash flow forecasting, financial planning, working capital coordination and capital allocation.",
+            "primary_ve_dimensions": [
+              "VE-D05",
+              "VE-D08"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Operating Cash Flow",
+                "unit": "currency per period",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Cash Conversion Cycle",
+                "unit": "days",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Capital Utilization",
+                "unit": "percentage",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-06",
+              "BT-07",
+              "BT-09"
+            ],
+            "financial_conditions": [
+              "Identify the specific working capital or capital efficiency mechanism.",
+              "Separate one-time working capital release from recurring savings.",
+              "Do not count cash flow improvements as incremental accounting profit.",
+              "Avoid duplication with receivables, inventory and payables benefits."
+            ],
+            "common_value_mechanisms": [
+              "Improved cash flow forecasting",
+              "Improved working capital coordination",
+              "Reduced capital tied up in operations",
+              "Improved capital deployment"
+            ],
+            "typical_overlap_drivers": [
+              "VD-WC-001",
+              "VD-WC-002",
+              "VD-WC-003"
+            ],
+            "double_counting_review_required": true
+          }
+        ]
+      },
+      {
+        "family_id": "VD-F05",
+        "family_code": "RK",
+        "family_name": "Risk Reduction and Business Resilience",
+        "description": "Value created through reduced exposure to operational, compliance, cybersecurity, financial and business continuity risks.",
+        "primary_ve_dimensions": [
+          "VE-D06"
+        ],
+        "value_creation_focus": [
+          "Operational risk",
+          "Compliance risk",
+          "Cybersecurity risk",
+          "Business continuity",
+          "Supply chain resilience"
+        ],
+        "value_drivers": [
+          {
+            "value_driver_id": "VD-RK-001",
+            "value_driver_name": "Operational Risk Reduction",
+            "definition": "Reduce the probability or financial impact of operational failures, incidents and disruptions.",
+            "value_creation_mechanism": "Improve operational monitoring, controls, maintenance, process reliability and early risk detection.",
+            "primary_ve_dimensions": [
+              "VE-D06",
+              "VE-D02",
+              "VE-D01"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Operational Incident Frequency",
+                "unit": "incidents per period",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Operational Loss",
+                "unit": "currency per period",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Mean Time to Recovery",
+                "unit": "hours",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-08",
+              "BT-02"
+            ],
+            "financial_conditions": [
+              "Use probability multiplied by financial impact for expected loss analysis.",
+              "Distinguish probability from evidence confidence.",
+              "Do not treat avoided losses as guaranteed savings.",
+              "Document the risk exposure and supporting basis."
+            ],
+            "common_value_mechanisms": [
+              "Reduced operational incident probability",
+              "Reduced incident severity",
+              "Earlier detection",
+              "Faster recovery"
+            ],
+            "typical_overlap_drivers": [
+              "VD-CO-004",
+              "VD-RK-004"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-RK-002",
+            "value_driver_name": "Compliance and Regulatory Risk Reduction",
+            "definition": "Reduce exposure to regulatory violations, compliance failures and associated operational or financial consequences.",
+            "value_creation_mechanism": "Improve compliance monitoring, reporting, control execution, auditability and regulatory process management.",
+            "primary_ve_dimensions": [
+              "VE-D06",
+              "VE-D08"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Compliance Violations",
+                "unit": "count",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Audit Finding Closure Time",
+                "unit": "days",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Compliance Control Completion",
+                "unit": "percentage",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-08",
+              "BT-02",
+              "BT-11"
+            ],
+            "financial_conditions": [
+              "Identify applicable regulatory or contractual obligations.",
+              "Do not assume that all compliance improvements produce cash savings.",
+              "Monetize expected loss reduction only with a defensible probability and impact basis.",
+              "Preserve non-financial compliance benefits where monetization is not justified."
+            ],
+            "common_value_mechanisms": [
+              "Reduced compliance failure exposure",
+              "Improved audit readiness",
+              "Reduced manual compliance effort",
+              "Improved regulatory reporting"
+            ],
+            "typical_overlap_drivers": [
+              "VD-RK-001",
+              "VD-ST-003"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-RK-003",
+            "value_driver_name": "Cybersecurity and Information Risk Reduction",
+            "definition": "Reduce exposure to cybersecurity incidents, data compromise, unauthorized access and information-related business losses.",
+            "value_creation_mechanism": "Improve security controls, identity management, monitoring, threat detection and response capabilities.",
+            "primary_ve_dimensions": [
+              "VE-D06"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Security Incident Frequency",
+                "unit": "incidents per period",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Mean Time to Detect",
+                "unit": "hours",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Mean Time to Respond",
+                "unit": "hours",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-08",
+              "BT-02",
+              "BT-11"
+            ],
+            "financial_conditions": [
+              "Use a documented risk assessment.",
+              "Distinguish threat exposure from realized financial loss.",
+              "Avoid unsupported probability assumptions.",
+              "Do not treat reduced incident counts as a guaranteed financial saving."
+            ],
+            "common_value_mechanisms": [
+              "Reduced security incident probability",
+              "Reduced incident impact",
+              "Improved detection and response",
+              "Reduced information exposure"
+            ],
+            "typical_overlap_drivers": [
+              "VD-RK-001",
+              "VD-RK-002"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-RK-004",
+            "value_driver_name": "Business Continuity and Supply Chain Resilience",
+            "definition": "Reduce exposure to business interruption and supply chain disruption while improving the ability to maintain or restore operations.",
+            "value_creation_mechanism": "Improve operational resilience, supply chain visibility, contingency planning, redundancy and recovery capabilities.",
+            "primary_ve_dimensions": [
+              "VE-D06",
+              "VE-D05",
+              "VE-D02"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Business Interruption Hours",
+                "unit": "hours per period",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Supply Disruption Frequency",
+                "unit": "incidents per period",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Recovery Time",
+                "unit": "hours or days",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-08",
+              "BT-02",
+              "BT-09"
+            ],
+            "financial_conditions": [
+              "Identify credible disruption scenarios.",
+              "Estimate probability and financial impact separately.",
+              "Distinguish avoided losses from normal operating savings.",
+              "Avoid double-counting production recovery benefits under throughput improvement."
+            ],
+            "common_value_mechanisms": [
+              "Reduced supply disruption exposure",
+              "Reduced interruption duration",
+              "Improved recovery capability",
+              "Improved operational continuity"
+            ],
+            "typical_overlap_drivers": [
+              "VD-RK-001",
+              "VD-WC-002",
+              "VD-OP-003"
+            ],
+            "double_counting_review_required": true
+          }
+        ]
+      },
+      {
+        "family_id": "VD-F06",
+        "family_code": "ST",
+        "family_name": "Sustainability and Strategic Performance",
+        "description": "Value created through improved environmental resource performance and strategic or organizational effectiveness.",
+        "primary_ve_dimensions": [
+          "VE-D07",
+          "VE-D08"
+        ],
+        "value_creation_focus": [
+          "Environmental resource efficiency",
+          "Carbon and emissions reduction",
+          "Management decision effectiveness",
+          "Workforce and organizational effectiveness"
+        ],
+        "value_drivers": [
+          {
+            "value_driver_id": "VD-ST-001",
+            "value_driver_name": "Environmental Resource Efficiency",
+            "definition": "Improve the efficiency of environmental resources such as energy, water and materials while reducing environmental impact.",
+            "value_creation_mechanism": "Improve monitoring, consumption management, process efficiency and resource utilization.",
+            "primary_ve_dimensions": [
+              "VE-D07",
+              "VE-D03"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Energy Consumption per Unit",
+                "unit": "kWh per unit",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Water Consumption per Unit",
+                "unit": "volume per unit",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Resource Utilization Efficiency",
+                "unit": "percentage",
+                "direction": "increase"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-01",
+              "BT-10",
+              "BT-11"
+            ],
+            "financial_conditions": [
+              "Separate direct utility cost savings from non-financial environmental improvements.",
+              "Do not monetize resource or environmental outcomes without a defensible method.",
+              "Avoid duplication with energy and utility optimization."
+            ],
+            "common_value_mechanisms": [
+              "Reduced resource consumption",
+              "Improved water efficiency",
+              "Improved material efficiency",
+              "Improved environmental performance"
+            ],
+            "typical_overlap_drivers": [
+              "VD-CO-003",
+              "VD-CO-006",
+              "VD-ST-002"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-ST-002",
+            "value_driver_name": "Carbon and Emissions Reduction",
+            "definition": "Reduce greenhouse gas emissions and improve carbon performance.",
+            "value_creation_mechanism": "Reduce energy-related emissions, improve operational efficiency and support emissions monitoring and management.",
+            "primary_ve_dimensions": [
+              "VE-D07",
+              "VE-D03"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Greenhouse Gas Emissions",
+                "unit": "tCO2e",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Carbon Intensity",
+                "unit": "tCO2e per unit",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Energy-Related Emissions",
+                "unit": "tCO2e per period",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-10",
+              "BT-11"
+            ],
+            "financial_conditions": [
+              "Use a documented emissions accounting methodology.",
+              "Identify applicable emissions boundaries and factors.",
+              "Do not assume a monetary value for emissions reductions.",
+              "Avoid counting energy cost savings and carbon-related financial value twice."
+            ],
+            "common_value_mechanisms": [
+              "Reduced direct emissions",
+              "Reduced energy-related emissions",
+              "Improved carbon intensity",
+              "Improved emissions reporting"
+            ],
+            "typical_overlap_drivers": [
+              "VD-CO-003",
+              "VD-ST-001"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-ST-003",
+            "value_driver_name": "Management Decision Effectiveness",
+            "definition": "Improve the quality, timeliness and effectiveness of management decisions through better information, visibility and analytical capabilities.",
+            "value_creation_mechanism": "Provide relevant information, integrated reporting, analytics and decision support to improve management understanding and action.",
+            "primary_ve_dimensions": [
+              "VE-D08",
+              "VE-D05",
+              "VE-D01"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Management Decision Cycle Time",
+                "unit": "hours or days",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Reporting Preparation Time",
+                "unit": "hours",
+                "direction": "decrease"
+              },
+              {
+                "kpi_name": "Forecast Accuracy",
+                "unit": "percentage or error measure",
+                "direction": "improve"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-05",
+              "BT-11"
+            ],
+            "financial_conditions": [
+              "Identify the specific decision or process improved.",
+              "Do not assign arbitrary financial value to better visibility or decision quality.",
+              "Quantify financial benefits only when a specific economic outcome can be demonstrated."
+            ],
+            "common_value_mechanisms": [
+              "Faster management decisions",
+              "Improved operational visibility",
+              "Improved planning and forecasting",
+              "Reduced reporting effort"
+            ],
+            "typical_overlap_drivers": [
+              "VD-OP-001",
+              "VD-OP-005",
+              "VD-ST-004"
+            ],
+            "double_counting_review_required": true
+          },
+          {
+            "value_driver_id": "VD-ST-004",
+            "value_driver_name": "Workforce and Organizational Effectiveness",
+            "definition": "Improve workforce capability, organizational productivity, collaboration and execution effectiveness.",
+            "value_creation_mechanism": "Improve workforce skills, coordination, knowledge access, organizational processes and performance management.",
+            "primary_ve_dimensions": [
+              "VE-D08",
+              "VE-D01",
+              "VE-D03"
+            ],
+            "typical_kpis": [
+              {
+                "kpi_name": "Workforce Productivity",
+                "unit": "output per employee",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Employee Training Completion",
+                "unit": "percentage",
+                "direction": "increase"
+              },
+              {
+                "kpi_name": "Cross-Functional Process Cycle Time",
+                "unit": "days",
+                "direction": "decrease"
+              }
+            ],
+            "potential_financial_benefit_types": [
+              "BT-05",
+              "BT-01",
+              "BT-02",
+              "BT-11"
+            ],
+            "financial_conditions": [
+              "Distinguish workforce capability improvement from direct labor savings.",
+              "Quantify financial benefits only where a specific economic mechanism exists.",
+              "Do not assume improved collaboration automatically creates financial savings."
+            ],
+            "common_value_mechanisms": [
+              "Improved employee productivity",
+              "Reduced coordination effort",
+              "Improved workforce capability",
+              "Improved organizational execution"
+            ],
+            "typical_overlap_drivers": [
+              "VD-OP-001",
+              "VD-OP-005",
+              "VD-CO-001",
+              "VD-ST-003"
+            ],
+            "double_counting_review_required": true
+          }
+        ]
+      }
+    ]
+  },
+  "financial_benefit_type_references": [
+    {
+      "benefit_type_id": "BT-01",
+      "benefit_type_name": "Recurring Cost Savings"
+    },
+    {
+      "benefit_type_id": "BT-02",
+      "benefit_type_name": "Cost Avoidance"
+    },
+    {
+      "benefit_type_id": "BT-03",
+      "benefit_type_name": "Incremental Revenue"
+    },
+    {
+      "benefit_type_id": "BT-04",
+      "benefit_type_name": "Incremental Contribution Margin"
+    },
+    {
+      "benefit_type_id": "BT-05",
+      "benefit_type_name": "Productivity-Capacity Benefit"
+    },
+    {
+      "benefit_type_id": "BT-06",
+      "benefit_type_name": "Working Capital Release"
+    },
+    {
+      "benefit_type_id": "BT-07",
+      "benefit_type_name": "Financing Cost Reduction"
+    },
+    {
+      "benefit_type_id": "BT-08",
+      "benefit_type_name": "Expected Loss Reduction"
+    },
+    {
+      "benefit_type_id": "BT-09",
+      "benefit_type_name": "Capital Expenditure Avoidance"
+    },
+    {
+      "benefit_type_id": "BT-10",
+      "benefit_type_name": "Environmental Financial Benefit"
+    },
+    {
+      "benefit_type_id": "BT-11",
+      "benefit_type_name": "Non-Financial Benefit"
+    }
+  ],
+  "project_value_driver_instance": {
+    "instance_id_prefix": "VE-VDI",
+    "canonical_reference_required": true,
+    "multiple_instances_per_canonical_driver_allowed": true,
+    "custom_project_description_allowed": true,
+    "required_fields": [
+      "instance_id",
+      "ve_project_id",
+      "canonical_value_driver_id",
+      "family_id",
+      "value_driver_name",
+      "value_creation_mechanism",
+      "instance_status"
+    ],
+    "optional_fields": [
+      "business_problem_ids",
+      "root_cause_ids",
+      "solution_capability_ids",
+      "ve_dimension_ids",
+      "expected_operational_improvement",
+      "kpi_ids",
+      "baseline_references",
+      "target_references",
+      "financial_benefit_type_ids",
+      "evidence_ids",
+      "assumption_ids",
+      "overlap_group_id",
+      "confidence_assessment",
+      "user_confirmation_status",
+      "financial_model_references"
+    ],
+    "instance_statuses": [
+      "proposed",
+      "under_investigation",
+      "evidence_supported",
+      "user_approved",
+      "validated",
+      "rejected",
+      "superseded"
+    ],
+    "user_confirmation_statuses": [
+      "pending",
+      "approved",
+      "rejected",
+      "revision_required"
+    ],
+    "instance_rules": [
+      "Each instance must reference a canonical value driver.",
+      "Each material instance should link to a business problem or documented business objective.",
+      "Each instance must explain its value creation mechanism.",
+      "Solution capability relationships must be documented or marked unverified.",
+      "Evidence and assumptions must remain separately identifiable.",
+      "Multiple instances may use the same canonical driver when they relate to distinct processes or problems.",
+      "Financial benefits must be separately assessed for overlap.",
+      "User approval and evidence validation must remain distinct."
+    ]
+  },
+  "value_driver_validation": {
+    "validation_questions": [
+      {
+        "question_id": "VDV-01",
+        "question": "Is there an identifiable business problem or business objective?",
+        "required": true
+      },
+      {
+        "question_id": "VDV-02",
+        "question": "Is there a plausible value creation mechanism?",
+        "required": true
+      },
+      {
+        "question_id": "VDV-03",
+        "question": "Is the mechanism linked to a relevant solution capability or business improvement initiative?",
+        "required": true
+      },
+      {
+        "question_id": "VDV-04",
+        "question": "Is there a measurable KPI or clearly defined qualitative outcome?",
+        "required": true
+      },
+      {
+        "question_id": "VDV-05",
+        "question": "Is sufficient evidence available, or is there an explicit validation plan?",
+        "required": true
+      }
+    ],
+    "validation_rules": [
+      "Do not validate a value driver solely from generic segment intelligence.",
+      "Do not validate a value driver solely from solution category intelligence.",
+      "Require a plausible and explainable value creation mechanism.",
+      "Identify relevant business problems and root causes.",
+      "Identify relevant solution capabilities or improvement initiatives.",
+      "Identify applicable KPIs where measurable.",
+      "Document evidence gaps and material assumptions.",
+      "Require user review for material recommendations."
+    ]
+  },
+  "double_counting_management": {
+    "enabled": true,
+    "review_required_before_business_case": true,
+    "overlap_statuses": [
+      "not_reviewed",
+      "no_identified_overlap",
+      "potential_overlap",
+      "overlap_confirmed",
+      "consolidated",
+      "excluded"
+    ],
+    "overlap_record_fields": [
+      "overlap_group_id",
+      "related_value_driver_instance_ids",
+      "related_financial_benefit_ids",
+      "primary_economic_outcome",
+      "secondary_operational_indicators",
+      "dependency_relationships",
+      "overlap_status",
+      "review_explanation",
+      "user_review_status"
+    ],
+    "rules": [
+      "Each economic outcome should have one primary financial representation.",
+      "Different KPIs measuring the same economic outcome must not create duplicate benefits.",
+      "Operational improvements may be related without representing independent financial benefits.",
+      "Dependent benefits must be identified.",
+      "Potential overlap must be reviewed before final business case approval.",
+      "AI may flag possible overlap but must not silently consolidate approved financial benefits."
+    ],
+    "common_overlap_examples": [
+      {
+        "example_id": "OV-01",
+        "value_driver_ids": [
+          "VD-OP-001",
+          "VD-CO-001"
+        ],
+        "overlap_risk": "Productivity improvement and labor cost savings may represent the same released labor capacity.",
+        "review_guidance": "Count labor savings only where actual expenditure is reduced or future expenditure is demonstrably avoided."
+      },
+      {
+        "example_id": "OV-02",
+        "value_driver_ids": [
+          "VD-OP-003",
+          "VD-RK-001"
+        ],
+        "overlap_risk": "Reduced operational disruption may create additional throughput and reduced expected loss.",
+        "review_guidance": "Determine whether the additional throughput and avoided loss represent separate economic outcomes."
+      },
+      {
+        "example_id": "OV-03",
+        "value_driver_ids": [
+          "VD-CO-003",
+          "VD-ST-001",
+          "VD-ST-002"
+        ],
+        "overlap_risk": "Energy savings and environmental improvements may describe the same underlying resource reduction.",
+        "review_guidance": "Separate direct utility cost savings from any independently defensible environmental financial benefit."
+      },
+      {
+        "example_id": "OV-04",
+        "value_driver_ids": [
+          "VD-WC-001",
+          "VD-WC-004"
+        ],
+        "overlap_risk": "Receivables improvement may already be included in total working capital and cash flow improvement.",
+        "review_guidance": "Avoid counting the same working capital release twice."
+      },
+      {
+        "example_id": "OV-05",
+        "value_driver_ids": [
+          "VD-RG-003",
+          "VD-RG-004"
+        ],
+        "overlap_risk": "Customer retention and customer expansion may both affect the same customer revenue.",
+        "review_guidance": "Separate retained baseline revenue from genuinely incremental expansion revenue."
+      }
+    ]
+  },
+  "ai_reasoning_guidance": {
+    "enabled": true,
+    "reasoning_objectives": [
+      "Identify relevant canonical value drivers.",
+      "Explain why each driver may be relevant.",
+      "Connect value drivers to validated business problems.",
+      "Connect value drivers to root causes and business impacts.",
+      "Evaluate relevant solution capabilities.",
+      "Recommend measurable KPIs.",
+      "Identify potential financial benefit types.",
+      "Identify potential overlapping benefits.",
+      "Identify evidence and assumption gaps.",
+      "Recommend validation questions."
+    ],
+    "input_sources": [
+      "validated_business_problems",
+      "root_cause_analysis",
+      "business_impact_assessment",
+      "ve_dimensions_framework",
+      "segment_intelligence",
+      "revenue_motion_intelligence",
+      "solution_category_intelligence",
+      "actual_proposed_solution",
+      "confirmed_solution_capabilities",
+      "customer_evidence",
+      "project_assumptions"
+    ],
+    "reasoning_rules": [
+      "Recommend value drivers based on project-specific information.",
+      "Do not assign drivers solely from industry classification.",
+      "Do not assume solution category guarantees a value outcome.",
+      "Do not treat a value driver as a financial benefit.",
+      "Do not invent KPI baselines.",
+      "Do not generate unsupported financial estimates.",
+      "Identify overlapping value creation mechanisms.",
+      "Explain uncertainty and evidence limitations.",
+      "Require user confirmation for material recommendations."
+    ],
+    "required_output_fields": [
+      "recommended_value_driver_id",
+      "value_driver_name",
+      "relevance_explanation",
+      "related_problem_ids",
+      "related_root_cause_ids",
+      "related_solution_capability_ids",
+      "related_ve_dimension_ids",
+      "suggested_kpis",
+      "potential_financial_benefit_types",
+      "supporting_evidence_ids",
+      "assumption_ids",
+      "overlap_warnings",
+      "validation_gaps",
+      "user_confirmation_status"
+    ]
+  },
+  "configuration_governance": {
+    "global_catalogue_controlled": true,
+    "tenant_canonical_modification_allowed": false,
+    "project_instance_customization_allowed": true,
+    "stable_identifiers": true,
+    "versioning_enabled": true,
+    "historical_version_preservation": true,
+    "configuration_change_rules": [
+      "Canonical value driver IDs must remain stable.",
+      "Changes to definitions require a configuration version update.",
+      "Removed or deprecated drivers must not invalidate historical project records.",
+      "New drivers require a new configuration version.",
+      "Project-specific instances must retain the canonical configuration version used.",
+      "Tenant-specific project descriptions must not modify the global catalogue."
+    ]
+  },
+  "validation": {
+    "enabled": true,
+    "rules": [
+      {
+        "rule_id": "VAL-VD-001",
+        "rule": "The configuration must contain six unique value driver families."
+      },
+      {
+        "rule_id": "VAL-VD-002",
+        "rule": "The configuration must contain 24 unique canonical value drivers."
+      },
+      {
+        "rule_id": "VAL-VD-003",
+        "rule": "Every canonical value driver must reference an existing family."
+      },
+      {
+        "rule_id": "VAL-VD-004",
+        "rule": "Every VE dimension reference must exist in the VE Dimensions Framework."
+      },
+      {
+        "rule_id": "VAL-VD-005",
+        "rule": "Every financial benefit reference must exist in Financial Calculation Rules."
+      },
+      {
+        "rule_id": "VAL-VD-006",
+        "rule": "Every value driver must define a value creation mechanism."
+      },
+      {
+        "rule_id": "VAL-VD-007",
+        "rule": "Project-specific instances must reference canonical value drivers."
+      },
+      {
+        "rule_id": "VAL-VD-008",
+        "rule": "Evidence and assumptions must remain separately identifiable."
+      },
+      {
+        "rule_id": "VAL-VD-009",
+        "rule": "Potential overlap must be identifiable and reviewable."
+      },
+      {
+        "rule_id": "VAL-VD-010",
+        "rule": "User approval and evidence validation must remain distinct."
+      },
+      {
+        "rule_id": "VAL-VD-011",
+        "rule": "The AI must not automatically create or modify canonical value drivers."
+      },
+      {
+        "rule_id": "VAL-VD-012",
+        "rule": "Historical configuration versions must remain traceable."
+      }
+    ]
+  },
+  "implementation_guidance": {
+    "configuration_owner": "RevOS VE Configuration Service",
+    "runtime_consumer": "VE Value Driver Service",
+    "ai_consumer": "Gemini Reasoning Orchestration Layer",
+    "financial_consumer": "VE Financial Model Service",
+    "storage": {
+      "configuration": "Version-controlled JSON configuration repository",
+      "project_value_driver_instances": "Supabase VE project data",
+      "evidence_references": "Existing VE evidence repository",
+      "financial_benefit_references": "VE Financial Model data"
+    },
+    "security": {
+      "reuse_existing_uoams": true,
+      "organization_level_data_isolation": true,
+      "reuse_existing_rls": true,
+      "backend_authorization_required": true,
+      "organization_id_required": true,
+      "created_by_user_id_required": true
+    },
+    "implementation_rules": [
+      "Keep canonical value driver definitions outside UI components.",
+      "Load the catalogue through the centralized configuration service.",
+      "Keep project-specific value driver instances in structured project records.",
+      "Use Gemini for value driver recommendations and interpretation.",
+      "Keep financial calculations in the deterministic financial engine.",
+      "Preserve evidence and assumption traceability.",
+      "Reuse existing RevOS authorization and organization isolation."
+    ]
+  },
+  "v1_scope": {
+    "included": [
+      "Six value driver families",
+      "Twenty-four canonical value drivers",
+      "Stable identifiers",
+      "Definitions and value creation mechanisms",
+      "VE dimension relationships",
+      "Typical KPI guidance",
+      "Financial benefit type references",
+      "Project-specific value driver instances",
+      "Evidence and assumption traceability",
+      "Validation rules",
+      "Double-counting and overlap management",
+      "Gemini recommendation guidance",
+      "Configuration version management"
+    ],
+    "excluded": [
+      "Exhaustive industry-specific value driver catalogues",
+      "Fixed mandatory KPI mappings",
+      "Automatic financial valuation",
+      "Automatic external benchmark assignment",
+      "Complex dependency optimization",
+      "Autonomous value driver creation",
+      "Autonomous canonical taxonomy modification",
+      "Advanced value driver learning models"
+    ]
+  },
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-15",
+      "changes": [
+        "Established six standardized value driver families.",
+        "Defined 24 canonical value drivers.",
+        "Established value creation mechanism definitions.",
+        "Mapped value drivers to VE analytical dimensions.",
+        "Defined typical KPI guidance.",
+        "Mapped value drivers to financial benefit classifications.",
+        "Defined project-specific value driver instances.",
+        "Established validation and evidence traceability rules.",
+        "Established double-counting and overlap management.",
+        "Defined Gemini AI reasoning guidance.",
+        "Established configuration governance and V1 scope."
+      ]
+    }
+  ]
+}

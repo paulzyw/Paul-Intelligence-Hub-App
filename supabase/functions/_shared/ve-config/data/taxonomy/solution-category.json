@@ -1,0 +1,845 @@
+{
+  "metadata": {
+    "config_id": "VE_SOLUTION_CATEGORY",
+    "config_name": "RevOS Solution Category Configuration",
+    "config_version": "1.0.0",
+    "schema_version": "1.0.0",
+    "config_type": "taxonomy",
+    "application": "RevOS Value Engineering",
+    "description": "Defines the approved two-level solution taxonomy used by the RevOS Value Engineering Engine.",
+    "status": "active",
+    "effective_date": "2026-12-15",
+    "language": "en",
+    "owner": "RevOS",
+    "source_specification": "RevOS Solution Category Configuration Specification & JSON v1.0"
+  },
+  "taxonomy": {
+    "taxonomy_id": "VE_SOLUTION_TAXONOMY",
+    "taxonomy_name": "RevOS Solution Category Taxonomy",
+    "description": "A standardized two-level taxonomy for classifying the actual proposed solution in a Value Engineering project.",
+    "levels": [
+      {
+        "level": 1,
+        "id_field": "solution_domain_id",
+        "name_field": "solution_domain_name",
+        "level_name": "Solution Domain",
+        "selection_type": "system_derived"
+      },
+      {
+        "level": 2,
+        "id_field": "solution_category_id",
+        "name_field": "solution_category_name",
+        "level_name": "Solution Category",
+        "selection_type": "user_selected"
+      }
+    ],
+    "summary": {
+      "solution_domain_count": 15,
+      "solution_category_count": 66
+    },
+    "selection_rules": {
+      "primary_category": {
+        "minimum": 1,
+        "maximum": 1,
+        "required_before_ready_for_discovery": true
+      },
+      "secondary_categories": {
+        "minimum": 0,
+        "maximum": 10,
+        "required": false
+      },
+      "allow_not_yet_determined": true,
+      "derive_domain_from_category": true,
+      "allow_user_to_independently_select_domain": false
+    }
+  },
+  "classification_states": {
+    "not_yet_determined": {
+      "id": "not_yet_determined",
+      "label": "Not Yet Determined",
+      "description": "The proposed solution has not been sufficiently defined or classified.",
+      "is_taxonomy_item": false,
+      "is_temporary_state": true,
+      "requires_follow_up": true
+    }
+  },
+  "solution_domains": [
+    {
+      "id": "SD-01",
+      "name": "Enterprise Applications & Business Software",
+      "description": "Enterprise software applications supporting core business functions, enterprise processes and organizational operations.",
+      "categories": [
+        {
+          "id": "EA-01",
+          "name": "Enterprise Resource Planning (ERP)",
+          "description": "Integrated enterprise applications supporting core business processes such as finance, procurement, manufacturing, inventory and enterprise resource planning."
+        },
+        {
+          "id": "EA-02",
+          "name": "Customer Relationship Management (CRM)",
+          "description": "Applications supporting customer data management, sales processes, account management, customer service and customer relationship operations."
+        },
+        {
+          "id": "EA-03",
+          "name": "Human Capital Management (HCM)",
+          "description": "Enterprise applications supporting workforce administration, talent management, human resources, payroll and workforce planning."
+        },
+        {
+          "id": "EA-04",
+          "name": "Enterprise Finance & Procurement Applications",
+          "description": "Applications supporting enterprise financial management, accounting, budgeting, procurement, purchasing and financial operations."
+        },
+        {
+          "id": "EA-05",
+          "name": "Enterprise Supply Chain Applications",
+          "description": "Applications supporting enterprise supply chain processes including planning, sourcing, supplier management and supply chain coordination."
+        },
+        {
+          "id": "EA-06",
+          "name": "Manufacturing Operations & Quality Applications",
+          "description": "Applications supporting manufacturing operations, production management, quality management and manufacturing process execution."
+        }
+      ]
+    },
+    {
+      "id": "SD-02",
+      "name": "Data, Analytics & Artificial Intelligence",
+      "description": "Technologies and platforms supporting enterprise data management, analytics, artificial intelligence and intelligent decision-making.",
+      "categories": [
+        {
+          "id": "DA-01",
+          "name": "Enterprise Data Platforms",
+          "description": "Platforms for enterprise data storage, management, integration, governance and access across organizational systems."
+        },
+        {
+          "id": "DA-02",
+          "name": "Data Integration & Engineering",
+          "description": "Technologies supporting data ingestion, transformation, integration, orchestration, engineering and data pipeline management."
+        },
+        {
+          "id": "DA-03",
+          "name": "Business Intelligence & Analytics",
+          "description": "Solutions supporting business reporting, dashboards, analytical modeling, performance monitoring and decision support."
+        },
+        {
+          "id": "DA-04",
+          "name": "Artificial Intelligence & Machine Learning",
+          "description": "AI and machine learning solutions supporting prediction, classification, optimization, pattern recognition and intelligent automation."
+        },
+        {
+          "id": "DA-05",
+          "name": "Generative AI & AI Agents",
+          "description": "Generative AI platforms, large language model applications and AI agent solutions supporting content generation, reasoning, knowledge work and task execution."
+        },
+        {
+          "id": "DA-06",
+          "name": "Industrial AI & Operational Intelligence",
+          "description": "AI-driven industrial solutions supporting operational analysis, industrial process optimization, asset intelligence and production decision-making."
+        }
+      ]
+    },
+    {
+      "id": "SD-03",
+      "name": "Industrial Automation, Control & Connected Operations",
+      "description": "Industrial automation, control and connectivity technologies supporting monitoring, control and optimization of physical operations.",
+      "categories": [
+        {
+          "id": "IA-01",
+          "name": "Industrial Automation & Control Systems",
+          "description": "Automation and control technologies supporting industrial process control, production automation and integrated operational control."
+        },
+        {
+          "id": "IA-02",
+          "name": "Supervisory Control & SCADA Systems",
+          "description": "Supervisory control and data acquisition systems supporting industrial monitoring, remote control and operational data collection."
+        },
+        {
+          "id": "IA-03",
+          "name": "Industrial Instrumentation & Measurement",
+          "description": "Industrial instruments and measurement systems supporting process measurement, sensing, monitoring and control."
+        },
+        {
+          "id": "IA-04",
+          "name": "Industrial IoT & Connected Operations",
+          "description": "Industrial Internet of Things solutions supporting connected assets, operational data collection, device communication and integrated operations."
+        },
+        {
+          "id": "IA-05",
+          "name": "Industrial Edge Computing",
+          "description": "Edge computing platforms and systems supporting local industrial data processing, analytics and application execution close to operational assets."
+        },
+        {
+          "id": "IA-06",
+          "name": "Industrial Robotics & Autonomous Systems",
+          "description": "Industrial robotics, autonomous equipment and intelligent machines supporting automated physical operations."
+        }
+      ]
+    },
+    {
+      "id": "SD-04",
+      "name": "Engineering, Design & Simulation",
+      "description": "Engineering software and systems supporting design, simulation, modeling and management of engineering assets and projects.",
+      "categories": [
+        {
+          "id": "EN-01",
+          "name": "Computer-Aided Design & Engineering",
+          "description": "Software supporting computer-aided design, engineering drawings, technical design and engineering development."
+        },
+        {
+          "id": "EN-02",
+          "name": "Engineering Simulation & Modeling",
+          "description": "Software and platforms supporting engineering simulation, process modeling, system modeling and technical performance analysis."
+        },
+        {
+          "id": "EN-03",
+          "name": "Product Lifecycle & Digital Engineering",
+          "description": "Solutions supporting product lifecycle management, digital engineering processes, product data and engineering collaboration."
+        },
+        {
+          "id": "EN-04",
+          "name": "Engineering Project & Design Management",
+          "description": "Applications supporting engineering project planning, design coordination, technical document management and engineering project execution."
+        }
+      ]
+    },
+    {
+      "id": "SD-05",
+      "name": "Asset Performance, Maintenance & Reliability",
+      "description": "Solutions supporting asset performance, maintenance planning, equipment reliability and industrial asset lifecycle optimization.",
+      "categories": [
+        {
+          "id": "AP-01",
+          "name": "Asset Performance Management",
+          "description": "Solutions supporting asset performance monitoring, optimization, reliability analysis and asset management decision-making."
+        },
+        {
+          "id": "AP-02",
+          "name": "Predictive Maintenance & Condition Monitoring",
+          "description": "Solutions supporting equipment condition monitoring, predictive failure analysis and maintenance forecasting."
+        },
+        {
+          "id": "AP-03",
+          "name": "Maintenance & Reliability Management",
+          "description": "Applications supporting maintenance planning, maintenance execution, reliability management and maintenance performance improvement."
+        }
+      ]
+    },
+    {
+      "id": "SD-06",
+      "name": "IT Infrastructure, Cloud & Enterprise Platforms",
+      "description": "Enterprise IT infrastructure, cloud computing and digital platforms supporting organizational technology environments.",
+      "categories": [
+        {
+          "id": "IT-01",
+          "name": "Cloud Infrastructure & Platforms",
+          "description": "Cloud infrastructure and platform services supporting enterprise computing, application hosting and scalable digital environments."
+        },
+        {
+          "id": "IT-02",
+          "name": "Data Center & Computing Infrastructure",
+          "description": "Physical and virtual computing infrastructure supporting enterprise data centers, servers, storage and computing environments."
+        },
+        {
+          "id": "IT-03",
+          "name": "Enterprise Networking & Connectivity",
+          "description": "Enterprise networking and connectivity technologies supporting secure communication, network performance and infrastructure connectivity."
+        },
+        {
+          "id": "IT-04",
+          "name": "Digital Workplace & Collaboration Platforms",
+          "description": "Platforms supporting employee productivity, digital workplace operations, collaboration and enterprise communication."
+        }
+      ]
+    },
+    {
+      "id": "SD-07",
+      "name": "Cybersecurity, Identity & Digital Risk",
+      "description": "Solutions supporting cybersecurity, identity management, security governance and digital risk management.",
+      "categories": [
+        {
+          "id": "CY-01",
+          "name": "IT Cybersecurity",
+          "description": "Cybersecurity solutions protecting enterprise IT environments, applications, networks, endpoints and information assets."
+        },
+        {
+          "id": "CY-02",
+          "name": "OT & Industrial Cybersecurity",
+          "description": "Cybersecurity solutions protecting industrial control systems, operational technology environments and connected industrial assets."
+        },
+        {
+          "id": "CY-03",
+          "name": "Identity & Access Management",
+          "description": "Solutions supporting user identity lifecycle management, authentication, authorization and access governance."
+        },
+        {
+          "id": "CY-04",
+          "name": "Security Governance, Risk & Compliance",
+          "description": "Solutions supporting security governance, risk assessment, compliance management and security control monitoring."
+        }
+      ]
+    },
+    {
+      "id": "SD-08",
+      "name": "Energy, Sustainability & Environmental Solutions",
+      "description": "Solutions supporting energy efficiency, renewable energy, emissions management and environmental performance.",
+      "categories": [
+        {
+          "id": "ES-01",
+          "name": "Energy Management & Optimization",
+          "description": "Solutions supporting energy monitoring, energy consumption analysis, energy efficiency and energy system optimization."
+        },
+        {
+          "id": "ES-02",
+          "name": "Renewable Energy & Energy Storage Systems",
+          "description": "Technologies supporting renewable energy generation, energy storage, grid integration and related energy systems."
+        },
+        {
+          "id": "ES-03",
+          "name": "Carbon & Emissions Management",
+          "description": "Solutions supporting carbon accounting, emissions monitoring, emissions reporting and greenhouse gas management."
+        },
+        {
+          "id": "ES-04",
+          "name": "Environmental Monitoring & Management",
+          "description": "Solutions supporting environmental monitoring, environmental compliance and management of environmental performance."
+        }
+      ]
+    },
+    {
+      "id": "SD-09",
+      "name": "Physical Industrial Equipment & Systems",
+      "description": "Physical industrial equipment, machinery and engineered systems used in industrial and production environments.",
+      "categories": [
+        {
+          "id": "PE-01",
+          "name": "Process Equipment & Systems",
+          "description": "Industrial process equipment and systems supporting process operations, treatment, separation, processing and industrial production."
+        },
+        {
+          "id": "PE-02",
+          "name": "Rotating Equipment & Machinery",
+          "description": "Rotating industrial machinery and equipment such as pumps, compressors, turbines and related rotating assets."
+        },
+        {
+          "id": "PE-03",
+          "name": "Electrical & Power Equipment",
+          "description": "Electrical and power equipment supporting generation, distribution, conversion, protection and control of electrical energy."
+        },
+        {
+          "id": "PE-04",
+          "name": "Industrial Production Machinery",
+          "description": "Industrial machinery and equipment used directly in manufacturing, processing and production operations."
+        },
+        {
+          "id": "PE-05",
+          "name": "Material Handling & Industrial Systems",
+          "description": "Industrial systems supporting material movement, lifting, conveying, handling and related industrial logistics operations."
+        }
+      ]
+    },
+    {
+      "id": "SD-10",
+      "name": "Built Environment & Infrastructure Systems",
+      "description": "Systems supporting building automation, facility operations and infrastructure monitoring and management.",
+      "categories": [
+        {
+          "id": "BI-01",
+          "name": "Building Management & Automation Systems",
+          "description": "Building management and automation systems supporting building controls, environmental conditions, energy use and building operations."
+        },
+        {
+          "id": "BI-02",
+          "name": "Facilities & Property Management Systems",
+          "description": "Solutions supporting facilities management, property operations, maintenance and management of built environments."
+        },
+        {
+          "id": "BI-03",
+          "name": "Infrastructure Monitoring & Management Systems",
+          "description": "Systems supporting monitoring, inspection, performance management and operational oversight of infrastructure assets."
+        },
+        {
+          "id": "BI-04",
+          "name": "Water & Wastewater Treatment Systems",
+          "description": "Technologies and systems supporting water treatment, wastewater treatment, water quality management and related utility operations."
+        }
+      ]
+    },
+    {
+      "id": "SD-11",
+      "name": "Customer Experience, Commerce & Digital Engagement",
+      "description": "Digital solutions supporting customer experience, commerce, marketing engagement and revenue-related business processes.",
+      "categories": [
+        {
+          "id": "CX-01",
+          "name": "Customer Experience & Contact Center Platforms",
+          "description": "Platforms supporting customer interaction management, contact center operations, customer service and experience improvement."
+        },
+        {
+          "id": "CX-02",
+          "name": "E-commerce & Digital Commerce Platforms",
+          "description": "Platforms supporting online commerce, digital transactions, online sales channels and digital customer purchasing experiences."
+        },
+        {
+          "id": "CX-03",
+          "name": "Marketing Automation & Digital Engagement",
+          "description": "Solutions supporting marketing automation, campaign management, customer engagement and digital marketing operations."
+        },
+        {
+          "id": "CX-04",
+          "name": "Sales Enablement & Revenue Applications",
+          "description": "Applications supporting sales productivity, revenue operations, sales enablement, opportunity management and commercial performance."
+        }
+      ]
+    },
+    {
+      "id": "SD-12",
+      "name": "Supply Chain, Logistics & Fleet Solutions",
+      "description": "Solutions supporting supply chain planning, logistics execution, warehouse operations, transportation and fleet management.",
+      "categories": [
+        {
+          "id": "SC-01",
+          "name": "Supply Chain Planning & Optimization",
+          "description": "Solutions supporting demand planning, supply planning, inventory optimization and integrated supply chain planning."
+        },
+        {
+          "id": "SC-02",
+          "name": "Warehouse & Distribution Management",
+          "description": "Systems supporting warehouse operations, inventory handling, order fulfillment and distribution management."
+        },
+        {
+          "id": "SC-03",
+          "name": "Transportation & Fleet Management",
+          "description": "Solutions supporting transportation planning, fleet operations, vehicle management and transportation cost optimization."
+        },
+        {
+          "id": "SC-04",
+          "name": "Logistics Visibility & Execution",
+          "description": "Solutions supporting logistics coordination, shipment visibility, execution management and supply chain tracking."
+        }
+      ]
+    },
+    {
+      "id": "SD-13",
+      "name": "Healthcare & Life Sciences Solutions",
+      "description": "Solutions supporting healthcare delivery, clinical systems, medical technologies, laboratory operations and pharmaceutical processes.",
+      "categories": [
+        {
+          "id": "HC-01",
+          "name": "Healthcare Information & Clinical Systems",
+          "description": "Healthcare information systems and clinical applications supporting patient information, clinical workflows and healthcare operations."
+        },
+        {
+          "id": "HC-02",
+          "name": "Medical Devices & Diagnostic Systems",
+          "description": "Medical devices and diagnostic systems supporting clinical diagnosis, monitoring, treatment and medical testing."
+        },
+        {
+          "id": "HC-03",
+          "name": "Laboratory & Life Sciences Systems",
+          "description": "Systems supporting laboratory operations, scientific research, life sciences workflows and laboratory data management."
+        },
+        {
+          "id": "HC-04",
+          "name": "Pharmaceutical & Bioprocess Technologies",
+          "description": "Technologies supporting pharmaceutical manufacturing, bioprocessing, formulation, production and related life sciences processes."
+        }
+      ]
+    },
+    {
+      "id": "SD-14",
+      "name": "Financial Technology & Digital Financial Solutions",
+      "description": "Digital technologies supporting financial services, banking operations, payments and financial risk management.",
+      "categories": [
+        {
+          "id": "FT-01",
+          "name": "Banking & Financial Services Platforms",
+          "description": "Platforms supporting banking operations, financial services delivery and digital financial products."
+        },
+        {
+          "id": "FT-02",
+          "name": "Payments & Transaction Processing",
+          "description": "Solutions supporting payment processing, transaction execution, payment infrastructure and financial transaction management."
+        },
+        {
+          "id": "FT-03",
+          "name": "Insurance & Financial Risk Platforms",
+          "description": "Platforms supporting insurance operations, financial risk analysis, risk assessment and related financial services processes."
+        }
+      ]
+    },
+    {
+      "id": "SD-15",
+      "name": "Professional, Engineering & Managed Services",
+      "description": "Professional services, engineering services, technology implementation and outsourced operational services.",
+      "categories": [
+        {
+          "id": "PS-01",
+          "name": "Management & Business Consulting",
+          "description": "Professional consulting services supporting management advisory, business transformation, strategy and organizational improvement."
+        },
+        {
+          "id": "PS-02",
+          "name": "Engineering & Technical Services",
+          "description": "Professional engineering and technical services supporting engineering design, technical studies, project support and specialized technical expertise."
+        },
+        {
+          "id": "PS-03",
+          "name": "IT Managed & Professional Services",
+          "description": "IT professional and managed services supporting enterprise technology operations, IT management and technical support."
+        },
+        {
+          "id": "PS-04",
+          "name": "Systems Integration & Implementation Services",
+          "description": "Services supporting technology integration, application implementation, system configuration and enterprise solution deployment."
+        },
+        {
+          "id": "PS-05",
+          "name": "Business Process Outsourcing & Managed Operations",
+          "description": "Services supporting outsourced business processes and managed operational activities delivered on behalf of customer organizations."
+        }
+      ]
+    }
+  ],
+  "solution_attributes": {
+    "solution_form": {
+      "attribute_id": "solution_form",
+      "attribute_name": "Solution Form",
+      "required": false,
+      "values": [
+        {
+          "id": "software_application",
+          "label": "Software Application"
+        },
+        {
+          "id": "software_platform",
+          "label": "Software Platform"
+        },
+        {
+          "id": "hardware_equipment",
+          "label": "Hardware / Equipment"
+        },
+        {
+          "id": "integrated_system",
+          "label": "Integrated System"
+        },
+        {
+          "id": "professional_service",
+          "label": "Professional Service"
+        },
+        {
+          "id": "managed_service",
+          "label": "Managed Service"
+        },
+        {
+          "id": "hybrid_solution",
+          "label": "Hybrid Solution"
+        },
+        {
+          "id": "other",
+          "label": "Other"
+        },
+        {
+          "id": "not_yet_determined",
+          "label": "Not Yet Determined"
+        }
+      ]
+    },
+    "deployment_model": {
+      "attribute_id": "deployment_model",
+      "attribute_name": "Deployment Model",
+      "required": false,
+      "values": [
+        {
+          "id": "on_premises",
+          "label": "On-Premises"
+        },
+        {
+          "id": "cloud",
+          "label": "Cloud"
+        },
+        {
+          "id": "hybrid",
+          "label": "Hybrid"
+        },
+        {
+          "id": "edge",
+          "label": "Edge"
+        },
+        {
+          "id": "embedded",
+          "label": "Embedded"
+        },
+        {
+          "id": "customer_hosted",
+          "label": "Customer-Hosted"
+        },
+        {
+          "id": "vendor_hosted",
+          "label": "Vendor-Hosted"
+        },
+        {
+          "id": "not_applicable",
+          "label": "Not Applicable"
+        },
+        {
+          "id": "not_yet_determined",
+          "label": "Not Yet Determined"
+        }
+      ]
+    },
+    "solution_type": {
+      "attribute_id": "solution_type",
+      "attribute_name": "Solution Type",
+      "required": false,
+      "description": "A descriptive classification of the nature of the actual proposed solution.",
+      "values": [
+        "Enterprise Application",
+        "Industrial Software",
+        "AI Platform",
+        "Engineering System",
+        "Physical Equipment",
+        "Consulting Service",
+        "Managed Service",
+        "Integrated Digital and Physical Solution",
+        "Other",
+        "Not Yet Determined"
+      ]
+    },
+    "primary_use_case": {
+      "attribute_id": "primary_use_case",
+      "attribute_name": "Primary Use Case",
+      "required": false,
+      "data_type": "text",
+      "description": "A project-specific description of the principal business or operational application of the proposed solution."
+    }
+  },
+  "actual_proposed_solution": {
+    "object_type": "project_specific_solution_profile",
+    "separate_from_taxonomy": true,
+    "one_primary_solution_per_project": true,
+    "required_before_ready_for_discovery": true,
+    "fields": [
+      "solution_name",
+      "vendor_name",
+      "solution_description",
+      "solution_form",
+      "deployment_model",
+      "primary_use_case",
+      "primary_solution_category_id",
+      "secondary_solution_category_ids"
+    ],
+    "rules": [
+      "The actual solution name must identify the product, service, platform, equipment or system being proposed.",
+      "Solution Category must not be used as a substitute for the actual solution name.",
+      "The actual proposed solution may be progressively refined after project creation.",
+      "A project may describe multiple integrated components within its primary solution profile.",
+      "Additional independent solution records should not be created solely to represent every component of an integrated solution."
+    ]
+  },
+  "solution_capability_profile": {
+    "object_type": "project_specific_capability_profile",
+    "separate_from_taxonomy": true,
+    "capability_statuses": [
+      "user_provided",
+      "documented",
+      "customer_confirmed",
+      "requires_verification",
+      "not_supported",
+      "excluded"
+    ],
+    "capability_fields": [
+      "capability_id",
+      "capability_name",
+      "capability_description",
+      "capability_type",
+      "capability_status",
+      "source_reference",
+      "evidence_reference",
+      "user_confirmation_status"
+    ],
+    "rules": [
+      "A solution category does not prove that a particular product supports a capability.",
+      "Specific capabilities must be established from actual solution information.",
+      "Documented solution capabilities must retain source references where available.",
+      "Unverified capabilities must remain explicitly unverified.",
+      "The AI must not invent product capabilities from taxonomy descriptions."
+    ]
+  },
+  "classification_rules": {
+    "rules": [
+      {
+        "rule_id": "SC-RULE-001",
+        "name": "Primary Category Selection",
+        "description": "Each VE project has one primary Solution Category.",
+        "mandatory": true
+      },
+      {
+        "rule_id": "SC-RULE-002",
+        "name": "Domain Derivation",
+        "description": "The primary Solution Domain is derived from the selected primary Solution Category.",
+        "mandatory": true
+      },
+      {
+        "rule_id": "SC-RULE-003",
+        "name": "Actual Solution Separation",
+        "description": "The Actual Proposed Solution is a separate project-specific object and must not be replaced by the taxonomy category.",
+        "mandatory": true
+      },
+      {
+        "rule_id": "SC-RULE-004",
+        "name": "Capability Separation",
+        "description": "Solution capabilities must be recorded and validated independently from Solution Category.",
+        "mandatory": true
+      },
+      {
+        "rule_id": "SC-RULE-005",
+        "name": "Secondary Category Usage",
+        "description": "Secondary categories are optional and should be used only when they materially contribute to the actual proposed solution.",
+        "mandatory": true
+      },
+      {
+        "rule_id": "SC-RULE-006",
+        "name": "Not Yet Determined",
+        "description": "Use not_yet_determined when available information does not support a reliable classification.",
+        "mandatory": true
+      },
+      {
+        "rule_id": "SC-RULE-007",
+        "name": "No Automatic Capability Inference",
+        "description": "AI must not infer product-specific capabilities solely from the selected Solution Category.",
+        "mandatory": true
+      },
+      {
+        "rule_id": "SC-RULE-008",
+        "name": "User Confirmation",
+        "description": "AI-generated category recommendations require user confirmation.",
+        "mandatory": true
+      },
+      {
+        "rule_id": "SC-RULE-009",
+        "name": "Preserve Historical Classification",
+        "description": "Category changes must preserve previous project classifications and create a new context snapshot.",
+        "mandatory": true
+      },
+      {
+        "rule_id": "SC-RULE-010",
+        "name": "No Fixed Cross-Dimensional Compatibility Matrix",
+        "description": "Solution Category must be combined dynamically with Customer Business Segment and Revenue Motion rather than requiring a manually maintained compatibility matrix.",
+        "mandatory": true
+      }
+    ]
+  },
+  "ai_classification_guidance": {
+    "enabled": true,
+    "role": "solution_category_classification_assistant",
+    "analysis_inputs": [
+      "actual_solution_name",
+      "vendor_name",
+      "solution_description",
+      "solution_capabilities",
+      "primary_use_case",
+      "business_problems_addressed",
+      "solution_form",
+      "deployment_model"
+    ],
+    "instructions": [
+      "Recommend the most appropriate primary Solution Category based on the actual proposed solution.",
+      "Recommend secondary categories only where the solution materially spans multiple domains.",
+      "Use the actual solution function and purpose rather than relying solely on vendor marketing terminology.",
+      "Explain the reasoning behind the recommended category.",
+      "Identify ambiguity between similar categories.",
+      "Identify missing information that would improve classification accuracy.",
+      "Do not infer customer-specific business problems from the selected category.",
+      "Do not infer product capabilities solely from the selected category.",
+      "Use not_yet_determined when there is insufficient information.",
+      "Require user confirmation before finalizing a classification."
+    ],
+    "required_output_fields": [
+      "recommended_primary_category_id",
+      "recommended_primary_domain_id",
+      "recommended_secondary_category_ids",
+      "confidence",
+      "reasoning",
+      "supporting_information",
+      "missing_information",
+      "alternative_categories",
+      "classification_warnings",
+      "requires_user_confirmation"
+    ],
+    "confidence_levels": [
+      "high",
+      "medium",
+      "low",
+      "unvalidated"
+    ],
+    "confirmation_policy": {
+      "user_confirmation_required": true,
+      "automatic_overwrite_allowed": false,
+      "preserve_previous_classification": true
+    }
+  },
+  "intelligence_integration": {
+    "associated_configuration": "solution-category-intelligence.json",
+    "retrieval_key": "solution_category_id",
+    "retrieval_inputs": [
+      "primary_solution_category_id",
+      "secondary_solution_category_ids"
+    ],
+    "context_assembly_inputs": [
+      "customer_business_segment_id",
+      "solution_engagement_motion_id",
+      "customer_growth_motion_id",
+      "primary_solution_category_id",
+      "secondary_solution_category_ids",
+      "actual_proposed_solution",
+      "solution_capability_profile"
+    ],
+    "integration_rules": [
+      "Retrieve the intelligence profile for the primary Solution Category.",
+      "Retrieve secondary category profiles when secondary categories are selected.",
+      "Use the primary category as the main solution-context reference.",
+      "Use secondary categories to enrich understanding of integrated solution components.",
+      "Combine solution intelligence with customer segment and Revenue Motion intelligence dynamically.",
+      "Treat category intelligence as general context rather than customer-specific evidence."
+    ]
+  },
+  "versioning": {
+    "version_controlled": true,
+    "preserve_previous_versions": true,
+    "project_snapshot_records_config_version": true,
+    "reasoning_run_records_config_version": true,
+    "change_impact": {
+      "create_new_context_snapshot": true,
+      "flag_related_analysis_for_review": true,
+      "automatically_rewrite_previous_analysis": false
+    }
+  },
+  "implementation": {
+    "configuration_file": "solution-category.json",
+    "configuration_path": "/revos-config/value-engineering/taxonomy/solution-category.json",
+    "loading_strategy": "centralized_configuration_service",
+    "frontend_hardcoding_allowed": false,
+    "backend_authoritative_configuration": true,
+    "project_data_fields": [
+      "organization_id",
+      "created_by_user_id",
+      "ve_project_id",
+      "primary_solution_category_id",
+      "primary_solution_domain_id",
+      "secondary_solution_category_ids",
+      "solution_category_classification_status",
+      "solution_category_classification_source",
+      "solution_category_confirmed_by",
+      "solution_category_confirmed_at",
+      "solution_category_config_version"
+    ],
+    "reuse_existing_revos_infrastructure": [
+      "Supabase Auth",
+      "UOAMS",
+      "Organization-Level Data Isolation",
+      "Row-Level Security",
+      "Hierarchy-Based Visibility Management",
+      "Backend Feature Entitlement Management"
+    ]
+  }
+}

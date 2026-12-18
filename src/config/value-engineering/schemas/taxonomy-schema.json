@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://revos.ai/schemas/value-engineering/taxonomy-schema.json",
+  "title": "RevOS VE Taxonomy Configuration Schema",
+  "allOf": [
+    { "$ref": "./common-config-schema.json" }
+  ],
+  "anyOf": [
+    {
+      "description": "Customer Business Segment Taxonomy",
+      "properties": {
+        "content": {
+          "type": "object",
+          "required": ["taxonomy", "classification_rules", "sectors"],
+          "properties": {
+            "sectors": {
+              "type": "array",
+              "minItems": 12,
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "segments"],
+                "properties": {
+                  "id": { "type": "string" },
+                  "name": { "type": "string" },
+                  "segments": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["id", "name", "description"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Revenue Motion Taxonomy",
+      "required": ["architecture", "dimensions", "classification_rules"],
+      "properties": {
+        "dimensions": {
+          "type": "object",
+          "required": ["solution_engagement_motion", "customer_growth_motion"],
+          "properties": {
+            "solution_engagement_motion": {
+              "type": "object",
+              "required": ["dimension_id", "categories"],
+              "properties": {
+                "categories": {
+                  "type": "array",
+                  "minItems": 6,
+                  "items": { "type": "object", "required": ["id", "name", "definition"] }
+                }
+              }
+            },
+            "customer_growth_motion": {
+              "type": "object",
+              "required": ["dimension_id", "categories"],
+              "properties": {
+                "categories": {
+                  "type": "array",
+                  "minItems": 4,
+                  "items": { "type": "object", "required": ["id", "name", "definition"] }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Solution Category Taxonomy",
+      "required": ["taxonomy", "solution_domains", "classification_rules"],
+      "properties": {
+        "solution_domains": {
+          "type": "array",
+          "minItems": 15,
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "categories"],
+            "properties": {
+              "categories": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "object", "required": ["id", "name", "description"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

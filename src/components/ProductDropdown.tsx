@@ -47,12 +47,22 @@ const PRODUCT_TABS: TabContent[] = [
           description: 'Build a more structured go-to-market strategy',
           link: '#',
         },
+        {
+          title: 'Revenue Intelligence',
+          description: 'Identify revenue patterns, generate revenue insights on improvements',
+          link: '#',
+        },        
       ],
       // Column 3
       [
         {
           title: 'Lead Qualification',
           description: 'Qualify leads and opportunities for further sales investment',
+          link: '#',
+        },
+        {
+          title: 'Value Engineering',
+          description: 'Build your value-oriented differentiated competitive advanges',
           link: '#',
         },
       ],

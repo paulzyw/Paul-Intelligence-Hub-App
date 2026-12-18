@@ -2644,6 +2644,10 @@ serve(async (req: Request) => {
           table: "ri_analysis_runs",
           creatorField: "created_by",
           textIdField: "analysis_id"
+        },
+        ve_project: {
+          table: "ve_projects",
+          creatorField: "created_by"
         }
       };
 

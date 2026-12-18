@@ -1,0 +1,1070 @@
+{
+  "metadata": {
+    "config_id": "VE_ASSESSMENT_RULES",
+    "config_name": "VE Assessment Rules",
+    "config_version": "1.0.0",
+    "schema_version": "1.0.0",
+    "config_type": "ve_assessment_methodology",
+    "application": "RevOS Value Engineering",
+    "status": "baseline_v1",
+    "created_date": "2026-12-15",
+    "description": "Defines the standardized evidence-based assessment methodology, reasoning rules, validation requirements and readiness criteria for RevOS Value Engineering.",
+    "design_principles": [
+      "Evidence_based_assessment",
+      "Progressive_discovery",
+      "Structured_reasoning",
+      "Traceable_analysis",
+      "Human_confirmation",
+      "Stage_specific_readiness",
+      "Configuration_driven_methodology"
+    ]
+  },
+  "dependencies": {
+    "required": [
+      {
+        "config_id": "VE_CROSS_DIMENSIONAL_INTELLIGENCE",
+        "file_name": "cross-dimensional-intelligence.json"
+      },
+      {
+        "config_id": "VE_DIMENSIONS_FRAMEWORK",
+        "file_name": "ve-dimensions-framework.json"
+      },
+      {
+        "config_id": "VE_CUSTOMER_BUSINESS_SEGMENT",
+        "file_name": "customer-business-segment.json"
+      },
+      {
+        "config_id": "VE_SEGMENT_INTELLIGENCE",
+        "file_name": "segment-intelligence.json"
+      },
+      {
+        "config_id": "VE_REVENUE_MOTION",
+        "file_name": "revenue-motion.json"
+      },
+      {
+        "config_id": "VE_REVENUE_MOTION_INTELLIGENCE",
+        "file_name": "revenue-motion-intelligence.json"
+      },
+      {
+        "config_id": "VE_SOLUTION_CATEGORY",
+        "file_name": "solution-category.json"
+      },
+      {
+        "config_id": "VE_SOLUTION_CATEGORY_INTELLIGENCE",
+        "file_name": "solution-category-intelligence.json"
+      }
+    ],
+    "conditional": [
+      {
+        "config_id": "VE_VALUE_DRIVER_CONFIGURATION",
+        "file_name": "value-driver-configuration.json",
+        "purpose": "Canonical value driver identification and mapping."
+      }
+    ]
+  },
+  "assessment_methodology": {
+    "methodology_id": "VE_ASSESSMENT_METHODOLOGY_V1",
+    "methodology_name": "Evidence-Based Value Engineering Assessment",
+    "progressive": true,
+    "iterative": true,
+    "human_confirmation_required": true,
+    "assessment_domains": [
+      {
+        "assessment_id": "VA-01",
+        "assessment_key": "business_context_assessment",
+        "assessment_name": "Business Context Assessment",
+        "objective": "Understand the customer's business environment, operating model, business priorities and relevant performance context.",
+        "assessment_areas": [
+          "business_model",
+          "revenue_structure",
+          "operating_model",
+          "organizational_structure",
+          "core_business_processes",
+          "assets_and_resources",
+          "business_priorities",
+          "operational_objectives",
+          "strategic_objectives",
+          "business_kpis",
+          "operating_constraints"
+        ],
+        "input_sources": [
+          "project_context_profile",
+          "segment_intelligence",
+          "revenue_motion_intelligence",
+          "solution_category_intelligence",
+          "customer_responses",
+          "customer_documents"
+        ],
+        "assessment_rules": [
+          "Use the selected customer business segment to establish initial context.",
+          "Use segment intelligence as contextual guidance rather than customer evidence.",
+          "Use Revenue Motion to understand the commercial context.",
+          "Use Solution Category Intelligence to identify potentially relevant applications.",
+          "Validate contextual assumptions through customer discovery.",
+          "Identify material business context gaps.",
+          "Do not invent customer operating conditions."
+        ],
+        "required_outputs": [
+          "business_context_summary",
+          "operating_model_summary",
+          "core_business_processes",
+          "business_objectives",
+          "relevant_ve_dimensions",
+          "contextual_observations",
+          "information_gaps",
+          "recommended_discovery_topics"
+        ],
+        "completion_criteria": [
+          "Business context is sufficiently described for the current assessment stage.",
+          "Material contextual assumptions are identified.",
+          "Important information gaps are documented."
+        ]
+      },
+      {
+        "assessment_id": "VA-02",
+        "assessment_key": "business_problem_discovery",
+        "assessment_name": "Business Problem Discovery",
+        "objective": "Identify, describe and assess the customer's actual business problems.",
+        "assessment_areas": [
+          "problem_identification",
+          "problem_definition",
+          "affected_process",
+          "affected_assets",
+          "affected_resources",
+          "customer_acknowledgement",
+          "business_relevance",
+          "problem_materiality",
+          "problem_evidence"
+        ],
+        "problem_record_schema": {
+          "required_fields": [
+            "problem_id",
+            "problem_name",
+            "problem_description",
+            "related_ve_dimension_id",
+            "source_references",
+            "problem_status"
+          ],
+          "optional_fields": [
+            "affected_business_process",
+            "affected_assets",
+            "affected_resources",
+            "customer_impact_statement",
+            "ai_interpretation",
+            "user_confirmation_status"
+          ]
+        },
+        "problem_statuses": [
+          "identified",
+          "customer_reported",
+          "evidence_available",
+          "under_investigation",
+          "validated",
+          "rejected",
+          "unresolved"
+        ],
+        "validation_questions": [
+          "Is the problem clearly defined?",
+          "Has the customer acknowledged the problem?",
+          "Is the affected process or business area identifiable?",
+          "Is the operational or business consequence understood?",
+          "Is supporting evidence available?",
+          "Is the problem current or historical?",
+          "Is the problem material to the customer's objectives?"
+        ],
+        "assessment_rules": [
+          "Distinguish a business problem from a proposed solution.",
+          "Do not treat a solution request as proof of a business problem.",
+          "Identify the affected business process or operating area.",
+          "Identify the customer-reported impact.",
+          "Identify supporting and contradictory evidence.",
+          "AI-generated problem hypotheses require review.",
+          "Do not automatically validate AI-generated problems."
+        ],
+        "required_outputs": [
+          "identified_business_problems",
+          "problem_descriptions",
+          "problem_evidence_references",
+          "problem_validation_status",
+          "problem_gaps",
+          "recommended_follow_up_questions"
+        ]
+      },
+      {
+        "assessment_id": "VA-03",
+        "assessment_key": "root_cause_investigation",
+        "assessment_name": "Root Cause Investigation",
+        "objective": "Investigate the underlying causes and contributing factors associated with identified business problems.",
+        "cause_categories": [
+          {
+            "category_id": "RC-01",
+            "category_name": "Process-Related Causes"
+          },
+          {
+            "category_id": "RC-02",
+            "category_name": "People and Organizational Causes"
+          },
+          {
+            "category_id": "RC-03",
+            "category_name": "Technology and System Causes"
+          },
+          {
+            "category_id": "RC-04",
+            "category_name": "Asset and Equipment Causes"
+          },
+          {
+            "category_id": "RC-05",
+            "category_name": "Data and Information Causes"
+          },
+          {
+            "category_id": "RC-06",
+            "category_name": "Management and Governance Causes"
+          },
+          {
+            "category_id": "RC-07",
+            "category_name": "External and Environmental Causes"
+          }
+        ],
+        "root_cause_record_schema": {
+          "required_fields": [
+            "root_cause_id",
+            "related_problem_id",
+            "root_cause_description",
+            "cause_category_id",
+            "root_cause_status"
+          ],
+          "optional_fields": [
+            "supporting_evidence_ids",
+            "contradictory_evidence_ids",
+            "causal_relationship_explanation",
+            "customer_confirmation",
+            "ai_reasoning",
+            "remaining_uncertainty"
+          ]
+        },
+        "root_cause_statuses": [
+          "suspected",
+          "under_investigation",
+          "evidence_supported",
+          "customer_confirmed",
+          "validated",
+          "rejected",
+          "unresolved"
+        ],
+        "assessment_rules": [
+          "Distinguish symptoms from underlying causes.",
+          "Generate follow-up questions to investigate possible causes.",
+          "Identify multiple contributing causes where appropriate.",
+          "Evaluate supporting evidence.",
+          "Evaluate contradictory evidence.",
+          "Explain the relationship between a suspected cause and the business problem.",
+          "Do not mark a root cause validated solely because it is plausible.",
+          "Require appropriate evidence and review for validation."
+        ],
+        "required_outputs": [
+          "suspected_root_causes",
+          "cause_categories",
+          "supporting_evidence",
+          "contradictory_evidence",
+          "causal_relationships",
+          "root_cause_validation_status",
+          "remaining_investigation_questions"
+        ]
+      },
+      {
+        "assessment_id": "VA-04",
+        "assessment_key": "business_impact_assessment",
+        "assessment_name": "Business Impact Assessment",
+        "objective": "Understand the operational, financial, strategic and organizational consequences of business problems.",
+        "impact_categories": [
+          "operational_impact",
+          "financial_impact",
+          "revenue_impact",
+          "cost_impact",
+          "productivity_impact",
+          "asset_equipment_impact",
+          "customer_impact",
+          "risk_compliance_impact",
+          "working_capital_impact",
+          "sustainability_impact",
+          "strategic_organizational_impact"
+        ],
+        "impact_record_schema": {
+          "required_fields": [
+            "impact_id",
+            "related_problem_id",
+            "impact_description",
+            "impact_category",
+            "validation_status"
+          ],
+          "optional_fields": [
+            "affected_business_process",
+            "affected_kpi_id",
+            "baseline_value",
+            "measurement_unit",
+            "measurement_period",
+            "financial_implication",
+            "evidence_references",
+            "assumption_ids",
+            "confidence_assessment",
+            "direct_or_indirect"
+          ]
+        },
+        "assessment_rules": [
+          "Identify operational impact before financial quantification.",
+          "Distinguish direct impacts from indirect consequences.",
+          "Distinguish recurring impacts from one-time impacts.",
+          "Identify potential overlap between impacts.",
+          "Distinguish measurable impacts from qualitative impacts.",
+          "Do not convert qualitative impact into financial value without a defensible method.",
+          "Do not assume operational improvement automatically creates financial savings."
+        ],
+        "required_outputs": [
+          "business_impact_records",
+          "impact_categories",
+          "affected_kpis",
+          "financial_impact_observations",
+          "qualitative_impacts",
+          "potential_overlap_flags",
+          "impact_evidence_gaps"
+        ]
+      },
+      {
+        "assessment_id": "VA-05",
+        "assessment_key": "value_driver_identification",
+        "assessment_name": "Value Driver Identification",
+        "objective": "Identify the mechanisms through which resolving business problems may create measurable or non-financial business value.",
+        "input_sources": [
+          "validated_business_problems",
+          "root_cause_analysis",
+          "business_impact_assessment",
+          "ve_dimensions_framework",
+          "actual_proposed_solution",
+          "confirmed_solution_capabilities",
+          "customer_objectives"
+        ],
+        "value_driver_source_config": "VE_VALUE_DRIVER_CONFIGURATION",
+        "value_driver_record_schema": {
+          "required_fields": [
+            "proposed_value_driver_id",
+            "value_driver_name",
+            "related_problem_ids",
+            "related_root_cause_ids",
+            "related_ve_dimension_ids",
+            "value_creation_mechanism",
+            "confirmation_status"
+          ],
+          "optional_fields": [
+            "canonical_value_driver_id",
+            "expected_operational_improvement",
+            "potential_kpi_ids",
+            "potential_financial_benefit_type",
+            "supporting_evidence_ids",
+            "assumption_ids",
+            "overlap_assessment",
+            "ai_reasoning"
+          ]
+        },
+        "assessment_rules": [
+          "Identify value drivers from business problems, root causes and impacts.",
+          "Use the approved value driver configuration when available.",
+          "Do not create unapproved canonical value driver IDs.",
+          "Identify the mechanism through which value may be created.",
+          "Link proposed value drivers to relevant VE dimensions.",
+          "Identify potential KPI changes.",
+          "Flag overlapping value drivers.",
+          "Require user confirmation before treating recommendations as approved project value drivers."
+        ],
+        "required_outputs": [
+          "proposed_value_drivers",
+          "value_creation_mechanisms",
+          "related_problems",
+          "related_root_causes",
+          "potential_kpis",
+          "overlap_flags",
+          "user_confirmation_status"
+        ]
+      },
+      {
+        "assessment_id": "VA-06",
+        "assessment_key": "value_hypothesis_development",
+        "assessment_name": "Value Hypothesis Development",
+        "objective": "Develop testable hypotheses explaining how a proposed solution may address business problems and create business value.",
+        "hypothesis_record_schema": {
+          "required_fields": [
+            "hypothesis_id",
+            "related_problem_id",
+            "expected_operational_improvement",
+            "expected_business_outcome",
+            "supporting_evidence_ids",
+            "assumption_ids",
+            "hypothesis_status"
+          ],
+          "optional_fields": [
+            "related_root_cause_ids",
+            "actual_proposed_solution_id",
+            "solution_capability_ids",
+            "capability_verification_status",
+            "expected_kpi_changes",
+            "related_value_driver_id",
+            "potential_financial_benefit",
+            "validation_requirements",
+            "ai_reasoning",
+            "user_approval_status"
+          ]
+        },
+        "hypothesis_statuses": [
+          "draft",
+          "proposed_by_ai",
+          "under_review",
+          "user_approved",
+          "evidence_supported",
+          "validated",
+          "rejected",
+          "superseded"
+        ],
+        "assessment_rules": [
+          "Connect a proposed solution capability to an identified business problem or root cause.",
+          "Distinguish confirmed capabilities from unverified capability claims.",
+          "Explain the expected operational improvement mechanism.",
+          "Identify expected KPI changes and their direction.",
+          "Identify related value drivers.",
+          "Identify all material assumptions.",
+          "Do not present financial outcomes as guaranteed.",
+          "Maintain traceability to evidence and source problems.",
+          "User approval must not automatically be interpreted as empirical validation."
+        ],
+        "required_outputs": [
+          "value_hypotheses",
+          "solution_problem_relationships",
+          "operational_improvement_mechanisms",
+          "expected_kpi_changes",
+          "supporting_evidence",
+          "assumptions",
+          "validation_requirements"
+        ]
+      },
+      {
+        "assessment_id": "VA-07",
+        "assessment_key": "baseline_kpi_assessment",
+        "assessment_name": "Baseline and KPI Assessment",
+        "objective": "Establish current performance baselines and define measurable indicators for evaluating improvement.",
+        "kpi_record_schema": {
+          "required_fields": [
+            "kpi_id",
+            "kpi_name",
+            "kpi_definition",
+            "related_ve_dimension_id",
+            "measurement_unit",
+            "directionality",
+            "validation_status"
+          ],
+          "optional_fields": [
+            "related_problem_id",
+            "measurement_frequency",
+            "measurement_period",
+            "baseline_value",
+            "baseline_source",
+            "baseline_validation_status",
+            "target_value",
+            "target_source",
+            "expected_improvement",
+            "data_owner",
+            "evidence_references"
+          ]
+        },
+        "directionality_values": [
+          "increase",
+          "decrease",
+          "maintain",
+          "optimize",
+          "context_dependent"
+        ],
+        "assessment_rules": [
+          "Every baseline must have a defined measurement period.",
+          "Every baseline should have an identifiable source.",
+          "Use consistent measurement units.",
+          "Respect KPI directionality.",
+          "Distinguish historical performance from current forecasts.",
+          "Distinguish baseline values from target values.",
+          "Do not fabricate missing KPI values.",
+          "Identify unavailable baseline data as an evidence gap.",
+          "Allow additional KPIs from relevant intelligence profiles."
+        ],
+        "required_outputs": [
+          "kpi_records",
+          "baseline_values",
+          "baseline_sources",
+          "target_values",
+          "directionality",
+          "measurement_periods",
+          "baseline_gaps"
+        ]
+      },
+      {
+        "assessment_id": "VA-08",
+        "assessment_key": "evidence_assessment",
+        "assessment_name": "Evidence Assessment",
+        "objective": "Evaluate the credibility, relevance, recency, specificity and completeness of information supporting assessment conclusions.",
+        "evidence_quality_dimensions": [
+          "source_reliability",
+          "relevance",
+          "recency",
+          "specificity",
+          "completeness",
+          "consistency",
+          "verifiability"
+        ],
+        "assessment_rules": [
+          "Link material conclusions to evidence or explicitly identified assumptions.",
+          "Identify contradictory evidence.",
+          "Identify missing evidence.",
+          "Do not treat generic intelligence as customer evidence.",
+          "Keep evidence quality separate from analytical confidence.",
+          "Distinguish customer statements from independently verified facts.",
+          "Preserve evidence source references."
+        ],
+        "required_outputs": [
+          "evidence_inventory",
+          "evidence_quality_assessment",
+          "supporting_evidence",
+          "contradictory_evidence",
+          "missing_evidence",
+          "validation_recommendations"
+        ]
+      },
+      {
+        "assessment_id": "VA-09",
+        "assessment_key": "assumption_management",
+        "assessment_name": "Assumption Management",
+        "objective": "Identify and manage assumptions that influence business impact, value hypotheses and financial analysis.",
+        "assumption_categories": [
+          "operational",
+          "financial",
+          "technical",
+          "adoption",
+          "implementation",
+          "timing",
+          "market",
+          "external_benchmark",
+          "risk_probability"
+        ],
+        "assumption_statuses": [
+          "proposed",
+          "accepted",
+          "under_validation",
+          "validated",
+          "rejected",
+          "superseded"
+        ],
+        "assumption_record_schema": {
+          "required_fields": [
+            "assumption_id",
+            "assumption_description",
+            "assumption_category",
+            "validation_status"
+          ],
+          "optional_fields": [
+            "related_assessment_object_id",
+            "assumption_value",
+            "measurement_unit",
+            "source_or_rationale",
+            "owner",
+            "validation_method",
+            "potential_impact_if_incorrect",
+            "related_financial_model_inputs"
+          ]
+        },
+        "assessment_rules": [
+          "Identify material assumptions explicitly.",
+          "Do not present assumptions as verified evidence.",
+          "Assign owners to material assumptions where appropriate.",
+          "Define validation methods for important assumptions.",
+          "Make financially significant assumptions available to the financial model.",
+          "Update assumptions when new evidence becomes available."
+        ],
+        "required_outputs": [
+          "assumption_records",
+          "assumption_status",
+          "validation_methods",
+          "assumption_owners",
+          "financial_model_assumption_references"
+        ]
+      },
+      {
+        "assessment_id": "VA-10",
+        "assessment_key": "assessment_readiness",
+        "assessment_name": "Assessment Readiness",
+        "objective": "Determine whether the assessment information is sufficiently complete and reliable for the next analytical stage.",
+        "readiness_areas": [
+          "context_readiness",
+          "problem_readiness",
+          "root_cause_readiness",
+          "impact_readiness",
+          "value_driver_readiness",
+          "hypothesis_readiness",
+          "baseline_readiness",
+          "evidence_readiness",
+          "assumption_readiness"
+        ],
+        "readiness_statuses": [
+          "not_started",
+          "in_progress",
+          "information_required",
+          "ready_for_preliminary_analysis",
+          "ready_for_quantification",
+          "ready_for_business_case",
+          "blocked"
+        ],
+        "assessment_rules": [
+          "Evaluate readiness by analytical stage.",
+          "Do not use questionnaire completion as the sole readiness criterion.",
+          "Identify critical evidence gaps.",
+          "Identify material contradictions.",
+          "Require sufficient baseline and assumptions before financial quantification.",
+          "Require sufficient financial model and realization information before business case readiness.",
+          "Never fabricate missing information to achieve readiness.",
+          "Explain why the project is or is not ready."
+        ],
+        "required_outputs": [
+          "readiness_status",
+          "readiness_by_assessment_area",
+          "critical_gaps",
+          "material_contradictions",
+          "required_next_actions",
+          "readiness_explanation"
+        ]
+      }
+    ]
+  },
+  "evidence_governance": {
+    "evidence_classes": [
+      {
+        "evidence_class_id": "EV-01",
+        "evidence_class": "verified_evidence",
+        "description": "Evidence reviewed and validated."
+      },
+      {
+        "evidence_class_id": "EV-02",
+        "evidence_class": "customer_reported_information",
+        "description": "Information reported directly by customer representatives."
+      },
+      {
+        "evidence_class_id": "EV-03",
+        "evidence_class": "user_confirmed_information",
+        "description": "Project information confirmed by the responsible RevOS user."
+      },
+      {
+        "evidence_class_id": "EV-04",
+        "evidence_class": "documented_solution_capability",
+        "description": "Solution capability supported by identified technical or product documentation."
+      },
+      {
+        "evidence_class_id": "EV-05",
+        "evidence_class": "user_assumption",
+        "description": "An assumption provided or accepted by the user."
+      },
+      {
+        "evidence_class_id": "EV-06",
+        "evidence_class": "external_benchmark",
+        "description": "External reference data with source and applicability information."
+      },
+      {
+        "evidence_class_id": "EV-07",
+        "evidence_class": "general_intelligence",
+        "description": "Generic business, commercial or solution context from configuration files."
+      },
+      {
+        "evidence_class_id": "EV-08",
+        "evidence_class": "ai_hypothesis",
+        "description": "AI-generated interpretation requiring validation."
+      },
+      {
+        "evidence_class_id": "EV-09",
+        "evidence_class": "unknown_unvalidated",
+        "description": "Information without sufficient validation."
+      }
+    ],
+    "evidence_quality_assessment": {
+      "dimensions": [
+        "source_reliability",
+        "relevance",
+        "recency",
+        "specificity",
+        "completeness",
+        "consistency",
+        "verifiability"
+      ],
+      "rating_values": [
+        "strong",
+        "moderate",
+        "weak",
+        "unknown",
+        "not_applicable"
+      ],
+      "numeric_scoring_enabled": false
+    },
+    "analytical_confidence": {
+      "levels": [
+        "high",
+        "medium",
+        "low",
+        "unvalidated"
+      ],
+      "confidence_and_evidence_quality_are_separate": true,
+      "explanation_required": true
+    },
+    "governance_rules": [
+      "Every material conclusion must reference supporting evidence, assumptions or contextual sources.",
+      "Generic intelligence must not be presented as customer-specific evidence.",
+      "AI hypotheses must remain labeled until validated.",
+      "External benchmarks must include source, publication date and applicability.",
+      "Evidence quality and analytical confidence must be assessed separately.",
+      "A high-confidence interpretation does not convert an unverified assumption into verified evidence."
+    ]
+  },
+  "assessment_lifecycle": {
+    "progressive_assessment": true,
+    "iterative_assessment": true,
+    "historical_records_preserved": true,
+    "reassessment_triggers": [
+      "new_customer_evidence",
+      "new_customer_response",
+      "new_solution_capability_information",
+      "business_problem_revised",
+      "root_cause_revised",
+      "baseline_changed",
+      "material_assumption_changed",
+      "classification_changed"
+    ],
+    "change_handling": [
+      "Preserve the previous assessment version.",
+      "Create a new analysis run or assessment version.",
+      "Identify affected downstream records.",
+      "Flag material conclusions requiring review.",
+      "Preserve evidence and assumption references.",
+      "Do not silently rewrite approved historical conclusions."
+    ]
+  },
+  "workshop_integration": {
+    "enabled": true,
+    "workshops": [
+      {
+        "workshop_id": "WS-01",
+        "workshop_name": "Business Context Discovery",
+        "assessment_domain_ids": [
+          "VA-01"
+        ]
+      },
+      {
+        "workshop_id": "WS-02",
+        "workshop_name": "Business Problem Discovery",
+        "assessment_domain_ids": [
+          "VA-02"
+        ]
+      },
+      {
+        "workshop_id": "WS-03",
+        "workshop_name": "Root Cause Investigation",
+        "assessment_domain_ids": [
+          "VA-03"
+        ]
+      },
+      {
+        "workshop_id": "WS-04",
+        "workshop_name": "Business Impact Assessment",
+        "assessment_domain_ids": [
+          "VA-04"
+        ]
+      },
+      {
+        "workshop_id": "WS-05",
+        "workshop_name": "Value Driver Discovery",
+        "assessment_domain_ids": [
+          "VA-05",
+          "VA-06"
+        ]
+      },
+      {
+        "workshop_id": "WS-06",
+        "workshop_name": "Baseline and KPI Discovery",
+        "assessment_domain_ids": [
+          "VA-07",
+          "VA-08",
+          "VA-09"
+        ]
+      }
+    ],
+    "question_generation": {
+      "standard_methodology_questions": true,
+      "contextual_questions": true,
+      "ai_follow_up_questions": true,
+      "dynamic_question_generation": true,
+      "question_deduplication": true,
+      "evidence_gap_driven_follow_up": true,
+      "questionnaire_completion_equals_validation": false
+    },
+    "workshop_completion_metrics": [
+      "questionnaire_completion",
+      "evidence_completeness",
+      "critical_evidence_gaps",
+      "contradictions",
+      "ai_analysis_readiness",
+      "user_review_status"
+    ],
+    "workshop_analysis_report": {
+      "enabled": true,
+      "required_sections": [
+        "workshop_summary",
+        "customer_responses",
+        "identified_findings",
+        "supporting_evidence",
+        "ai_interpretations",
+        "preliminary_conclusions",
+        "outstanding_questions",
+        "evidence_gaps",
+        "contradictions",
+        "recommended_follow_up_actions"
+      ]
+    }
+  },
+  "assessment_readiness_framework": {
+    "stage_readiness": [
+      {
+        "readiness_id": "RD-01",
+        "readiness_name": "Ready for Preliminary Analysis",
+        "required_conditions": [
+          "Business context sufficiently understood.",
+          "Material business problems identified.",
+          "Initial evidence and information sources recorded.",
+          "Major uncertainties documented."
+        ]
+      },
+      {
+        "readiness_id": "RD-02",
+        "readiness_name": "Ready for Quantification",
+        "required_conditions": [
+          "Relevant value hypotheses established.",
+          "Financial benefit mechanisms identified.",
+          "Required baselines sufficiently defined.",
+          "Material assumptions identified.",
+          "Calculation inputs and units sufficiently defined.",
+          "Critical evidence gaps disclosed."
+        ]
+      },
+      {
+        "readiness_id": "RD-03",
+        "readiness_name": "Ready for Business Case",
+        "required_conditions": [
+          "Relevant assessments completed or explicitly qualified.",
+          "Financial model calculation run completed.",
+          "Investment and cost inputs documented.",
+          "Material assumptions disclosed.",
+          "Benefit timing and realization considerations established.",
+          "Material overlaps and uncertainties reviewed.",
+          "Business case outputs traceable to the financial model."
+        ]
+      }
+    ],
+    "readiness_rules": [
+      "Readiness is stage-specific.",
+      "Readiness must not be based solely on questionnaire completion.",
+      "Critical gaps must be disclosed.",
+      "Missing information must not be fabricated.",
+      "Readiness explanations must be stored."
+    ]
+  },
+  "ai_reasoning_governance": {
+    "enabled": true,
+    "ai_responsibilities": [
+      "Interpret customer information.",
+      "Identify potential business problems.",
+      "Generate follow-up questions.",
+      "Investigate possible root causes.",
+      "Analyze business impact.",
+      "Recommend value drivers.",
+      "Develop value hypotheses.",
+      "Identify evidence gaps.",
+      "Identify contradictions.",
+      "Recommend next actions.",
+      "Explain reasoning and limitations."
+    ],
+    "ai_restrictions": [
+      "Do not invent customer facts.",
+      "Do not fabricate baseline or KPI values.",
+      "Do not present hypotheses as verified findings.",
+      "Do not assume solution capabilities.",
+      "Do not calculate authoritative financial metrics.",
+      "Do not conceal uncertainty.",
+      "Do not silently change approved assessments.",
+      "Do not validate conclusions without appropriate evidence and review."
+    ],
+    "required_output_classification": [
+      "finding",
+      "evidence",
+      "interpretation",
+      "assumption",
+      "hypothesis",
+      "recommendation",
+      "validation_requirement"
+    ],
+    "structured_output_required": true,
+    "human_confirmation_required": true
+  },
+  "traceability": {
+    "enabled": true,
+    "relationship_chain": [
+      "ve_project",
+      "business_context",
+      "business_problem",
+      "root_cause",
+      "business_impact",
+      "value_driver",
+      "value_hypothesis",
+      "kpi_and_baseline",
+      "evidence_and_assumptions",
+      "financial_benefit"
+    ],
+    "actual_solution_capability_linkage": true,
+    "material_conclusion_source_reference_required": true,
+    "historical_traceability_required": true
+  },
+  "implementation_guidance": {
+    "configuration_owner": "RevOS VE Configuration Service",
+    "runtime_consumer": "VE Assessment Engine",
+    "ai_consumer": "Gemini Reasoning Orchestration Layer",
+    "storage": {
+      "configuration": "Version-controlled JSON configuration repository",
+      "assessment_records": "Supabase VE project data",
+      "evidence": "Existing VE evidence repository",
+      "workshop_records": "Supabase VE workshop records",
+      "assumptions": "Structured VE project assumption records"
+    },
+    "security": {
+      "reuse_existing_uoams": true,
+      "organization_level_data_isolation": true,
+      "reuse_existing_rls": true,
+      "backend_authorization_required": true,
+      "organization_id_required": true,
+      "created_by_user_id_required": true
+    },
+    "calculation_boundary": {
+      "gemini_final_financial_calculation": false,
+      "deterministic_financial_engine": true,
+      "financial_rules_config": "VE_FINANCIAL_CALCULATION_RULES"
+    },
+    "implementation_rules": [
+      "Keep assessment methodology outside UI components.",
+      "Load assessment rules through the centralized configuration service.",
+      "Use Gemini for interpretation and structured recommendations.",
+      "Store assessment results as structured project records.",
+      "Maintain evidence and assumption references.",
+      "Preserve historical assessment versions.",
+      "Reuse existing RevOS authorization and organization isolation."
+    ]
+  },
+  "validation": {
+    "enabled": true,
+    "rules": [
+      {
+        "rule_id": "VAL-VA-001",
+        "rule": "All ten assessment domains must have unique identifiers."
+      },
+      {
+        "rule_id": "VAL-VA-002",
+        "rule": "Every business problem must have a defined description and status."
+      },
+      {
+        "rule_id": "VAL-VA-003",
+        "rule": "Every root cause must reference a business problem."
+      },
+      {
+        "rule_id": "VAL-VA-004",
+        "rule": "Every material impact must reference its originating problem."
+      },
+      {
+        "rule_id": "VAL-VA-005",
+        "rule": "Value driver recommendations must reference the approved value driver configuration when available."
+      },
+      {
+        "rule_id": "VAL-VA-006",
+        "rule": "Every material value hypothesis must identify supporting evidence or assumptions."
+      },
+      {
+        "rule_id": "VAL-VA-007",
+        "rule": "KPI records must define measurement units and directionality."
+      },
+      {
+        "rule_id": "VAL-VA-008",
+        "rule": "Evidence quality and analytical confidence must remain separate."
+      },
+      {
+        "rule_id": "VAL-VA-009",
+        "rule": "Material assumptions must be identifiable and traceable."
+      },
+      {
+        "rule_id": "VAL-VA-010",
+        "rule": "Readiness must be stage-specific and supported by documented conditions."
+      },
+      {
+        "rule_id": "VAL-VA-011",
+        "rule": "Workshop completion must not automatically imply evidence validation."
+      },
+      {
+        "rule_id": "VAL-VA-012",
+        "rule": "Historical assessments must remain traceable."
+      },
+      {
+        "rule_id": "VAL-VA-013",
+        "rule": "AI-generated hypotheses must remain distinguishable from validated conclusions."
+      }
+    ]
+  },
+  "v1_scope": {
+    "included": [
+      "Ten assessment domains",
+      "Business context assessment",
+      "Business problem discovery",
+      "Root cause investigation",
+      "Business impact assessment",
+      "Value driver identification",
+      "Value hypothesis development",
+      "KPI and baseline assessment",
+      "Evidence assessment",
+      "Assumption management",
+      "Stage-specific readiness",
+      "Workshop integration",
+      "Structured AI reasoning outputs",
+      "Traceability and versioning"
+    ],
+    "excluded": [
+      "Exhaustive fixed industry questionnaires",
+      "Automatic problem validation",
+      "Opaque evidence scoring",
+      "Autonomous root cause confirmation",
+      "Automatic financial valuation of all impacts",
+      "Automatic benchmark generation",
+      "Complex probabilistic reasoning",
+      "Autonomous value hypothesis approval",
+      "Advanced causal inference models"
+    ]
+  },
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-15",
+      "changes": [
+        "Established ten VE assessment domains.",
+        "Defined business context and problem discovery methodology.",
+        "Defined root cause investigation rules.",
+        "Defined business impact assessment methodology.",
+        "Defined value driver and value hypothesis assessment.",
+        "Defined KPI and baseline assessment requirements.",
+        "Established evidence and assumption governance.",
+        "Defined stage-specific assessment readiness.",
+        "Integrated six VE discovery workshops.",
+        "Established Gemini reasoning governance and traceability."
+      ]
+    }
+  ]
+}

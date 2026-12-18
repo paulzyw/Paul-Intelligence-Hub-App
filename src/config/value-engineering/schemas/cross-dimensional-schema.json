@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://revos.ai/schemas/value-engineering/cross-dimensional-schema.json",
+  "title": "RevOS VE Cross-Dimensional Intelligence Schema",
+  "allOf": [
+    { "$ref": "./common-config-schema.json" }
+  ],
+  "required": [
+    "metadata",
+    "dependencies",
+    "intelligence_dimensions",
+    "cross_dimensional_relationships",
+    "contextual_intelligence_assembly",
+    "project_context_profile",
+    "ve_dimension_recommendation",
+    "dynamic_discovery_intelligence"
+  ],
+  "properties": {
+    "intelligence_dimensions": { "type": "object" },
+    "cross_dimensional_relationships": { "type": "object" },
+    "contextual_intelligence_assembly": { "type": "object" },
+    "project_context_profile": { "type": "object" },
+    "ve_dimension_recommendation": { "type": "object" },
+    "dynamic_discovery_intelligence": { "type": "object" }
+  }
+}

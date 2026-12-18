@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://revos.ai/schemas/value-engineering/methodology-schema.json",
+  "title": "RevOS VE Methodology Configuration Schema",
+  "allOf": [
+    { "$ref": "./common-config-schema.json" }
+  ],
+  "anyOf": [
+    {
+      "description": "VE Assessment Rules",
+      "required": ["assessment_methodology", "evidence_governance", "assessment_lifecycle", "workshop_integration", "assessment_readiness_framework"]
+    },
+    {
+      "description": "Value Driver Configuration (29 canonical drivers across 6 families)",
+      "required": ["framework", "financial_benefit_type_references", "project_value_driver_instance", "value_driver_validation", "double_counting_management"],
+      "properties": {
+        "framework": {
+          "type": "object",
+          "required": ["family_count", "canonical_value_driver_count", "value_driver_families"],
+          "properties": {
+            "family_count": { "type": "integer", "const": 6 },
+            "canonical_value_driver_count": { "type": "integer", "const": 29 },
+            "value_driver_families": {
+              "type": "array",
+              "minItems": 6,
+              "maxItems": 6,
+              "items": {
+                "type": "object",
+                "required": ["family_id", "family_name", "value_drivers"],
+                "properties": {
+                  "value_drivers": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["value_driver_id", "value_driver_name", "primary_ve_dimensions", "potential_financial_benefit_types"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "VE Dimensions Framework (8 analytical dimensions)",
+      "properties": {
+        "content": {
+          "type": "object",
+          "required": ["framework_definition", "dimensions", "framework_rules"],
+          "properties": {
+            "dimensions": {
+              "type": "array",
+              "minItems": 8,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": ["dimension_id", "dimension_name", "subdimensions"]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

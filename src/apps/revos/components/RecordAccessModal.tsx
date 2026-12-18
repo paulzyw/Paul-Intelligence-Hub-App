@@ -39,7 +39,8 @@ const RESOURCE_LABELS: Record<RecordShareResourceType, string> = {
   mql_lead: 'Lead Record',
   opportunity: 'Opportunity',
   pipeline_opportunity: 'Pipeline Opportunity',
-  ri_analysis_run: 'Revenue Intelligence Run'
+  ri_analysis_run: 'Revenue Intelligence Run',
+  ve_project: 'Value Engineering Project'
 };
 
 export const RecordAccessModal: React.FC<RecordAccessModalProps> = ({

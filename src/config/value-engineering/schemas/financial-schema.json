@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://revos.ai/schemas/value-engineering/financial-schema.json",
+  "title": "RevOS VE Financial Calculation Rules Schema",
+  "allOf": [
+    { "$ref": "./common-config-schema.json" }
+  ],
+  "required": ["content"],
+  "properties": {
+    "content": {
+      "type": "object",
+      "required": [
+        "framework_definition",
+        "financial_model_conventions",
+        "benefit_type_definitions",
+        "cost_type_definitions",
+        "calculation_method_catalogue",
+        "financial_metric_definitions",
+        "benefit_realization_rules",
+        "cash_flow_rules",
+        "financial_metric_calculation_rules",
+        "scenario_analysis_rules",
+        "sensitivity_analysis_rules",
+        "double_counting_rules",
+        "input_validation_rules",
+        "reconciliation_rules"
+      ],
+      "properties": {
+        "benefit_type_definitions": {
+          "type": "array",
+          "minItems": 11,
+          "items": { "type": "object", "required": ["benefit_type_id", "benefit_type_name"] }
+        },
+        "calculation_method_catalogue": {
+          "type": "array",
+          "minItems": 15,
+          "items": { "type": "object", "required": ["method_id", "method_name"] }
+        },
+        "financial_metric_definitions": {
+          "type": "array",
+          "minItems": 10,
+          "items": { "type": "object", "required": ["metric_id", "metric_name"] }
+        }
+      }
+    }
+  }
+}

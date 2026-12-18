@@ -1,0 +1,662 @@
+{
+  "metadata": {
+    "config_id": "VE_REVENUE_MOTION",
+    "config_name": "RevOS Revenue Motion Configuration",
+    "config_version": "1.0.0",
+    "schema_version": "1.0.0",
+    "config_type": "taxonomy",
+    "application": "RevOS Value Engineering",
+    "description": "Defines the two-dimensional Revenue Motion taxonomy used by the RevOS Value Engineering Engine.",
+    "status": "active",
+    "effective_date": "2026-12-15",
+    "language": "en",
+    "owner": "RevOS",
+    "source_specification": "RevOS Revenue Motion Configuration Specification & JSON v1.0"
+  },
+  "architecture": {
+    "taxonomy_name": "Revenue Motion",
+    "dimensions": [
+      {
+        "dimension_id": "solution_engagement_motion",
+        "dimension_code": "SEM",
+        "dimension_name": "Solution Engagement Motion",
+        "description": "Classifies the nature of the solution or commercial engagement being sold.",
+        "classification_question": "What type of solution or commercial engagement are we selling?",
+        "selection_rule": "one_primary_category",
+        "subtype_support": false
+      },
+      {
+        "dimension_id": "customer_growth_motion",
+        "dimension_code": "CGM",
+        "dimension_name": "Customer Growth Motion",
+        "description": "Classifies the commercial objective and customer relationship context of the engagement.",
+        "classification_question": "What is the commercial objective of this engagement within the customer relationship?",
+        "selection_rule": "one_primary_category",
+        "subtype_support": true,
+        "subtype_selection_rule": "optional"
+      }
+    ],
+    "independence_rule": {
+      "dimensions_are_independent": true,
+      "fixed_compatibility_matrix": false,
+      "automatic_cross_dimension_inference": false,
+      "description": "The classification of one dimension must not automatically determine the classification of the other dimension."
+    }
+  },
+  "classification_states": {
+    "not_yet_determined": {
+      "id": "not_yet_determined",
+      "label": "Not Yet Determined",
+      "description": "The available information is insufficient to establish a reliable classification.",
+      "is_taxonomy_category": false,
+      "is_temporary_state": true,
+      "requires_follow_up": true
+    },
+    "not_yet_classified": {
+      "id": "not_yet_classified",
+      "label": "Not Yet Classified",
+      "description": "A legacy record has no confirmed classification in the relevant Revenue Motion dimension.",
+      "is_taxonomy_category": false,
+      "is_temporary_state": true,
+      "intended_use": "legacy_record_migration"
+    }
+  },
+  "classification_metadata": {
+    "classification_sources": [
+      "user_selected",
+      "ai_recommended_user_confirmed",
+      "migrated_existing_record",
+      "system_default"
+    ],
+    "confirmation_required_for_ai_recommendations": true,
+    "automatic_overwrite_of_confirmed_classification": false,
+    "retain_classification_history": true,
+    "create_context_snapshot_on_change": true,
+    "flag_downstream_analysis_for_review": true
+  },
+  "dimensions": {
+    "solution_engagement_motion": {
+      "dimension_id": "solution_engagement_motion",
+      "dimension_code": "SEM",
+      "dimension_name": "Solution Engagement Motion",
+      "description": "Classifies the primary nature of the commercial solution or engagement being pursued.",
+      "classification_question": "What type of solution or commercial engagement are we selling?",
+      "selection_rule": {
+        "minimum": 1,
+        "maximum": 1,
+        "allow_not_yet_determined": true,
+        "allow_secondary_categories": false
+      },
+      "categories": [
+        {
+          "id": "SEM-01",
+          "name": "Digital Solution Selling",
+          "short_name": "Digital Solutions",
+          "definition": "Commercial engagement focused on selling digital products, software applications, enterprise platforms, digital technologies or technology-enabled solutions.",
+          "typical_characteristics": [
+            "Software or platform licensing",
+            "Subscription-based solutions",
+            "Enterprise applications",
+            "Artificial intelligence and analytics solutions",
+            "Digital platforms",
+            "Software implementation associated with a digital product",
+            "Technology-enabled operational improvements"
+          ],
+          "illustrative_examples": [
+            "Enterprise software implementation",
+            "Industrial AI platform",
+            "Predictive maintenance software",
+            "Enterprise data analytics platform",
+            "Cloud-based business applications",
+            "Digital workflow automation"
+          ],
+          "classification_guidance": {
+            "select_when": "The principal commercial proposition is a digital product, software solution or digital platform.",
+            "do_not_select_when": [
+              "The primary engagement is an engineering project with digital components.",
+              "The primary engagement is the transformation of an operational technology environment.",
+              "The primary engagement is professional service delivery rather than a digital solution."
+            ],
+            "decision_priority": "Classify according to the principal commercial proposition, not merely the presence of digital technology."
+          },
+          "status": "active"
+        },
+        {
+          "id": "SEM-02",
+          "name": "Professional Solution Services",
+          "short_name": "Professional Services",
+          "definition": "Commercial engagement primarily focused on delivering professional expertise, advisory services, consulting, implementation expertise or specialized technical services.",
+          "typical_characteristics": [
+            "Management consulting",
+            "Digital transformation consulting",
+            "Engineering consulting",
+            "Technical advisory services",
+            "Professional implementation services",
+            "Specialized technical support",
+            "Business process advisory"
+          ],
+          "illustrative_examples": [
+            "Operational excellence consulting",
+            "Value engineering consulting",
+            "Engineering design services",
+            "Digital transformation advisory",
+            "Process optimization consulting",
+            "Specialized technical services"
+          ],
+          "classification_guidance": {
+            "select_when": "The primary commercial value proposition is professional expertise or service delivery.",
+            "do_not_select_when": [
+              "A separately identified digital product is the principal commercial offering.",
+              "The engagement is primarily an engineered project or equipment supply."
+            ],
+            "decision_priority": "Where professional services are bundled with another solution, classify according to the dominant commercial engagement."
+          },
+          "status": "active"
+        },
+        {
+          "id": "SEM-03",
+          "name": "Digital Transformation OT",
+          "short_name": "Digital Transformation OT",
+          "definition": "Commercial engagement focused on transforming operational technology environments, industrial operations and physical operating processes through digital technologies, industrial data, automation and intelligent operational systems.",
+          "typical_characteristics": [
+            "Operational technology modernization",
+            "Industrial digital transformation",
+            "IT and OT integration",
+            "Industrial Internet of Things",
+            "Industrial artificial intelligence",
+            "Smart manufacturing",
+            "Digital twins",
+            "Industrial data platforms",
+            "Connected operations",
+            "Intelligent asset and process management"
+          ],
+          "illustrative_examples": [
+            "Industrial AI transformation",
+            "Digital twin deployment across production assets",
+            "IT and OT data integration",
+            "Smart factory transformation",
+            "Industrial IoT implementation",
+            "AI-enabled operational optimization"
+          ],
+          "classification_guidance": {
+            "select_when": "The primary commercial engagement is the transformation of industrial or operational environments through digital and connected technologies.",
+            "do_not_select_when": [
+              "The engagement is only a standalone industrial software product sale without a broader OT transformation scope.",
+              "The engagement is primarily an engineered system delivery."
+            ],
+            "decision_priority": "Distinguish a broader operational transformation engagement from the sale of an individual industrial digital product."
+          },
+          "status": "active"
+        },
+        {
+          "id": "SEM-04",
+          "name": "Engineering Project Solutions",
+          "short_name": "Engineering Projects",
+          "definition": "Commercial engagement focused on delivering integrated engineering solutions, engineered systems, technical projects or project-based industrial and infrastructure solutions.",
+          "typical_characteristics": [
+            "Engineered systems",
+            "EPC-related solutions",
+            "Engineering design and delivery",
+            "Integrated technical systems",
+            "Project-based engineering",
+            "Industrial process systems",
+            "Infrastructure engineering",
+            "System integration involving substantial engineering scope"
+          ],
+          "illustrative_examples": [
+            "Industrial process system engineering",
+            "Environmental control system projects",
+            "Power plant engineering solutions",
+            "Integrated automation and engineering projects",
+            "Infrastructure engineering projects",
+            "Engineered industrial equipment systems"
+          ],
+          "classification_guidance": {
+            "select_when": "The principal commercial engagement involves engineering design, integration or delivery of an engineered solution or project.",
+            "do_not_select_when": [
+              "The primary activity is procurement or supply of defined equipment packages.",
+              "The primary commercial proposition is a standalone software product.",
+              "The engagement is predominantly professional advisory services."
+            ],
+            "decision_priority": "Classify based on the principal engineering scope and delivery responsibility."
+          },
+          "status": "active"
+        },
+        {
+          "id": "SEM-05",
+          "name": "Project Procurement",
+          "short_name": "Project Procurement",
+          "definition": "Commercial engagement primarily focused on supplying, purchasing or procuring equipment, materials, products or defined technical packages, typically within a customer project or capital expenditure program.",
+          "typical_characteristics": [
+            "Equipment procurement",
+            "Industrial machinery supply",
+            "Project material supply",
+            "Technical package procurement",
+            "Capital equipment purchasing",
+            "Procurement of defined industrial systems",
+            "Supplier and purchasing transactions associated with projects"
+          ],
+          "illustrative_examples": [
+            "Industrial equipment supply",
+            "Procurement of electrical equipment",
+            "Supply of process equipment packages",
+            "Project-related machinery procurement",
+            "Industrial instrumentation procurement"
+          ],
+          "classification_guidance": {
+            "select_when": "The principal commercial activity is the procurement or supply of equipment, products or defined technical packages.",
+            "do_not_select_when": [
+              "The primary engagement is the design and delivery of an integrated engineered system.",
+              "The principal commercial offering is a digital product or professional service."
+            ],
+            "decision_priority": "Distinguish equipment and package supply from integrated engineering project delivery."
+          },
+          "status": "active"
+        },
+        {
+          "id": "SEM-06",
+          "name": "Generic Solution Selling",
+          "short_name": "Generic Solution Selling",
+          "definition": "General commercial engagement involving a solution or offering that does not clearly fit the other five Solution Engagement Motion categories.",
+          "typical_characteristics": [
+            "Mixed or hybrid commercial offerings",
+            "General business solutions",
+            "Commercial propositions not yet sufficiently defined",
+            "Solution engagements outside the specialized categories",
+            "Early-stage opportunities where the engagement type remains unclear"
+          ],
+          "illustrative_examples": [
+            "A mixed commercial offering with no dominant engagement type",
+            "A general business solution that does not fit another category",
+            "An early-stage engagement where the final commercial scope is not established"
+          ],
+          "classification_guidance": {
+            "select_when": "The engagement genuinely does not fit another defined category.",
+            "do_not_select_when": [
+              "The information is simply insufficient to determine the engagement type.",
+              "A more specific category clearly describes the principal commercial proposition."
+            ],
+            "decision_priority": "Use Not Yet Determined when information is insufficient; use Generic Solution Selling only when the engagement itself is genuinely generic or outside the other categories."
+          },
+          "status": "active"
+        }
+      ]
+    },
+    "customer_growth_motion": {
+      "dimension_id": "customer_growth_motion",
+      "dimension_code": "CGM",
+      "dimension_name": "Customer Growth Motion",
+      "description": "Classifies the commercial objective and customer relationship context of the engagement.",
+      "classification_question": "What is the commercial objective of this engagement within the customer relationship?",
+      "selection_rule": {
+        "minimum": 1,
+        "maximum": 1,
+        "allow_not_yet_determined": true,
+        "allow_secondary_categories": false,
+        "subtype_selection": "optional"
+      },
+      "categories": [
+        {
+          "id": "CGM-01",
+          "name": "New Customer Acquisition",
+          "short_name": "New Acquisition",
+          "definition": "Commercial engagement focused on acquiring a customer organization that is not currently an active customer within the relevant RevOS customer-account boundary.",
+          "typical_characteristics": [
+            "First-time customer acquisition",
+            "New account entry",
+            "Competitive acquisition",
+            "Establishing a new customer relationship",
+            "Winning business from a new customer account"
+          ],
+          "subtypes": [
+            {
+              "id": "CGM-01-S01",
+              "name": "First-Time Customer Acquisition",
+              "definition": "The customer organization has no established commercial relationship with the selling organization.",
+              "classification_guidance": "Use when the customer is entering a commercial relationship with the selling organization for the first time."
+            },
+            {
+              "id": "CGM-01-S02",
+              "name": "New Account Entry",
+              "definition": "The engagement targets a new customer account or independently managed customer entity.",
+              "classification_guidance": "Use when a new subsidiary, business entity or operating company is treated as an independent customer account under the applicable account hierarchy."
+            },
+            {
+              "id": "CGM-01-S03",
+              "name": "Competitive Acquisition",
+              "definition": "The customer has an established relationship with another provider, and the engagement is intended to win the business or replace an incumbent solution.",
+              "classification_guidance": "Use when the engagement is explicitly intended to acquire business from a competing provider."
+            }
+          ],
+          "classification_guidance": {
+            "select_when": "The engagement represents acquisition of a new customer account under the RevOS account structure.",
+            "do_not_select_when": [
+              "The customer is already an active customer within the relevant account boundary and the engagement expands that relationship.",
+              "The engagement is a renewal of an existing customer contract.",
+              "The engagement is reactivating a former customer whose previous relationship ended or became inactive."
+            ],
+            "decision_priority": "Use the customer-account boundary and existing commercial relationship to distinguish new acquisition from expansion and win-back."
+          },
+          "status": "active"
+        },
+        {
+          "id": "CGM-02",
+          "name": "Existing Customer Expansion",
+          "short_name": "Customer Expansion",
+          "definition": "Commercial engagement focused on increasing the commercial relationship, solution footprint, business scope or value delivered to an existing customer.",
+          "typical_characteristics": [
+            "Selling additional solutions",
+            "Expanding existing deployments",
+            "Increasing the scope of an existing engagement",
+            "Introducing additional use cases",
+            "Extending solutions to additional business units",
+            "Expanding across facilities or operating locations"
+          ],
+          "subtypes": [
+            {
+              "id": "CGM-02-S01",
+              "name": "Cross-Selling",
+              "definition": "Selling an additional or different solution to an existing customer.",
+              "classification_guidance": "Use when the customer is purchasing an additional solution that is different from the existing solution or offering."
+            },
+            {
+              "id": "CGM-02-S02",
+              "name": "Upselling",
+              "definition": "Moving an existing customer toward a higher-value, higher-capability or higher-capacity version of an existing solution.",
+              "classification_guidance": "Use when the engagement increases the value or capability level of an existing solution."
+            },
+            {
+              "id": "CGM-02-S03",
+              "name": "Deployment Expansion",
+              "definition": "Extending an existing solution deployment to additional users, sites, facilities, assets or business units.",
+              "classification_guidance": "Use when the principal expansion is the extension of an existing deployment footprint."
+            },
+            {
+              "id": "CGM-02-S04",
+              "name": "Scope Expansion",
+              "definition": "Increasing the scope, volume or complexity of an existing commercial engagement.",
+              "classification_guidance": "Use when the commercial or delivery scope of an existing engagement is being increased."
+            },
+            {
+              "id": "CGM-02-S05",
+              "name": "New Use Case Expansion",
+              "definition": "Applying an existing solution or additional solution capabilities to a new customer business problem or operational use case.",
+              "classification_guidance": "Use when an existing customer adopts the solution for an additional business application or operational use case."
+            }
+          ],
+          "classification_guidance": {
+            "select_when": "The primary commercial objective is to increase the existing customer relationship.",
+            "do_not_select_when": [
+              "The primary objective is to renew or protect an existing contract.",
+              "The customer relationship is no longer active and the engagement is intended to reactivate it.",
+              "The target is a genuinely new independent customer account."
+            ],
+            "decision_priority": "Cross-selling and upselling are subtypes of Existing Customer Expansion, not independent primary categories."
+          },
+          "status": "active"
+        },
+        {
+          "id": "CGM-03",
+          "name": "Renewal & Retention",
+          "short_name": "Renewal and Retention",
+          "definition": "Commercial engagement focused on maintaining an existing customer relationship, renewing an existing contract, preventing customer churn or securing continued use of an existing solution or service.",
+          "typical_characteristics": [
+            "Contract renewal",
+            "Subscription renewal",
+            "Service agreement renewal",
+            "Retention of an existing customer",
+            "Prevention of customer churn",
+            "Maintaining an existing deployment or commercial relationship"
+          ],
+          "subtypes": [
+            {
+              "id": "CGM-03-S01",
+              "name": "Standard Renewal",
+              "definition": "Renewal of an existing contract or commercial agreement without a major expansion objective.",
+              "classification_guidance": "Use when the primary objective is continuation of the existing commercial agreement."
+            },
+            {
+              "id": "CGM-03-S02",
+              "name": "Renewal with Expansion",
+              "definition": "Renewal of an existing contract where continuation of the relationship remains the primary commercial objective, but additional scope, capabilities or commercial value are also being pursued.",
+              "classification_guidance": "Use when renewal is the primary objective and expansion is an additional commercial component."
+            },
+            {
+              "id": "CGM-03-S03",
+              "name": "At-Risk Renewal",
+              "definition": "Renewal engagement where the customer relationship or contract is at risk due to dissatisfaction, competitive pressure, poor adoption, insufficient perceived value or other retention concerns.",
+              "classification_guidance": "Use when there is a material risk that the customer may not renew or may terminate the existing relationship."
+            }
+          ],
+          "classification_guidance": {
+            "select_when": "The primary commercial objective is to continue or protect an existing customer relationship.",
+            "do_not_select_when": [
+              "The primary objective is to sell additional scope independently of an existing renewal.",
+              "The previous customer relationship has ended and the engagement is intended to reactivate it.",
+              "The engagement targets a genuinely new customer account."
+            ],
+            "decision_priority": "Renewal with Expansion remains Renewal & Retention when continuation of the existing relationship is the central commercial objective."
+          },
+          "status": "active"
+        },
+        {
+          "id": "CGM-04",
+          "name": "Customer Win-Back / Reactivation",
+          "short_name": "Win-Back",
+          "definition": "Commercial engagement focused on re-establishing a commercial relationship with a former customer whose previous relationship has ended or become inactive.",
+          "typical_characteristics": [
+            "Reactivating a former customer",
+            "Winning back a previously lost customer",
+            "Re-establishing a terminated commercial relationship",
+            "Replacing a competitor after a previous customer departure",
+            "Recovering a former account"
+          ],
+          "subtypes": [],
+          "classification_guidance": {
+            "select_when": "The customer previously had an established commercial relationship with the selling organization, but that relationship ended or became inactive.",
+            "do_not_select_when": [
+              "The customer has never had an established commercial relationship with the selling organization.",
+              "The customer is currently active and the engagement is an expansion.",
+              "The engagement is a normal renewal of an active contract."
+            ],
+            "decision_priority": "A former customer returning after an ended or inactive relationship is classified as Win-Back / Reactivation, not New Customer Acquisition."
+          },
+          "status": "active"
+        }
+      ]
+    }
+  },
+  "classification_rules": {
+    "project_level_requirements": {
+      "solution_engagement_motion": {
+        "required": true,
+        "maximum_primary_selections": 1
+      },
+      "customer_growth_motion": {
+        "required": true,
+        "maximum_primary_selections": 1
+      },
+      "customer_growth_motion_subtype": {
+        "required": false,
+        "maximum_selections": 1
+      }
+    },
+    "decision_rules": [
+      {
+        "rule_id": "RM-RULE-001",
+        "name": "Independent Dimension Classification",
+        "description": "Solution Engagement Motion and Customer Growth Motion must be classified independently.",
+        "severity": "mandatory"
+      },
+      {
+        "rule_id": "RM-RULE-002",
+        "name": "No Forced Classification",
+        "description": "Use not_yet_determined when available information does not support a reliable classification.",
+        "severity": "mandatory"
+      },
+      {
+        "rule_id": "RM-RULE-003",
+        "name": "Cross-Sell and Upsell Classification",
+        "description": "Cross-Selling and Upselling are subtypes of Existing Customer Expansion, not primary Customer Growth Motion categories.",
+        "severity": "mandatory"
+      },
+      {
+        "rule_id": "RM-RULE-004",
+        "name": "Renewal with Expansion",
+        "description": "Renewal with Expansion remains under Renewal & Retention when continuation of the existing relationship is the primary objective.",
+        "severity": "mandatory"
+      },
+      {
+        "rule_id": "RM-RULE-005",
+        "name": "Win-Back Classification",
+        "description": "A former customer returning after an ended or inactive relationship is classified as Customer Win-Back / Reactivation.",
+        "severity": "mandatory"
+      },
+      {
+        "rule_id": "RM-RULE-006",
+        "name": "Account Boundary",
+        "description": "Customer acquisition and expansion classifications must follow the relevant RevOS customer-account boundary and hierarchy.",
+        "severity": "mandatory"
+      },
+      {
+        "rule_id": "RM-RULE-007",
+        "name": "Generic Selling Restriction",
+        "description": "Generic Solution Selling must not be used merely because the user has not provided sufficient information.",
+        "severity": "mandatory"
+      },
+      {
+        "rule_id": "RM-RULE-008",
+        "name": "Separate Commercial Attributes",
+        "description": "Sales channel, contract model, pricing model, competitive situation and contract status must remain separate attributes.",
+        "severity": "mandatory"
+      },
+      {
+        "rule_id": "RM-RULE-009",
+        "name": "Human Confirmation",
+        "description": "AI-generated classification recommendations require user confirmation before becoming confirmed project classifications.",
+        "severity": "mandatory"
+      },
+      {
+        "rule_id": "RM-RULE-010",
+        "name": "Preserve Classification History",
+        "description": "Classification changes must preserve previous values and trigger a new project context snapshot.",
+        "severity": "mandatory"
+      }
+    ],
+    "excluded_attributes": [
+      "sales_channel",
+      "contract_model",
+      "pricing_model",
+      "competitive_situation",
+      "contract_status",
+      "customer_relationship_status",
+      "procurement_method",
+      "commercial_transaction_type",
+      "deal_size",
+      "sales_cycle",
+      "geographic_market"
+    ]
+  },
+  "ai_classification_guidance": {
+    "enabled": true,
+    "role": "classification_assistant",
+    "instructions": [
+      "Evaluate Solution Engagement Motion and Customer Growth Motion independently.",
+      "Use the actual commercial engagement and customer relationship context rather than relying only on the proposed solution category.",
+      "Recommend one primary category for each dimension.",
+      "Recommend a Customer Growth Motion subtype only when sufficient evidence is available.",
+      "Use not_yet_determined when the available information is insufficient.",
+      "Do not infer customer-specific facts from taxonomy definitions.",
+      "Do not automatically overwrite a user-confirmed classification.",
+      "Explain the evidence and reasoning supporting each recommendation.",
+      "Identify missing information that would materially affect classification."
+    ],
+    "required_output_fields": [
+      "dimension_id",
+      "recommended_category_id",
+      "recommended_subtype_id",
+      "confidence",
+      "reasoning",
+      "supporting_information",
+      "missing_information",
+      "alternative_categories",
+      "requires_user_confirmation"
+    ],
+    "confidence_levels": [
+      "high",
+      "medium",
+      "low",
+      "unvalidated"
+    ],
+    "confirmation_policy": {
+      "user_confirmation_required": true,
+      "automatic_update_allowed": false,
+      "retain_previous_classification": true
+    }
+  },
+  "intelligence_integration": {
+    "associated_configuration": "revenue-motion-intelligence.json",
+    "retrieval_dimensions": [
+      "solution_engagement_motion",
+      "customer_growth_motion",
+      "customer_growth_motion_subtype"
+    ],
+    "context_assembly_inputs": [
+      "customer_business_segment",
+      "solution_engagement_motion",
+      "customer_growth_motion",
+      "customer_growth_motion_subtype",
+      "solution_category",
+      "actual_proposed_solution",
+      "solution_capability_profile"
+    ],
+    "integration_rules": [
+      "Retrieve Solution Engagement Motion intelligence using the selected primary category.",
+      "Retrieve Customer Growth Motion intelligence using the selected primary category.",
+      "Retrieve subtype intelligence when a subtype has been selected and a corresponding profile exists.",
+      "Combine retrieved profiles dynamically for project-specific context assembly.",
+      "Do not require every possible dimension combination to have a predefined mapping record.",
+      "Treat taxonomy and intelligence as contextual guidance, not customer-specific evidence."
+    ]
+  },
+  "versioning": {
+    "version_controlled": true,
+    "preserve_previous_versions": true,
+    "project_snapshot_records_config_version": true,
+    "reasoning_run_records_config_version": true,
+    "change_impact": {
+      "create_new_context_snapshot": true,
+      "flag_related_analysis_for_review": true,
+      "automatically_rewrite_previous_analysis": false
+    }
+  },
+  "implementation": {
+    "configuration_file": "revenue-motion.json",
+    "configuration_path": "/revos-config/value-engineering/taxonomy/revenue-motion.json",
+    "loading_strategy": "centralized_configuration_service",
+    "frontend_hardcoding_allowed": false,
+    "backend_authoritative_configuration": true,
+    "existing_identifier_migration_required": true,
+    "reuse_existing_revos_infrastructure": [
+      "Supabase Auth",
+      "UOAMS",
+      "Organization-Level Data Isolation",
+      "Row-Level Security",
+      "Hierarchy-Based Visibility Management",
+      "Backend Feature Entitlement Management"
+    ],
+    "project_data_fields": [
+      "organization_id",
+      "created_by_user_id",
+      "ve_project_id",
+      "solution_engagement_motion_id",
+      "customer_growth_motion_id",
+      "customer_growth_motion_subtype_id",
+      "classification_status",
+      "classification_source",
+      "classification_confirmed_by",
+      "classification_confirmed_at",
+      "revenue_motion_config_version"
+    ]
+  }
+}

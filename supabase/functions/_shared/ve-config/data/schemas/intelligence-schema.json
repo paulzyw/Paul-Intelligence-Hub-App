@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://revos.ai/schemas/value-engineering/intelligence-schema.json",
+  "title": "RevOS VE Intelligence Knowledge Base Schema",
+  "allOf": [
+    { "$ref": "./common-config-schema.json" }
+  ],
+  "anyOf": [
+    {
+      "description": "Segment Intelligence Knowledge Base",
+      "required": ["segment_profiles", "retrieval_rules"],
+      "properties": {
+        "segment_profiles": {
+          "type": "array",
+          "minItems": 80,
+          "items": {
+            "type": "object",
+            "required": ["segment_id", "segment_name", "sector_id", "business_overview"]
+          }
+        }
+      }
+    },
+    {
+      "description": "Revenue Motion Intelligence Knowledge Base",
+      "required": ["solution_engagement_motion_intelligence", "customer_growth_motion_intelligence"],
+      "properties": {
+        "solution_engagement_motion_intelligence": {
+          "type": "object",
+          "required": ["profiles"],
+          "properties": {
+            "profiles": {
+              "type": "array",
+              "minItems": 6,
+              "items": { "type": "object", "required": ["profile_id", "motion_id", "motion_name", "definition"] }
+            }
+          }
+        },
+        "customer_growth_motion_intelligence": {
+          "type": "object",
+          "required": ["profiles"],
+          "properties": {
+            "profiles": {
+              "type": "array",
+              "minItems": 4,
+              "items": { "type": "object", "required": ["profile_id", "motion_id", "motion_name", "definition"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Solution Category Intelligence Knowledge Base",
+      "required": ["solution_domains", "intelligence_resolution"],
+      "properties": {
+        "solution_domains": {
+          "type": "array",
+          "minItems": 15,
+          "items": {
+            "type": "object",
+            "required": ["domain_id", "domain_name", "categories"],
+            "properties": {
+              "categories": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "object", "required": ["category_id", "category_name", "definition"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

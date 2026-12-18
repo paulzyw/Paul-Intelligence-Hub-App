@@ -1,0 +1,989 @@
+{
+  "metadata": {
+    "config_id": "VE_CROSS_DIMENSIONAL_INTELLIGENCE",
+    "config_name": "Cross-Dimensional Intelligence",
+    "config_version": "1.0.0",
+    "schema_version": "1.0.0",
+    "config_type": "cross_dimensional_intelligence",
+    "application": "RevOS Value Engineering",
+    "status": "baseline_v1",
+    "created_date": "2026-12-15",
+    "description": "Defines how Customer Business Segment, Revenue Motion and Solution Category intelligence are dynamically combined to generate project-specific contextual intelligence for Value Engineering.",
+    "design_principle": "Independent dimensions, dynamic contextual intelligence, evidence-based reasoning and human confirmation."
+  },
+  "dependencies": {
+    "required": [
+      {
+        "config_id": "VE_CUSTOMER_BUSINESS_SEGMENT",
+        "file_name": "customer-business-segment.json",
+        "purpose": "Customer Business Segment taxonomy."
+      },
+      {
+        "config_id": "VE_SEGMENT_INTELLIGENCE",
+        "file_name": "segment-intelligence.json",
+        "purpose": "Customer business and operating-context intelligence."
+      },
+      {
+        "config_id": "VE_REVENUE_MOTION",
+        "file_name": "revenue-motion.json",
+        "purpose": "Solution Engagement Motion and Customer Growth Motion taxonomy."
+      },
+      {
+        "config_id": "VE_REVENUE_MOTION_INTELLIGENCE",
+        "file_name": "revenue-motion-intelligence.json",
+        "purpose": "Revenue Motion contextual intelligence."
+      },
+      {
+        "config_id": "VE_SOLUTION_CATEGORY",
+        "file_name": "solution-category.json",
+        "purpose": "Solution Domain and Solution Category taxonomy."
+      },
+      {
+        "config_id": "VE_SOLUTION_CATEGORY_INTELLIGENCE",
+        "file_name": "solution-category-intelligence.json",
+        "purpose": "Solution Category contextual intelligence."
+      },
+      {
+        "config_id": "VE_DIMENSIONS_FRAMEWORK",
+        "file_name": "ve-dimensions-framework.json",
+        "purpose": "Eight Value Engineering analytical dimensions."
+      }
+    ],
+    "optional": [
+      {
+        "config_id": "VE_VALUE_DRIVER_CONFIGURATION",
+        "file_name": "value-driver-configuration.json",
+        "purpose": "Standardized value driver definitions and relationships when available."
+      },
+      {
+        "config_id": "VE_ASSESSMENT_RULES",
+        "file_name": "ve-assessment-rules.json",
+        "purpose": "Detailed discovery, assessment and evidence validation methodology when available."
+      }
+    ]
+  },
+  "intelligence_dimensions": [
+    {
+      "dimension_id": "CDI-D01",
+      "dimension_key": "customer_business_segment",
+      "dimension_name": "Customer Business Segment",
+      "taxonomy_config_id": "VE_CUSTOMER_BUSINESS_SEGMENT",
+      "intelligence_config_id": "VE_SEGMENT_INTELLIGENCE",
+      "classification_cardinality": {
+        "primary_selection": 1,
+        "secondary_selection": "optional_multiple"
+      },
+      "intelligence_purpose": [
+        "Understand the customer's business environment.",
+        "Understand the customer's operating model.",
+        "Identify relevant business processes and operational characteristics.",
+        "Suggest relevant business challenges and discovery themes.",
+        "Suggest potentially relevant KPIs and value dimensions."
+      ],
+      "required_project_data": [
+        "primary_segment_id"
+      ],
+      "optional_project_data": [
+        "secondary_segment_ids"
+      ]
+    },
+    {
+      "dimension_id": "CDI-D02",
+      "dimension_key": "revenue_motion",
+      "dimension_name": "Revenue Motion",
+      "taxonomy_config_id": "VE_REVENUE_MOTION",
+      "intelligence_config_id": "VE_REVENUE_MOTION_INTELLIGENCE",
+      "classification_structure": {
+        "primary_dimensions": [
+          {
+            "dimension_key": "solution_engagement_motion",
+            "selection_cardinality": 1
+          },
+          {
+            "dimension_key": "customer_growth_motion",
+            "selection_cardinality": 1
+          }
+        ],
+        "subtype_selection": "optional_when_applicable"
+      },
+      "intelligence_purpose": [
+        "Understand the commercial nature of the engagement.",
+        "Understand the customer relationship and growth context.",
+        "Adapt discovery priorities to the commercial situation.",
+        "Identify relevant decision and value-justification considerations.",
+        "Guide business case emphasis."
+      ],
+      "required_project_data": [
+        "solution_engagement_motion_id",
+        "customer_growth_motion_id"
+      ],
+      "optional_project_data": [
+        "solution_engagement_motion_subtype_id",
+        "customer_growth_motion_subtype_id"
+      ]
+    },
+    {
+      "dimension_id": "CDI-D03",
+      "dimension_key": "solution_category",
+      "dimension_name": "Solution Category",
+      "taxonomy_config_id": "VE_SOLUTION_CATEGORY",
+      "intelligence_config_id": "VE_SOLUTION_CATEGORY_INTELLIGENCE",
+      "classification_cardinality": {
+        "primary_selection": 1,
+        "secondary_selection": "optional_multiple"
+      },
+      "intelligence_purpose": [
+        "Understand the general purpose of the proposed solution.",
+        "Identify typical capabilities and functional domains.",
+        "Identify common solution use cases.",
+        "Suggest potential operational outcomes.",
+        "Guide solution capability verification.",
+        "Support solution-to-problem alignment."
+      ],
+      "required_project_data": [
+        "primary_solution_category_id"
+      ],
+      "optional_project_data": [
+        "secondary_solution_category_ids"
+      ]
+    }
+  ],
+  "cross_dimensional_relationships": [
+    {
+      "relationship_id": "CDI-R01",
+      "relationship_name": "Customer Business Segment x Solution Category",
+      "dimension_a": "customer_business_segment",
+      "dimension_b": "solution_category",
+      "relationship_type": "many_to_many_contextual",
+      "purpose": "Understand how a solution category may be applied within the customer's business and operating environment.",
+      "analysis_focus": [
+        "Relevant business processes.",
+        "Potential operational applications.",
+        "Typical operating challenges.",
+        "Solution applicability considerations.",
+        "Relevant operational KPIs.",
+        "Potential business-value areas."
+      ],
+      "reasoning_rules": [
+        "Do not assume that a typical use case exists in the specific customer organization.",
+        "Do not assume that a solution category is suitable for every segment.",
+        "Use actual customer context and confirmed solution capabilities when evaluating applicability.",
+        "Treat category and segment intelligence as contextual guidance rather than customer evidence."
+      ]
+    },
+    {
+      "relationship_id": "CDI-R02",
+      "relationship_name": "Customer Business Segment x Revenue Motion",
+      "dimension_a": "customer_business_segment",
+      "dimension_b": "revenue_motion",
+      "relationship_type": "many_to_many_contextual",
+      "purpose": "Adapt commercial discovery and value analysis to the customer's business environment and relationship context.",
+      "analysis_focus": [
+        "Customer business priorities.",
+        "Commercial engagement context.",
+        "Customer growth objectives.",
+        "Business decision considerations.",
+        "Value justification priorities.",
+        "Potential adoption and implementation considerations."
+      ],
+      "reasoning_rules": [
+        "Do not infer customer buying behavior solely from its business segment.",
+        "Use confirmed Revenue Motion classifications.",
+        "Distinguish general commercial patterns from the actual customer decision process.",
+        "Do not assume a customer growth objective without supporting project information."
+      ]
+    },
+    {
+      "relationship_id": "CDI-R03",
+      "relationship_name": "Revenue Motion x Solution Category",
+      "dimension_a": "revenue_motion",
+      "dimension_b": "solution_category",
+      "relationship_type": "many_to_many_contextual",
+      "purpose": "Adapt solution-value analysis to the commercial engagement and customer growth context.",
+      "analysis_focus": [
+        "Solution engagement characteristics.",
+        "Customer relationship context.",
+        "Commercial value proposition.",
+        "Implementation and adoption considerations.",
+        "Business case emphasis.",
+        "Value realization expectations."
+      ],
+      "reasoning_rules": [
+        "Do not infer the commercial engagement type from the solution category.",
+        "Do not infer customer growth motion from the solution category.",
+        "Evaluate the actual proposed solution and commercial context.",
+        "Treat recommendations as hypotheses requiring user review."
+      ]
+    }
+  ],
+  "contextual_intelligence_assembly": {
+    "assembly_id": "CDI-ASSEMBLY-V1",
+    "assembly_trigger": [
+      "ve_project_created",
+      "primary_segment_changed",
+      "secondary_segment_changed",
+      "solution_engagement_motion_changed",
+      "customer_growth_motion_changed",
+      "primary_solution_category_changed",
+      "secondary_solution_category_changed",
+      "actual_proposed_solution_updated",
+      "solution_capability_profile_updated",
+      "relevant_configuration_version_changed"
+    ],
+    "assembly_sequence": [
+      {
+        "step": 1,
+        "action": "retrieve_customer_business_segment",
+        "source": "customer-business-segment.json"
+      },
+      {
+        "step": 2,
+        "action": "retrieve_segment_intelligence",
+        "source": "segment-intelligence.json"
+      },
+      {
+        "step": 3,
+        "action": "retrieve_solution_engagement_motion",
+        "source": "revenue-motion.json"
+      },
+      {
+        "step": 4,
+        "action": "retrieve_customer_growth_motion",
+        "source": "revenue-motion.json"
+      },
+      {
+        "step": 5,
+        "action": "retrieve_revenue_motion_intelligence",
+        "source": "revenue-motion-intelligence.json"
+      },
+      {
+        "step": 6,
+        "action": "retrieve_solution_category",
+        "source": "solution-category.json"
+      },
+      {
+        "step": 7,
+        "action": "retrieve_solution_category_intelligence",
+        "source": "solution-category-intelligence.json"
+      },
+      {
+        "step": 8,
+        "action": "retrieve_ve_dimensions",
+        "source": "ve-dimensions-framework.json"
+      },
+      {
+        "step": 9,
+        "action": "retrieve_actual_proposed_solution",
+        "source": "ve_project_solution_profile"
+      },
+      {
+        "step": 10,
+        "action": "retrieve_confirmed_solution_capabilities",
+        "source": "ve_solution_capability_profile"
+      },
+      {
+        "step": 11,
+        "action": "combine_contextual_intelligence",
+        "source": "cross_dimensional_intelligence_engine"
+      },
+      {
+        "step": 12,
+        "action": "identify_context_gaps_and_conflicts",
+        "source": "cross_dimensional_intelligence_engine"
+      },
+      {
+        "step": 13,
+        "action": "generate_contextual_recommendations",
+        "source": "gemini_reasoning_orchestration"
+      },
+      {
+        "step": 14,
+        "action": "create_versioned_context_snapshot",
+        "source": "ve_project_context_service"
+      }
+    ],
+    "assembly_output": "initial_ve_project_context_profile",
+    "partial_assembly_allowed": true,
+    "missing_dimension_handling": "use_available_context_and_universal_ve_methodology",
+    "automatic_classification_prohibited": true
+  },
+  "project_context_profile": {
+    "profile_id_prefix": "VE-CTX",
+    "profile_name": "Initial VE Project Context Profile",
+    "versioning_enabled": true,
+    "required_sections": [
+      "project_reference",
+      "customer_business_context",
+      "revenue_motion_context",
+      "solution_category_context",
+      "actual_proposed_solution_context",
+      "solution_capability_context",
+      "cross_dimensional_insights",
+      "recommended_ve_dimensions",
+      "recommended_discovery_themes",
+      "potential_business_value_areas",
+      "context_gaps",
+      "classification_conflicts",
+      "configuration_versions",
+      "snapshot_metadata"
+    ],
+    "sections": {
+      "project_reference": {
+        "fields": [
+          "ve_project_id",
+          "organization_id",
+          "created_by_user_id",
+          "context_snapshot_id"
+        ]
+      },
+      "customer_business_context": {
+        "fields": [
+          "primary_segment_id",
+          "primary_segment_name",
+          "secondary_segment_ids",
+          "business_overview",
+          "operating_model",
+          "core_business_processes",
+          "typical_assets_and_resources",
+          "relevant_segment_intelligence"
+        ]
+      },
+      "revenue_motion_context": {
+        "fields": [
+          "solution_engagement_motion_id",
+          "solution_engagement_motion_name",
+          "customer_growth_motion_id",
+          "customer_growth_motion_name",
+          "solution_engagement_motion_subtype_id",
+          "customer_growth_motion_subtype_id",
+          "relevant_commercial_context"
+        ]
+      },
+      "solution_category_context": {
+        "fields": [
+          "primary_solution_category_id",
+          "primary_solution_category_name",
+          "secondary_solution_category_ids",
+          "solution_domain_id",
+          "solution_overview",
+          "typical_capabilities",
+          "common_use_cases",
+          "implementation_considerations"
+        ]
+      },
+      "actual_proposed_solution_context": {
+        "fields": [
+          "solution_brand_or_vendor",
+          "actual_proposed_solution_name",
+          "solution_description",
+          "solution_form",
+          "deployment_model",
+          "solution_source"
+        ]
+      },
+      "solution_capability_context": {
+        "fields": [
+          "confirmed_capabilities",
+          "documented_capabilities",
+          "unverified_capability_claims",
+          "capability_evidence_references",
+          "capability_verification_status"
+        ]
+      },
+      "cross_dimensional_insights": {
+        "fields": [
+          "segment_solution_insights",
+          "segment_revenue_motion_insights",
+          "revenue_motion_solution_insights",
+          "combined_contextual_insights",
+          "reasoning_limitations"
+        ]
+      },
+      "recommended_ve_dimensions": {
+        "fields": [
+          "dimension_id",
+          "dimension_name",
+          "relevance",
+          "priority",
+          "reasoning",
+          "supporting_context_references",
+          "user_review_status"
+        ]
+      },
+      "recommended_discovery_themes": {
+        "fields": [
+          "theme_id",
+          "theme_name",
+          "theme_description",
+          "source_dimensions",
+          "recommended_priority",
+          "reasoning"
+        ]
+      },
+      "potential_business_value_areas": {
+        "fields": [
+          "value_area_name",
+          "relevant_ve_dimension_ids",
+          "potential_value_mechanism",
+          "contextual_rationale",
+          "validation_required"
+        ]
+      },
+      "context_gaps": {
+        "fields": [
+          "gap_id",
+          "gap_description",
+          "affected_dimension",
+          "importance",
+          "recommended_resolution"
+        ]
+      },
+      "classification_conflicts": {
+        "fields": [
+          "conflict_id",
+          "conflict_description",
+          "affected_classifications",
+          "severity",
+          "recommended_review"
+        ]
+      },
+      "configuration_versions": {
+        "fields": [
+          "cross_dimensional_config_version",
+          "customer_business_segment_config_version",
+          "segment_intelligence_config_version",
+          "revenue_motion_config_version",
+          "revenue_motion_intelligence_config_version",
+          "solution_category_config_version",
+          "solution_category_intelligence_config_version",
+          "ve_dimensions_config_version"
+        ]
+      },
+      "snapshot_metadata": {
+        "fields": [
+          "created_at",
+          "created_by",
+          "snapshot_reason",
+          "snapshot_status",
+          "supersedes_snapshot_id"
+        ]
+      }
+    }
+  },
+  "ve_dimension_recommendation": {
+    "source_config_id": "VE_DIMENSIONS_FRAMEWORK",
+    "recommendation_enabled": true,
+    "user_confirmation_required": true,
+    "automatic_selection_prohibited": true,
+    "available_dimensions": [
+      "VE-D01",
+      "VE-D02",
+      "VE-D03",
+      "VE-D04",
+      "VE-D05",
+      "VE-D06",
+      "VE-D07",
+      "VE-D08"
+    ],
+    "recommendation_factors": [
+      "customer_business_segment_relevance",
+      "revenue_motion_relevance",
+      "solution_category_relevance",
+      "actual_solution_capability_relevance",
+      "customer_project_objectives",
+      "customer_reported_business_context",
+      "available_customer_evidence"
+    ],
+    "recommendation_output": {
+      "dimension_id": "string",
+      "relevance": "high | medium | low | undetermined",
+      "priority": "high | medium | low",
+      "reasoning": "string",
+      "supporting_context": [
+        "string"
+      ],
+      "evidence_available": false,
+      "user_confirmation_status": "pending"
+    },
+    "rules": [
+      "Do not recommend all dimensions by default.",
+      "Do not equate contextual relevance with confirmed customer opportunity.",
+      "Prioritize dimensions based on the combined project context.",
+      "Use customer evidence to refine recommendations.",
+      "Allow users to exclude dimensions with a recorded reason.",
+      "Allow multiple dimensions to be relevant to one business problem."
+    ]
+  },
+  "dynamic_discovery_intelligence": {
+    "enabled": true,
+    "question_sources": [
+      {
+        "source_id": "DQ-01",
+        "source_name": "Universal VE Methodology",
+        "source_type": "methodology"
+      },
+      {
+        "source_id": "DQ-02",
+        "source_name": "Customer Business Segment Intelligence",
+        "source_type": "segment_intelligence"
+      },
+      {
+        "source_id": "DQ-03",
+        "source_name": "Revenue Motion Intelligence",
+        "source_type": "revenue_motion_intelligence"
+      },
+      {
+        "source_id": "DQ-04",
+        "source_name": "Solution Category Intelligence",
+        "source_type": "solution_category_intelligence"
+      },
+      {
+        "source_id": "DQ-05",
+        "source_name": "Actual Proposed Solution and Confirmed Capabilities",
+        "source_type": "project_solution_context"
+      },
+      {
+        "source_id": "DQ-06",
+        "source_name": "AI-Generated Follow-up Questions",
+        "source_type": "dynamic_ai_reasoning"
+      }
+    ],
+    "question_generation_rules": [
+      "Start with applicable universal methodology questions.",
+      "Adapt questions to the selected customer business segment.",
+      "Adapt questions to the selected Revenue Motion classifications.",
+      "Adapt questions to the selected solution category.",
+      "Use actual proposed solution capabilities only when sufficiently documented or confirmed.",
+      "Generate follow-up questions from customer answers.",
+      "Prioritize questions that resolve material evidence gaps.",
+      "Identify ambiguous, incomplete and contradictory answers.",
+      "Avoid duplicate questions across intelligence sources.",
+      "Do not ask questions solely because a generic intelligence profile contains a topic.",
+      "Do not present suggested questions as evidence."
+    ],
+    "question_priority": [
+      "critical_evidence_gap",
+      "business_problem_clarification",
+      "root_cause_validation",
+      "business_impact_quantification",
+      "baseline_and_kpi_validation",
+      "solution_capability_alignment",
+      "additional_context"
+    ],
+    "question_output": {
+      "question_id": "string",
+      "question_text": "string",
+      "question_purpose": "string",
+      "question_source_ids": [
+        "DQ-01"
+      ],
+      "related_dimension_ids": [
+        "VE-D01"
+      ],
+      "evidence_required": true,
+      "priority": "critical | high | medium | low",
+      "follow_up_conditions": [
+        "string"
+      ]
+    }
+  },
+  "solution_to_problem_value_alignment": {
+    "enabled": true,
+    "relationship_sequence": [
+      "customer_business_context",
+      "business_problem",
+      "root_cause",
+      "solution_capability",
+      "operational_improvement",
+      "value_driver",
+      "financial_benefit"
+    ],
+    "mapping_statuses": [
+      "proposed",
+      "directly_addressed",
+      "partially_addressed",
+      "indirectly_influenced",
+      "not_addressed",
+      "requires_validation",
+      "user_approved",
+      "user_rejected"
+    ],
+    "mapping_rules": [
+      "A business problem must be supported by customer evidence or clearly labeled as a hypothesis.",
+      "A root cause must be investigated rather than assumed.",
+      "A solution capability must be documented or explicitly labeled as unverified.",
+      "An operational improvement must have a plausible mechanism connecting it to a confirmed capability.",
+      "A value driver must reference the applicable value driver configuration when available.",
+      "A financial benefit requires a defensible calculation method and supporting assumptions.",
+      "AI-generated mappings require user review.",
+      "Do not treat a solution category's typical capabilities as confirmed capabilities of the proposed solution."
+    ],
+    "mapping_output": {
+      "mapping_id": "string",
+      "business_problem_id": "string",
+      "root_cause_id": "string",
+      "solution_capability_id": "string",
+      "operational_improvement": "string",
+      "value_driver_id": "string_or_null",
+      "financial_benefit_id": "string_or_null",
+      "mapping_status": "proposed",
+      "supporting_evidence_ids": [],
+      "assumption_ids": [],
+      "ai_reasoning": "string",
+      "user_confirmation_status": "pending"
+    }
+  },
+  "contextual_intelligence_rules": {
+    "independent_classification_dimensions": true,
+    "rigid_compatibility_matrix_required": false,
+    "missing_mapping_blocks_project": false,
+    "generic_intelligence_is_customer_evidence": false,
+    "ai_can_overwrite_confirmed_classification": false,
+    "user_confirmation_required_for_material_recommendations": true,
+    "rules": [
+      {
+        "rule_id": "CDI-CR01",
+        "rule_name": "Dimension Independence",
+        "rule": "Customer Business Segment, Revenue Motion and Solution Category must remain independently classified."
+      },
+      {
+        "rule_id": "CDI-CR02",
+        "rule_name": "Dynamic Combination",
+        "rule": "Combine the selected intelligence profiles dynamically for each VE project."
+      },
+      {
+        "rule_id": "CDI-CR03",
+        "rule_name": "No Exhaustive Mapping Requirement",
+        "rule": "Do not require a manually maintained mapping for every possible combination."
+      },
+      {
+        "rule_id": "CDI-CR04",
+        "rule_name": "No Unsupported Customer Inference",
+        "rule": "Do not infer actual customer problems, operating conditions or financial benefits solely from generic intelligence."
+      },
+      {
+        "rule_id": "CDI-CR05",
+        "rule_name": "Solution Capability Verification",
+        "rule": "Do not assume that the actual proposed solution possesses every capability typical of its solution category."
+      },
+      {
+        "rule_id": "CDI-CR06",
+        "rule_name": "Classification Preservation",
+        "rule": "Do not silently replace user-confirmed classifications with AI recommendations."
+      },
+      {
+        "rule_id": "CDI-CR07",
+        "rule_name": "Contextual Guidance",
+        "rule": "Use intelligence profiles to guide discovery and analysis, not to predetermine analytical conclusions."
+      },
+      {
+        "rule_id": "CDI-CR08",
+        "rule_name": "Evidence Separation",
+        "rule": "Keep contextual intelligence, customer evidence, assumptions and AI hypotheses distinguishable."
+      },
+      {
+        "rule_id": "CDI-CR09",
+        "rule_name": "Partial Context",
+        "rule": "Allow contextual intelligence assembly when one or more dimensions are not yet determined."
+      },
+      {
+        "rule_id": "CDI-CR10",
+        "rule_name": "User Review",
+        "rule": "Material AI recommendations and solution-to-value mappings require user review and confirmation."
+      }
+    ]
+  },
+  "evidence_governance": {
+    "evidence_classes": [
+      {
+        "class_id": "EV-01",
+        "class_name": "Verified Customer Evidence",
+        "description": "Customer evidence that has been reviewed and validated."
+      },
+      {
+        "class_id": "EV-02",
+        "class_name": "Customer-Reported Information",
+        "description": "Information directly reported by customer representatives but not independently verified."
+      },
+      {
+        "class_id": "EV-03",
+        "class_name": "User-Confirmed Project Information",
+        "description": "Project information explicitly confirmed by the responsible RevOS user."
+      },
+      {
+        "class_id": "EV-04",
+        "class_name": "Documented Solution Capability",
+        "description": "A solution capability supported by product documentation, technical evidence or other identified sources."
+      },
+      {
+        "class_id": "EV-05",
+        "class_name": "User Assumption",
+        "description": "An assumption entered or accepted by the user."
+      },
+      {
+        "class_id": "EV-06",
+        "class_name": "External Benchmark",
+        "description": "External reference data with an identifiable source, date and applicability assessment."
+      },
+      {
+        "class_id": "EV-07",
+        "class_name": "General Intelligence",
+        "description": "General industry, commercial or solution-category context from configuration files."
+      },
+      {
+        "class_id": "EV-08",
+        "class_name": "AI Hypothesis",
+        "description": "An AI-generated interpretation or proposed explanation requiring validation."
+      },
+      {
+        "class_id": "EV-09",
+        "class_name": "Unknown or Unvalidated",
+        "description": "Information whose accuracy, source or applicability has not been established."
+      }
+    ],
+    "governance_rules": [
+      "Every material analytical conclusion should reference its supporting evidence, assumptions or contextual source.",
+      "General intelligence must not be represented as customer-specific evidence.",
+      "AI hypotheses must remain visibly labeled until validated.",
+      "External benchmarks must include source, publication date, applicability and limitations.",
+      "Confidence and evidence quality must be represented separately.",
+      "A high-confidence interpretation does not convert an unverified assumption into verified evidence."
+    ]
+  },
+  "ambiguity_and_conflict_management": {
+    "enabled": true,
+    "missing_classification_status": "not_yet_determined",
+    "conflict_severity_levels": [
+      "low",
+      "medium",
+      "high",
+      "critical"
+    ],
+    "handling_rules": [
+      {
+        "condition": "customer_business_segment_missing",
+        "action": "use_universal_ve_methodology_and_request_classification"
+      },
+      {
+        "condition": "revenue_motion_missing",
+        "action": "use_available_context_and_request_classification"
+      },
+      {
+        "condition": "solution_category_missing",
+        "action": "use_actual_solution_description_if_available_and_request_classification"
+      },
+      {
+        "condition": "solution_description_conflicts_with_category",
+        "action": "flag_conflict_for_user_review"
+      },
+      {
+        "condition": "solution_capability_unverified",
+        "action": "mark_capability_as_unverified_and_request_evidence"
+      },
+      {
+        "condition": "customer_context_conflicts_with_generic_intelligence",
+        "action": "prioritize_customer_specific_information_and_flag_contextual_difference"
+      },
+      {
+        "condition": "classification_change_after_analysis",
+        "action": "create_new_context_snapshot_and_identify_affected_analyses"
+      }
+    ],
+    "automatic_resolution": {
+      "classification_overwrite": false,
+      "material_conflict_resolution": false,
+      "ai_recommendation_allowed": true,
+      "user_confirmation_required": true
+    }
+  },
+  "retrieval_strategy": {
+    "enabled": true,
+    "retrieval_mode": "selective_contextual_retrieval",
+    "default_retrieval": [
+      "selected_primary_segment_profile",
+      "selected_solution_engagement_motion_profile",
+      "selected_customer_growth_motion_profile",
+      "selected_primary_solution_category_profile",
+      "relevant_ve_dimensions",
+      "actual_proposed_solution_profile",
+      "confirmed_solution_capability_profile"
+    ],
+    "conditional_retrieval": [
+      "selected_secondary_segment_profiles",
+      "selected_secondary_solution_category_profiles",
+      "relevant_subdimension_profiles",
+      "relevant_value_driver_profiles",
+      "relevant_assessment_methodology"
+    ],
+    "retrieval_rules": [
+      "Retrieve only profiles relevant to the current project.",
+      "Retrieve secondary classifications only when they have been selected.",
+      "Retrieve additional knowledge when the current reasoning task requires it.",
+      "Do not place every taxonomy and intelligence profile into every AI prompt.",
+      "Preserve the source configuration ID and version for retrieved content.",
+      "Do not retrieve customer-specific records outside the user's authorized organization and project access."
+    ]
+  },
+  "version_management": {
+    "versioning_enabled": true,
+    "snapshot_on_material_change": true,
+    "preserve_historical_snapshots": true,
+    "configuration_versions_to_record": [
+      "VE_CROSS_DIMENSIONAL_INTELLIGENCE",
+      "VE_CUSTOMER_BUSINESS_SEGMENT",
+      "VE_SEGMENT_INTELLIGENCE",
+      "VE_REVENUE_MOTION",
+      "VE_REVENUE_MOTION_INTELLIGENCE",
+      "VE_SOLUTION_CATEGORY",
+      "VE_SOLUTION_CATEGORY_INTELLIGENCE",
+      "VE_DIMENSIONS_FRAMEWORK"
+    ],
+    "material_change_events": [
+      "primary_segment_changed",
+      "secondary_segment_changed",
+      "solution_engagement_motion_changed",
+      "customer_growth_motion_changed",
+      "primary_solution_category_changed",
+      "secondary_solution_category_changed",
+      "actual_proposed_solution_changed",
+      "confirmed_solution_capabilities_changed",
+      "relevant_configuration_version_changed"
+    ],
+    "change_handling": [
+      "Create a new context snapshot.",
+      "Record the change reason and timestamp.",
+      "Preserve the previous snapshot.",
+      "Identify potentially affected discovery recommendations.",
+      "Identify potentially affected downstream analyses.",
+      "Request user review where necessary.",
+      "Do not automatically delete previous evidence or approved analysis."
+    ]
+  },
+  "ai_reasoning_guidance": {
+    "enabled": true,
+    "reasoning_objectives": [
+      "Interpret the combined customer, commercial and solution context.",
+      "Identify relevant cross-dimensional relationships.",
+      "Recommend relevant VE analytical dimensions.",
+      "Identify discovery priorities.",
+      "Generate contextual discovery questions.",
+      "Identify potential solution-to-problem relationships.",
+      "Identify missing information and classification inconsistencies.",
+      "Explain why a contextual recommendation is relevant."
+    ],
+    "reasoning_constraints": [
+      "Do not fabricate customer facts.",
+      "Do not treat generic intelligence as verified evidence.",
+      "Do not assume actual solution capabilities from solution category.",
+      "Do not assume customer problems from customer business segment.",
+      "Do not infer financial benefits without evidence and a defensible calculation method.",
+      "Do not silently change confirmed project classifications.",
+      "Do not treat AI-generated recommendations as approved project conclusions.",
+      "Do not confuse contextual relevance with evidence confidence."
+    ],
+    "required_reasoning_output": [
+      "combined_context_summary",
+      "cross_dimensional_observations",
+      "recommended_ve_dimensions",
+      "recommended_discovery_themes",
+      "potential_value_areas",
+      "solution_capability_verification_gaps",
+      "classification_gaps",
+      "contextual_conflicts",
+      "reasoning_limitations",
+      "recommended_next_actions"
+    ]
+  },
+  "configuration_validation": {
+    "validation_enabled": true,
+    "validation_rules": [
+      {
+        "rule_id": "VAL-CDI-001",
+        "rule": "All three foundational classification dimensions must be referenced by their approved configuration IDs."
+      },
+      {
+        "rule_id": "VAL-CDI-002",
+        "rule": "Revenue Motion must preserve separate Solution Engagement Motion and Customer Growth Motion classifications."
+      },
+      {
+        "rule_id": "VAL-CDI-003",
+        "rule": "All referenced VE dimension IDs must exist in the VE Dimensions Framework."
+      },
+      {
+        "rule_id": "VAL-CDI-004",
+        "rule": "Missing optional mappings must not prevent contextual intelligence assembly."
+      },
+      {
+        "rule_id": "VAL-CDI-005",
+        "rule": "The configuration must not contain a mandatory exhaustive three-dimensional compatibility matrix."
+      },
+      {
+        "rule_id": "VAL-CDI-006",
+        "rule": "The configuration must distinguish generic intelligence from customer evidence."
+      },
+      {
+        "rule_id": "VAL-CDI-007",
+        "rule": "AI-generated material recommendations must support user confirmation."
+      },
+      {
+        "rule_id": "VAL-CDI-008",
+        "rule": "Context snapshots must record the versions of their source configurations."
+      },
+      {
+        "rule_id": "VAL-CDI-009",
+        "rule": "Actual Proposed Solution data must remain separate from Solution Category taxonomy data."
+      },
+      {
+        "rule_id": "VAL-CDI-010",
+        "rule": "The configuration must support partial contextual assembly when classifications are incomplete."
+      }
+    ]
+  },
+  "implementation_guidance": {
+    "configuration_owner": "RevOS Value Engineering Configuration Service",
+    "runtime_consumer": "VE Cross-Dimensional Intelligence Service",
+    "ai_consumer": "Gemini Reasoning Orchestration Layer",
+    "project_context_consumer": "VE Project Context Service",
+    "storage_guidance": {
+      "configuration_storage": "Version-controlled JSON configuration repository.",
+      "project_snapshot_storage": "Supabase project-level contextual snapshot records.",
+      "evidence_storage": "Existing VE evidence repository.",
+      "access_control": "Reuse existing UOAMS, organization-level data isolation, RLS and backend authorization."
+    },
+    "implementation_rules": [
+      "Keep taxonomy and intelligence content outside UI components.",
+      "Load configuration through a centralized configuration service.",
+      "Keep contextual assembly logic in the backend service layer.",
+      "Use Gemini for contextual interpretation and recommendations.",
+      "Keep project classifications and confirmed capabilities in structured project records.",
+      "Store contextual snapshots with configuration version references.",
+      "Reuse existing organization_id and created_by_user_id conventions.",
+      "Do not introduce a separate authentication or authorization system."
+    ],
+    "v1_exclusions": [
+      "Exhaustive compatibility matrix.",
+      "Complex knowledge graph.",
+      "Autonomous taxonomy evolution.",
+      "Autonomous project classification changes.",
+      "Automatic solution capability verification.",
+      "Automatic financial benefit calculation from contextual intelligence.",
+      "Advanced external benchmark discovery."
+    ]
+  },
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-15",
+      "changes": [
+        "Established three-dimensional contextual intelligence architecture.",
+        "Defined independent Customer Business Segment, Revenue Motion and Solution Category dimensions.",
+        "Defined three cross-dimensional relationships.",
+        "Established project-specific contextual intelligence assembly.",
+        "Defined VE dimension recommendation and dynamic discovery guidance.",
+        "Established solution-to-problem-to-value alignment support.",
+        "Defined evidence governance, ambiguity handling and version management.",
+        "Established V1 retrieval and implementation rules."
+      ]
+    }
+  ]
+}

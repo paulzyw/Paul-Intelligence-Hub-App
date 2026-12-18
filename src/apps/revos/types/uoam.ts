@@ -54,7 +54,8 @@ export type RecordShareResourceType =
   | 'mql_lead'
   | 'opportunity'
   | 'pipeline_opportunity'
-  | 'ri_analysis_run';
+  | 'ri_analysis_run'
+  | 've_project';
 
 export interface PlatformEntitlementSettings {
   setting_key: string;

@@ -1,0 +1,1495 @@
+
+{
+  "config_id": "ve_dimensions_framework",
+  "config_name": "RevOS VE Dimensions Framework",
+  "config_type": "foundational_intelligence",
+  "version": "1.0.0",
+  "schema_version": "1.0.0",
+  "status": "active",
+  "description": "Defines the universal analytical dimensions and subdimensions used by RevOS Value Engineering to investigate customer business performance, identify potential business problems, establish relevant KPIs, and discover value opportunities.",
+  "metadata": {
+    "product": "RevOS",
+    "module": "Value Engineering",
+    "framework_category": "analytical_dimensions",
+    "framework_version": "1.0",
+    "development_master_plan": "RevOS Value Engineering Development Master Plan v1.1",
+    "architecture_reference": "RevOS Value Engineering Engine Master Architecture v1.0",
+    "source_specification": "RevOS VE Dimensions Framework Specification v1.0",
+    "created_date": "2026-12-16",
+    "last_updated": "2026-12-16",
+    "owner": "RevOS",
+    "language": "en",
+    "dimension_count": 8,
+    "subdimension_count": 65,
+    "design_principle": "Universal analytical coverage with contextual applicability and evidence-based prioritization."
+  },
+  "dependencies": {
+    "required": [
+      {
+        "config_id": "customer_business_segment",
+        "relationship": "Provides customer business segment classification."
+      },
+      {
+        "config_id": "solution_category",
+        "relationship": "Provides proposed solution category classification."
+      },
+      {
+        "config_id": "ve_assessment_rules",
+        "relationship": "Provides assessment methodology and evidence validation rules."
+      },
+      {
+        "config_id": "value_driver_configuration",
+        "relationship": "Provides the separate value creation mechanism taxonomy."
+      }
+    ],
+    "contextual": [
+      {
+        "config_id": "segment_intelligence",
+        "relationship": "Provides segment-specific business processes, terminology, KPIs and discovery context."
+      },
+      {
+        "config_id": "revenue_motion",
+        "relationship": "Provides customer engagement and revenue motion classification."
+      },
+      {
+        "config_id": "revenue_motion_intelligence",
+        "relationship": "Provides revenue motion-specific analytical context."
+      },
+      {
+        "config_id": "solution_category_intelligence",
+        "relationship": "Provides solution capability and potential business impact context."
+      },
+      {
+        "config_id": "cross_dimensional_intelligence",
+        "relationship": "Provides cross-dimensional contextual relationships and intelligence."
+      }
+    ]
+  },
+  "content": {
+    "framework_definition": {
+      "framework_id": "VE-FW-DIM-001",
+      "framework_name": "Value Engineering Dimensions Framework",
+      "framework_purpose": "Establish a universal analytical structure for investigating customer business performance and identifying potential areas of business value.",
+      "primary_question": "Where should RevOS investigate to understand customer business performance and discover potential business value?",
+      "analytical_principle": "Dimensions organize the areas of investigation. They do not independently establish customer problems, root causes, solution effectiveness, value drivers or financial benefits.",
+      "framework_scope": [
+        "Business performance investigation",
+        "Business problem discovery",
+        "Root cause investigation support",
+        "KPI identification",
+        "Baseline discovery",
+        "Operational improvement discovery",
+        "Value opportunity identification",
+        "Value driver discovery support"
+      ],
+      "hierarchy": {
+        "level_1": {
+          "name": "VE Dimension",
+          "purpose": "Defines the primary analytical domain."
+        },
+        "level_2": {
+          "name": "VE Subdimension",
+          "purpose": "Defines a specific business performance area within a primary dimension."
+        },
+        "level_3": {
+          "name": "Analytical Guidance",
+          "purpose": "Provides contextual analytical topics, typical KPIs and potential value opportunities."
+        }
+      }
+    },
+    "framework_architecture": {
+      "dimension_count": 8,
+      "subdimension_count": 65,
+      "hierarchy_depth": 3,
+      "dimension_structure": "dimension_with_subdimensions",
+      "level_3_structure": "contextual_guidance",
+      "universal_coverage": true,
+      "fixed_industry_mapping": false,
+      "fixed_solution_mapping": false,
+      "mandatory_dimension_completion": false
+    },
+    "dimension_applicability": {
+      "applicability_statuses": [
+        "relevant",
+        "potentially_relevant",
+        "not_relevant"
+      ],
+      "selection_principles": [
+        "Dimensions are selected according to actual project context.",
+        "All eight dimensions are available for consideration.",
+        "Not every dimension must be assessed in every project.",
+        "Users may add or remove dimensions from the assessment scope.",
+        "AI recommendations must explain their relevance.",
+        "Dimension applicability may change as new evidence becomes available.",
+        "Excluded dimensions should retain an exclusion reason where recorded."
+      ],
+      "applicability_is_project_specific": true,
+      "user_can_override_ai_recommendation": true,
+      "evidence_required_for_confirmed_relevance": true
+    },
+    "prioritization_framework": {
+      "contextual_inputs": [
+        "customer_business_segment",
+        "solution_engagement_motion",
+        "customer_growth_motion",
+        "solution_category",
+        "proposed_solution",
+        "solution_capabilities",
+        "customer_business_context",
+        "expected_improvements",
+        "expected_benefits",
+        "customer_discovery_evidence"
+      ],
+      "prioritization_rules": [
+        "Identify dimensions directly connected to the stated customer business challenge.",
+        "Consider solution capabilities only when supported by documented solution information.",
+        "Consider customer business segment intelligence when identifying relevant business processes and KPIs.",
+        "Consider revenue motion intelligence when determining the commercial context of the assessment.",
+        "Consider cross-dimensional relationships to identify potentially overlooked value areas.",
+        "Prioritize dimensions supported by customer evidence.",
+        "Distinguish confirmed relevance from potential relevance.",
+        "Do not assume that common industry or solution associations automatically apply to the project.",
+        "Explain the rationale behind each recommended dimension.",
+        "Reassess recommendations when new discovery evidence becomes available."
+      ],
+      "priority_output": {
+        "dimension_reference": "dimension_id",
+        "subdimension_references": "subdimension_id",
+        "applicability_status": "applicability_statuses",
+        "priority_level": [
+          "high",
+          "medium",
+          "low"
+        ],
+        "reasoning": "Required",
+        "supporting_evidence_references": "Optional",
+        "assumption_references": "Optional"
+      },
+      "scoring_engine": {
+        "enabled": false,
+        "reason": "V1 uses contextual AI reasoning and user review instead of introducing a separate fixed dimension scoring engine."
+      }
+    },
+    "dimensions": [
+      {
+        "dimension_id": "VE-D01",
+        "name": "Operational Performance",
+        "description": "Evaluates the effectiveness, efficiency, productivity, quality and consistency of customer operational processes.",
+        "analytical_focus": [
+          "Operational efficiency",
+          "Production and service productivity",
+          "Process cycle time",
+          "Throughput and capacity",
+          "Quality and consistency",
+          "Workflow effectiveness",
+          "Operational visibility"
+        ],
+        "typical_business_environments": [
+          "Manufacturing",
+          "Energy",
+          "Utilities",
+          "Healthcare",
+          "Logistics",
+          "Financial services",
+          "Professional services"
+        ],
+        "subdimensions": [
+          {
+            "subdimension_id": "VE-D01-S01",
+            "name": "Process Efficiency",
+            "description": "Efficiency of business and operational processes.",
+            "analytical_topics": [
+              "Process bottlenecks",
+              "Process standardization"
+            ],
+            "typical_kpis": [
+              "Process efficiency",
+              "Process completion time"
+            ],
+            "potential_value_opportunities": [
+              "Reduced process delays",
+              "Improved operational efficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D01-S02",
+            "name": "Production & Service Productivity",
+            "description": "Output generated relative to resources and time.",
+            "analytical_topics": [
+              "Production output",
+              "Service delivery productivity"
+            ],
+            "typical_kpis": [
+              "Output per employee",
+              "Labor hours per unit"
+            ],
+            "potential_value_opportunities": [
+              "Increased production or service productivity",
+              "Improved resource productivity"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D01-S03",
+            "name": "Process Cycle Time",
+            "description": "Time required to complete business and operational processes.",
+            "analytical_topics": [
+              "Process completion time",
+              "Workflow delays"
+            ],
+            "typical_kpis": [
+              "Process cycle time",
+              "Order processing time"
+            ],
+            "potential_value_opportunities": [
+              "Reduced process cycle time",
+              "Faster service delivery"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D01-S04",
+            "name": "Throughput & Capacity",
+            "description": "Operational output and effective processing capacity.",
+            "analytical_topics": [
+              "Production throughput",
+              "Capacity constraints"
+            ],
+            "typical_kpis": [
+              "Throughput",
+              "Capacity utilization"
+            ],
+            "potential_value_opportunities": [
+              "Increased throughput",
+              "Improved effective capacity"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D01-S05",
+            "name": "Quality & Process Consistency",
+            "description": "Product, service and process quality and consistency.",
+            "analytical_topics": [
+              "Product defects",
+              "Rework and process variation"
+            ],
+            "typical_kpis": [
+              "First-pass yield",
+              "Defect rate"
+            ],
+            "potential_value_opportunities": [
+              "Reduced defects and rework",
+              "Improved output quality"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D01-S06",
+            "name": "Operational Reliability",
+            "description": "Consistency and dependability of operational processes.",
+            "analytical_topics": [
+              "Operational interruptions",
+              "Process failure frequency"
+            ],
+            "typical_kpis": [
+              "Operational interruption frequency",
+              "Process reliability rate"
+            ],
+            "potential_value_opportunities": [
+              "Reduced operational interruptions",
+              "Improved operational consistency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D01-S07",
+            "name": "Workflow & Process Automation",
+            "description": "Manual work, process automation and workflow efficiency.",
+            "analytical_topics": [
+              "Manual processing effort",
+              "Workflow automation opportunities"
+            ],
+            "typical_kpis": [
+              "Process automation rate",
+              "Manual hours per process"
+            ],
+            "potential_value_opportunities": [
+              "Reduced manual effort",
+              "Improved workflow efficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D01-S08",
+            "name": "Operational Visibility & Control",
+            "description": "Ability to monitor, understand and control operational performance.",
+            "analytical_topics": [
+              "Operational monitoring",
+              "Performance reporting and exception detection"
+            ],
+            "typical_kpis": [
+              "Performance reporting latency",
+              "Exception detection time"
+            ],
+            "potential_value_opportunities": [
+              "Improved operational visibility",
+              "Faster corrective action"
+            ]
+          }
+        ]
+      },
+      {
+        "dimension_id": "VE-D02",
+        "name": "Asset & Equipment Performance",
+        "description": "Evaluates asset reliability, availability, utilization, maintenance effectiveness and lifecycle economics.",
+        "analytical_focus": [
+          "Asset availability",
+          "Equipment reliability",
+          "Maintenance effectiveness",
+          "Asset utilization",
+          "Asset lifecycle management",
+          "Equipment condition",
+          "Maintenance inventory"
+        ],
+        "typical_business_environments": [
+          "Energy",
+          "Utilities",
+          "Oil and gas",
+          "Mining",
+          "Manufacturing",
+          "Transportation",
+          "Infrastructure"
+        ],
+        "subdimensions": [
+          {
+            "subdimension_id": "VE-D02-S01",
+            "name": "Asset Availability",
+            "description": "Percentage of time assets are available for operation.",
+            "analytical_topics": [
+              "Asset downtime",
+              "Availability losses"
+            ],
+            "typical_kpis": [
+              "Asset availability",
+              "Unplanned downtime hours"
+            ],
+            "potential_value_opportunities": [
+              "Increased asset availability",
+              "Reduced downtime"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D02-S02",
+            "name": "Equipment Reliability",
+            "description": "Ability of equipment to operate without failure.",
+            "analytical_topics": [
+              "Equipment failure patterns",
+              "Reliability degradation"
+            ],
+            "typical_kpis": [
+              "Mean Time Between Failures",
+              "Equipment failure frequency"
+            ],
+            "potential_value_opportunities": [
+              "Reduced equipment failures",
+              "Improved equipment reliability"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D02-S03",
+            "name": "Maintenance Effectiveness",
+            "description": "Effectiveness of preventive, corrective and predictive maintenance activities.",
+            "analytical_topics": [
+              "Maintenance scheduling",
+              "Preventive maintenance compliance"
+            ],
+            "typical_kpis": [
+              "Maintenance cost per asset",
+              "Preventive maintenance compliance"
+            ],
+            "potential_value_opportunities": [
+              "Reduced maintenance expenditure",
+              "Improved maintenance effectiveness"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D02-S04",
+            "name": "Asset Utilization",
+            "description": "Degree to which available assets are productively used.",
+            "analytical_topics": [
+              "Equipment utilization",
+              "Idle asset capacity"
+            ],
+            "typical_kpis": [
+              "Asset utilization rate",
+              "Overall Equipment Effectiveness"
+            ],
+            "potential_value_opportunities": [
+              "Improved asset utilization",
+              "Increased productive asset capacity"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D02-S05",
+            "name": "Asset Lifecycle Management",
+            "description": "Performance, maintenance and cost across the asset lifecycle.",
+            "analytical_topics": [
+              "Asset replacement planning",
+              "Lifecycle maintenance expenditure"
+            ],
+            "typical_kpis": [
+              "Lifecycle cost per asset",
+              "Asset useful life"
+            ],
+            "potential_value_opportunities": [
+              "Extended asset useful life",
+              "Improved lifecycle economics"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D02-S06",
+            "name": "Equipment Performance",
+            "description": "Operational performance of individual equipment and integrated equipment systems.",
+            "analytical_topics": [
+              "Equipment operating efficiency",
+              "Equipment performance deviation"
+            ],
+            "typical_kpis": [
+              "Equipment efficiency",
+              "Equipment performance rate"
+            ],
+            "potential_value_opportunities": [
+              "Improved equipment performance",
+              "Reduced performance losses"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D02-S07",
+            "name": "Spare Parts & Maintenance Inventory",
+            "description": "Efficiency of maintenance inventory and spare parts management.",
+            "analytical_topics": [
+              "Spare parts availability",
+              "Maintenance inventory management"
+            ],
+            "typical_kpis": [
+              "Maintenance inventory turnover",
+              "Spare parts stockout rate"
+            ],
+            "potential_value_opportunities": [
+              "Reduced spare parts inventory",
+              "Improved maintenance material availability"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D02-S08",
+            "name": "Asset Condition Monitoring",
+            "description": "Visibility into asset health, operating conditions and degradation.",
+            "analytical_topics": [
+              "Equipment condition monitoring",
+              "Early degradation detection"
+            ],
+            "typical_kpis": [
+              "Condition monitoring coverage",
+              "Early fault detection rate"
+            ],
+            "potential_value_opportunities": [
+              "Earlier equipment failure detection",
+              "Reduced unexpected asset deterioration"
+            ]
+          }
+        ]
+      },
+      {
+        "dimension_id": "VE-D03",
+        "name": "Cost & Resource Efficiency",
+        "description": "Evaluates how efficiently the organization uses financial, human, material, energy and other operating resources.",
+        "analytical_focus": [
+          "Labor expenditure",
+          "Material consumption",
+          "Energy and utility costs",
+          "Operating expenditure",
+          "Procurement",
+          "Waste and losses",
+          "Resource utilization"
+        ],
+        "subdimensions": [
+          {
+            "subdimension_id": "VE-D03-S01",
+            "name": "Labor Cost Efficiency",
+            "description": "Efficiency of labor expenditure relative to operational output.",
+            "analytical_topics": [
+              "Labor cost per unit",
+              "Workforce allocation"
+            ],
+            "typical_kpis": [
+              "Labor cost per unit",
+              "Labor productivity"
+            ],
+            "potential_value_opportunities": [
+              "Reduced labor expenditure",
+              "Improved labor productivity"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D03-S02",
+            "name": "Material & Consumable Efficiency",
+            "description": "Efficiency of raw material and consumable utilization.",
+            "analytical_topics": [
+              "Material consumption",
+              "Material losses"
+            ],
+            "typical_kpis": [
+              "Material cost per unit",
+              "Material yield"
+            ],
+            "potential_value_opportunities": [
+              "Reduced material consumption",
+              "Improved material yield"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D03-S03",
+            "name": "Energy & Utility Cost Efficiency",
+            "description": "Efficiency of electricity, fuel, water and utility consumption.",
+            "analytical_topics": [
+              "Energy consumption",
+              "Utility cost variability"
+            ],
+            "typical_kpis": [
+              "Energy cost per unit",
+              "Energy consumption per unit"
+            ],
+            "potential_value_opportunities": [
+              "Reduced energy expenditure",
+              "Improved utility efficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D03-S04",
+            "name": "Operating Expense Efficiency",
+            "description": "Efficiency of general operating expenditure.",
+            "analytical_topics": [
+              "Operating expense structure",
+              "Administrative overhead"
+            ],
+            "typical_kpis": [
+              "Operating expense ratio",
+              "Operating cost per unit"
+            ],
+            "potential_value_opportunities": [
+              "Reduced operating expenditure",
+              "Improved cost efficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D03-S05",
+            "name": "Procurement & Purchasing Efficiency",
+            "description": "Cost and process efficiency in procurement and purchasing.",
+            "analytical_topics": [
+              "Procurement price variance",
+              "Purchasing process efficiency"
+            ],
+            "typical_kpis": [
+              "Procurement savings",
+              "Procurement cycle time"
+            ],
+            "potential_value_opportunities": [
+              "Reduced procurement costs",
+              "Improved purchasing efficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D03-S06",
+            "name": "Waste & Loss Reduction",
+            "description": "Elimination of waste, scrap, leakage and avoidable resource losses.",
+            "analytical_topics": [
+              "Scrap and material losses",
+              "Production waste"
+            ],
+            "typical_kpis": [
+              "Scrap rate",
+              "Waste percentage"
+            ],
+            "potential_value_opportunities": [
+              "Reduced waste and scrap",
+              "Reduced avoidable losses"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D03-S07",
+            "name": "External Service & Contractor Cost Efficiency",
+            "description": "Efficiency of outsourced services and contractor expenditure.",
+            "analytical_topics": [
+              "Contractor expenditure",
+              "External service utilization"
+            ],
+            "typical_kpis": [
+              "Contractor cost per activity",
+              "External service expenditure"
+            ],
+            "potential_value_opportunities": [
+              "Reduced external service expenditure",
+              "Improved contractor utilization"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D03-S08",
+            "name": "Resource Utilization",
+            "description": "Productivity and utilization of available organizational resources.",
+            "analytical_topics": [
+              "Resource allocation",
+              "Capacity utilization"
+            ],
+            "typical_kpis": [
+              "Resource utilization rate",
+              "Output per resource unit"
+            ],
+            "potential_value_opportunities": [
+              "Improved resource utilization",
+              "Reduced idle resource capacity"
+            ]
+          }
+        ]
+      },
+      {
+        "dimension_id": "VE-D04",
+        "name": "Revenue & Business Growth",
+        "description": "Evaluates the organization's ability to generate revenue, acquire and retain customers, increase sales productivity and expand commercial opportunities.",
+        "analytical_focus": [
+          "Customer acquisition",
+          "Customer retention",
+          "Customer expansion",
+          "Sales productivity",
+          "Marketing effectiveness",
+          "Pricing and margins",
+          "Revenue conversion",
+          "Time-to-market"
+        ],
+        "subdimensions": [
+          {
+            "subdimension_id": "VE-D04-S01",
+            "name": "Customer Acquisition",
+            "description": "Effectiveness of acquiring new customers.",
+            "analytical_topics": [
+              "Customer acquisition channels",
+              "Customer acquisition costs"
+            ],
+            "typical_kpis": [
+              "Customer acquisition cost",
+              "New customer acquisition rate"
+            ],
+            "potential_value_opportunities": [
+              "Increased customer acquisition",
+              "Reduced acquisition costs"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D04-S02",
+            "name": "Customer Retention & Churn Reduction",
+            "description": "Ability to retain existing customers and reduce customer losses.",
+            "analytical_topics": [
+              "Customer churn patterns",
+              "Renewal performance"
+            ],
+            "typical_kpis": [
+              "Customer retention rate",
+              "Customer churn rate"
+            ],
+            "potential_value_opportunities": [
+              "Improved customer retention",
+              "Reduced customer churn"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D04-S03",
+            "name": "Customer Expansion",
+            "description": "Ability to increase revenue from existing customers.",
+            "analytical_topics": [
+              "Cross-selling",
+              "Upselling"
+            ],
+            "typical_kpis": [
+              "Expansion revenue",
+              "Average revenue per customer"
+            ],
+            "potential_value_opportunities": [
+              "Increased cross-selling and upselling",
+              "Higher customer lifetime value"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D04-S04",
+            "name": "Sales Productivity",
+            "description": "Productivity and effectiveness of sales activities and resources.",
+            "analytical_topics": [
+              "Sales activity effectiveness",
+              "Sales resource productivity"
+            ],
+            "typical_kpis": [
+              "Revenue per sales employee",
+              "Sales cycle length"
+            ],
+            "potential_value_opportunities": [
+              "Higher sales productivity",
+              "Improved sales resource utilization"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D04-S05",
+            "name": "Marketing Effectiveness",
+            "description": "Efficiency and effectiveness of marketing investment and activities.",
+            "analytical_topics": [
+              "Campaign performance",
+              "Marketing conversion"
+            ],
+            "typical_kpis": [
+              "Marketing qualified lead conversion",
+              "Marketing cost per acquisition"
+            ],
+            "potential_value_opportunities": [
+              "Improved marketing ROI",
+              "Reduced customer acquisition expenditure"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D04-S06",
+            "name": "Pricing & Margin Optimization",
+            "description": "Pricing effectiveness, price realization and margin improvement.",
+            "analytical_topics": [
+              "Pricing realization",
+              "Discounting and margin leakage"
+            ],
+            "typical_kpis": [
+              "Average selling price",
+              "Gross margin"
+            ],
+            "potential_value_opportunities": [
+              "Improved pricing realization",
+              "Higher contribution margin"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D04-S07",
+            "name": "Revenue Conversion & Win Rate",
+            "description": "Ability to convert commercial opportunities into realized revenue.",
+            "analytical_topics": [
+              "Opportunity conversion",
+              "Sales pipeline performance"
+            ],
+            "typical_kpis": [
+              "Opportunity win rate",
+              "Revenue conversion rate"
+            ],
+            "potential_value_opportunities": [
+              "Increased opportunity conversion",
+              "Improved commercial effectiveness"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D04-S08",
+            "name": "Customer Experience & Service-Driven Growth",
+            "description": "Revenue impact of customer experience and service performance.",
+            "analytical_topics": [
+              "Customer satisfaction",
+              "Service quality and renewal behavior"
+            ],
+            "typical_kpis": [
+              "Customer satisfaction",
+              "Net Revenue Retention"
+            ],
+            "potential_value_opportunities": [
+              "Improved customer experience",
+              "Increased service-driven revenue"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D04-S09",
+            "name": "Time-to-Market & Commercialization",
+            "description": "Speed of bringing products and services to market and generating commercial returns.",
+            "analytical_topics": [
+              "Product launch delays",
+              "Commercialization cycle time"
+            ],
+            "typical_kpis": [
+              "Time-to-market",
+              "Time-to-revenue"
+            ],
+            "potential_value_opportunities": [
+              "Faster commercialization",
+              "Earlier revenue generation"
+            ]
+          }
+        ]
+      },
+      {
+        "dimension_id": "VE-D05",
+        "name": "Working Capital & Financial Performance",
+        "description": "Evaluates how effectively the organization manages cash flow, working capital, financial resources, capital investment and financial performance.",
+        "analytical_focus": [
+          "Accounts receivable",
+          "Inventory capital",
+          "Accounts payable",
+          "Cash flow",
+          "Capital utilization",
+          "Financial forecasting",
+          "Financial process efficiency"
+        ],
+        "subdimensions": [
+          {
+            "subdimension_id": "VE-D05-S01",
+            "name": "Accounts Receivable Efficiency",
+            "description": "Efficiency of collecting customer payments.",
+            "analytical_topics": [
+              "Receivables aging",
+              "Customer payment delays"
+            ],
+            "typical_kpis": [
+              "Days Sales Outstanding",
+              "Overdue receivables percentage"
+            ],
+            "potential_value_opportunities": [
+              "Faster collection of receivables",
+              "Reduced working capital requirements"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D05-S02",
+            "name": "Inventory Capital Efficiency",
+            "description": "Effectiveness of inventory investment and management.",
+            "analytical_topics": [
+              "Inventory carrying costs",
+              "Excess and obsolete inventory"
+            ],
+            "typical_kpis": [
+              "Days Inventory Outstanding",
+              "Inventory turnover"
+            ],
+            "potential_value_opportunities": [
+              "Reduced inventory investment",
+              "Lower inventory carrying costs"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D05-S03",
+            "name": "Accounts Payable & Payment Management",
+            "description": "Management of supplier payment obligations and payment processes.",
+            "analytical_topics": [
+              "Supplier payment terms",
+              "Accounts payable processing"
+            ],
+            "typical_kpis": [
+              "Days Payable Outstanding",
+              "Invoice processing time"
+            ],
+            "potential_value_opportunities": [
+              "Improved payment management",
+              "Improved working capital efficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D05-S04",
+            "name": "Cash Flow Management",
+            "description": "Effectiveness of cash generation, planning and management.",
+            "analytical_topics": [
+              "Cash flow variability",
+              "Cash conversion cycle"
+            ],
+            "typical_kpis": [
+              "Operating cash flow",
+              "Cash conversion cycle"
+            ],
+            "potential_value_opportunities": [
+              "Improved cash flow",
+              "Improved cash conversion"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D05-S05",
+            "name": "Capital Utilization",
+            "description": "Productivity and effectiveness of invested capital.",
+            "analytical_topics": [
+              "Capital allocation",
+              "Invested asset productivity"
+            ],
+            "typical_kpis": [
+              "Return on Invested Capital",
+              "Capital utilization rate"
+            ],
+            "potential_value_opportunities": [
+              "Improved capital productivity",
+              "Reduced underutilized capital"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D05-S06",
+            "name": "Financial Planning & Forecasting",
+            "description": "Accuracy and effectiveness of financial planning and forecasting.",
+            "analytical_topics": [
+              "Financial forecast accuracy",
+              "Budget variance analysis"
+            ],
+            "typical_kpis": [
+              "Forecast accuracy",
+              "Budget variance"
+            ],
+            "potential_value_opportunities": [
+              "Improved financial predictability",
+              "Better resource allocation"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D05-S07",
+            "name": "Cost of Capital & Investment Efficiency",
+            "description": "Efficiency of capital investment and financing decisions.",
+            "analytical_topics": [
+              "Investment evaluation",
+              "Financing costs"
+            ],
+            "typical_kpis": [
+              "Cost of capital",
+              "Investment return"
+            ],
+            "potential_value_opportunities": [
+              "Reduced financing costs",
+              "Improved investment efficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D05-S08",
+            "name": "Financial Process Efficiency",
+            "description": "Efficiency of financial, accounting and reporting processes.",
+            "analytical_topics": [
+              "Financial close processes",
+              "Financial reporting automation"
+            ],
+            "typical_kpis": [
+              "Financial closing cycle time",
+              "Financial processing cost"
+            ],
+            "potential_value_opportunities": [
+              "Reduced financial processing effort",
+              "Faster financial reporting"
+            ]
+          }
+        ]
+      },
+      {
+        "dimension_id": "VE-D06",
+        "name": "Risk, Compliance & Resilience",
+        "description": "Evaluates exposure to operational, financial, regulatory, cybersecurity, safety and business continuity risks.",
+        "analytical_focus": [
+          "Operational risk",
+          "Regulatory compliance",
+          "Cybersecurity",
+          "Safety",
+          "Business continuity",
+          "Supply chain risk",
+          "Financial and commercial risk"
+        ],
+        "subdimensions": [
+          {
+            "subdimension_id": "VE-D06-S01",
+            "name": "Operational Risk",
+            "description": "Risks affecting operational performance and continuity.",
+            "analytical_topics": [
+              "Operational failures",
+              "Process disruption"
+            ],
+            "typical_kpis": [
+              "Operational incident frequency",
+              "Incident severity"
+            ],
+            "potential_value_opportunities": [
+              "Reduced expected operational losses",
+              "Improved operational resilience"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D06-S02",
+            "name": "Regulatory & Compliance Management",
+            "description": "Ability to meet legal, regulatory and industry compliance requirements.",
+            "analytical_topics": [
+              "Regulatory violations",
+              "Audit findings"
+            ],
+            "typical_kpis": [
+              "Compliance violation rate",
+              "Audit finding closure time"
+            ],
+            "potential_value_opportunities": [
+              "Reduced compliance exposure",
+              "Improved compliance efficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D06-S03",
+            "name": "Cybersecurity & Information Security",
+            "description": "Protection against cyber threats and information compromise.",
+            "analytical_topics": [
+              "Cyber incidents",
+              "Information security vulnerabilities"
+            ],
+            "typical_kpis": [
+              "Mean Time to Detect",
+              "Mean Time to Respond"
+            ],
+            "potential_value_opportunities": [
+              "Reduced cybersecurity exposure",
+              "Improved security response"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D06-S04",
+            "name": "Safety & Environmental Risk",
+            "description": "Workplace safety and environmental exposure.",
+            "analytical_topics": [
+              "Safety incidents",
+              "Environmental incidents"
+            ],
+            "typical_kpis": [
+              "Safety incident rate",
+              "Environmental incident frequency"
+            ],
+            "potential_value_opportunities": [
+              "Reduced safety incidents",
+              "Reduced environmental exposure"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D06-S05",
+            "name": "Business Continuity",
+            "description": "Ability to maintain operations during unexpected disruptions.",
+            "analytical_topics": [
+              "Business interruption",
+              "Recovery planning"
+            ],
+            "typical_kpis": [
+              "Business interruption hours",
+              "Recovery Time Objective achievement"
+            ],
+            "potential_value_opportunities": [
+              "Reduced business interruption",
+              "Improved operational continuity"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D06-S06",
+            "name": "Supply Chain Risk",
+            "description": "Exposure to supplier and supply chain disruptions.",
+            "analytical_topics": [
+              "Supplier disruption",
+              "Supply chain dependency"
+            ],
+            "typical_kpis": [
+              "Supply chain disruption frequency",
+              "Supplier risk exposure"
+            ],
+            "potential_value_opportunities": [
+              "Reduced supply chain disruption",
+              "Improved supply chain resilience"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D06-S07",
+            "name": "Financial & Commercial Risk",
+            "description": "Financial losses and commercial exposure arising from business activities.",
+            "analytical_topics": [
+              "Contractual exposure",
+              "Financial loss exposure"
+            ],
+            "typical_kpis": [
+              "Expected financial loss",
+              "Commercial risk exposure"
+            ],
+            "potential_value_opportunities": [
+              "Reduced expected financial losses",
+              "Improved commercial risk management"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D06-S08",
+            "name": "Risk Monitoring & Control",
+            "description": "Ability to identify, monitor and manage risks.",
+            "analytical_topics": [
+              "Risk detection and response",
+              "Risk reporting and controls"
+            ],
+            "typical_kpis": [
+              "Risk detection time",
+              "Risk mitigation completion rate"
+            ],
+            "potential_value_opportunities": [
+              "Earlier risk identification",
+              "Improved risk control effectiveness"
+            ]
+          }
+        ]
+      },
+      {
+        "dimension_id": "VE-D07",
+        "name": "Sustainability & Environmental Performance",
+        "description": "Evaluates the efficiency and environmental impact of energy, water, materials and other natural resources.",
+        "analytical_focus": [
+          "Energy efficiency",
+          "Carbon emissions",
+          "Water efficiency",
+          "Waste management",
+          "Environmental compliance",
+          "Sustainable operations",
+          "Resource conservation"
+        ],
+        "subdimensions": [
+          {
+            "subdimension_id": "VE-D07-S01",
+            "name": "Energy Efficiency",
+            "description": "Efficiency of energy consumption across business and operational activities.",
+            "analytical_topics": [
+              "Energy consumption",
+              "Energy intensity"
+            ],
+            "typical_kpis": [
+              "Energy consumption per unit of output",
+              "Energy cost per unit"
+            ],
+            "potential_value_opportunities": [
+              "Reduced energy expenditure",
+              "Improved energy efficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D07-S02",
+            "name": "Carbon & Greenhouse Gas Emissions",
+            "description": "Reduction and management of carbon and other greenhouse gas emissions.",
+            "analytical_topics": [
+              "Scope 1 and Scope 2 emissions",
+              "Relevant Scope 3 emissions"
+            ],
+            "typical_kpis": [
+              "CO2 equivalent emissions",
+              "Carbon intensity"
+            ],
+            "potential_value_opportunities": [
+              "Reduced greenhouse gas emissions",
+              "Improved carbon performance"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D07-S03",
+            "name": "Water Resource Efficiency",
+            "description": "Efficiency of water consumption and management.",
+            "analytical_topics": [
+              "Water consumption",
+              "Water losses and reuse"
+            ],
+            "typical_kpis": [
+              "Water consumption per unit",
+              "Water reuse rate"
+            ],
+            "potential_value_opportunities": [
+              "Reduced water consumption",
+              "Improved water efficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D07-S04",
+            "name": "Waste & Circular Resource Management",
+            "description": "Waste reduction, material reuse and recycling.",
+            "analytical_topics": [
+              "Waste generation",
+              "Material recycling"
+            ],
+            "typical_kpis": [
+              "Waste generation per unit",
+              "Recycling rate"
+            ],
+            "potential_value_opportunities": [
+              "Reduced waste disposal costs",
+              "Improved material circularity"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D07-S05",
+            "name": "Environmental Compliance",
+            "description": "Compliance with environmental laws, standards and requirements.",
+            "analytical_topics": [
+              "Environmental compliance",
+              "Environmental reporting"
+            ],
+            "typical_kpis": [
+              "Environmental compliance rate",
+              "Environmental incident frequency"
+            ],
+            "potential_value_opportunities": [
+              "Improved environmental compliance",
+              "Reduced environmental exposure"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D07-S06",
+            "name": "Sustainable Operations",
+            "description": "Integration of sustainability principles into operational processes.",
+            "analytical_topics": [
+              "Sustainable operating practices",
+              "Renewable energy utilization"
+            ],
+            "typical_kpis": [
+              "Renewable energy percentage",
+              "Sustainable operations coverage"
+            ],
+            "potential_value_opportunities": [
+              "Improved sustainability performance",
+              "Reduced resource intensity"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D07-S07",
+            "name": "Resource Conservation",
+            "description": "Conservation and efficient use of natural and material resources.",
+            "analytical_topics": [
+              "Natural resource consumption",
+              "Material conservation"
+            ],
+            "typical_kpis": [
+              "Resource consumption per unit",
+              "Material recovery rate"
+            ],
+            "potential_value_opportunities": [
+              "Reduced resource consumption",
+              "Improved resource productivity"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D07-S08",
+            "name": "Environmental Monitoring & Reporting",
+            "description": "Monitoring, measurement and reporting of environmental performance.",
+            "analytical_topics": [
+              "Environmental monitoring",
+              "Environmental data reporting"
+            ],
+            "typical_kpis": [
+              "Environmental data coverage",
+              "Environmental reporting cycle time"
+            ],
+            "potential_value_opportunities": [
+              "Improved environmental visibility",
+              "More efficient sustainability reporting"
+            ]
+          }
+        ]
+      },
+      {
+        "dimension_id": "VE-D08",
+        "name": "Strategic & Organizational Performance",
+        "description": "Evaluates the organization's ability to execute strategy, make effective decisions, coordinate resources, develop workforce capabilities and improve organizational effectiveness.",
+        "analytical_focus": [
+          "Strategic execution",
+          "Management decision-making",
+          "Organizational productivity",
+          "Workforce capability",
+          "Collaboration",
+          "Information visibility",
+          "Innovation and agility",
+          "Governance"
+        ],
+        "subdimensions": [
+          {
+            "subdimension_id": "VE-D08-S01",
+            "name": "Strategic Execution",
+            "description": "Effectiveness of translating business strategy into measurable outcomes.",
+            "analytical_topics": [
+              "Strategic initiative execution",
+              "Strategic target alignment"
+            ],
+            "typical_kpis": [
+              "Strategic initiative completion rate",
+              "Strategic target achievement"
+            ],
+            "potential_value_opportunities": [
+              "Improved strategic execution",
+              "Better alignment of business initiatives"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D08-S02",
+            "name": "Management Decision-Making",
+            "description": "Quality, timeliness and effectiveness of management decisions.",
+            "analytical_topics": [
+              "Decision-making cycle time",
+              "Management information quality"
+            ],
+            "typical_kpis": [
+              "Decision cycle time",
+              "Decision effectiveness"
+            ],
+            "potential_value_opportunities": [
+              "Faster management decisions",
+              "Improved decision quality"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D08-S03",
+            "name": "Organizational Productivity",
+            "description": "Productivity of organizational structures, departments and functions.",
+            "analytical_topics": [
+              "Departmental productivity",
+              "Organizational process efficiency"
+            ],
+            "typical_kpis": [
+              "Workforce productivity",
+              "Organizational operating cost"
+            ],
+            "potential_value_opportunities": [
+              "Improved organizational productivity",
+              "Reduced organizational inefficiency"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D08-S04",
+            "name": "Workforce Productivity & Capability",
+            "description": "Workforce effectiveness, skills, competencies and capabilities.",
+            "analytical_topics": [
+              "Employee capability",
+              "Training and competency development"
+            ],
+            "typical_kpis": [
+              "Training and competency attainment",
+              "Employee utilization"
+            ],
+            "potential_value_opportunities": [
+              "Improved workforce capability",
+              "Higher workforce productivity"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D08-S05",
+            "name": "Organizational Collaboration",
+            "description": "Coordination and collaboration across teams, departments and organizational functions.",
+            "analytical_topics": [
+              "Cross-functional coordination",
+              "Information handoff delays"
+            ],
+            "typical_kpis": [
+              "Cross-functional process efficiency",
+              "Collaboration cycle time"
+            ],
+            "potential_value_opportunities": [
+              "Improved cross-functional collaboration",
+              "Reduced organizational coordination delays"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D08-S06",
+            "name": "Information & Decision Visibility",
+            "description": "Availability, accessibility and quality of information used for business decisions.",
+            "analytical_topics": [
+              "Management reporting",
+              "Information accessibility"
+            ],
+            "typical_kpis": [
+              "Management reporting cycle time",
+              "Information availability"
+            ],
+            "potential_value_opportunities": [
+              "Improved information visibility",
+              "Faster access to decision-critical information"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D08-S07",
+            "name": "Innovation & Organizational Agility",
+            "description": "Ability to innovate, adapt and respond effectively to changing business conditions.",
+            "analytical_topics": [
+              "Innovation cycle time",
+              "Organizational change responsiveness"
+            ],
+            "typical_kpis": [
+              "Innovation cycle time",
+              "Change adoption rate"
+            ],
+            "potential_value_opportunities": [
+              "Improved organizational agility",
+              "Faster innovation and adaptation"
+            ]
+          },
+          {
+            "subdimension_id": "VE-D08-S08",
+            "name": "Governance & Performance Management",
+            "description": "Effectiveness of management governance, accountability and performance controls.",
+            "analytical_topics": [
+              "Performance governance",
+              "Management control effectiveness"
+            ],
+            "typical_kpis": [
+              "Performance target achievement",
+              "Governance review completion rate"
+            ],
+            "potential_value_opportunities": [
+              "Improved performance management",
+              "Stronger organizational accountability"
+            ]
+          }
+        ]
+      }
+    ],
+    "framework_rules": {
+      "relationship_rules": [
+        "One dimension may contain multiple subdimensions.",
+        "One business problem may be associated with multiple dimensions.",
+        "One dimension may be associated with multiple business problems.",
+        "One operational improvement may influence multiple dimensions.",
+        "One value driver may contribute to multiple dimensions.",
+        "Dimension and value driver taxonomies must remain separate.",
+        "Customer-specific relationships must be established through project-level analysis.",
+        "Potential value opportunities must not be treated as validated benefits."
+      ],
+      "contextual_intelligence_rules": [
+        "Dimensions are universal and independent of customer business segment.",
+        "Segment intelligence contextualizes business processes and KPIs.",
+        "Revenue motion intelligence contextualizes commercial objectives.",
+        "Solution category intelligence contextualizes solution capabilities.",
+        "Cross-dimensional intelligence supports related analytical discovery.",
+        "Contextual associations are recommendations rather than mandatory mappings.",
+        "Customer evidence takes precedence over generic contextual assumptions."
+      ],
+      "evidence_rules": [
+        "A listed analytical topic does not establish a customer problem.",
+        "A listed KPI does not establish a performance gap.",
+        "Customer-specific conclusions must reference supporting evidence or be identified as hypotheses.",
+        "Customer-provided information and AI-generated assumptions must remain distinguishable.",
+        "Baseline and target values must be established at project level.",
+        "AI-generated findings require appropriate user review and validation."
+      ],
+      "financial_boundaries": [
+        "Productivity improvements do not automatically constitute cash savings.",
+        "Increased revenue does not automatically constitute incremental profit.",
+        "Working capital release must not be counted as recurring annual savings.",
+        "Risk reduction must use defensible expected-loss assumptions.",
+        "Environmental improvements must not automatically be monetized.",
+        "Qualitative strategic improvements must not receive arbitrary financial values.",
+        "Financial benefit calculations must use the separate financial calculation rules and deterministic calculation engine.",
+        "Potential benefits must be reviewed for economic overlap and double counting."
+      ],
+      "ai_reasoning_constraints": [
+        "Use the framework as analytical guidance rather than a mandatory assessment checklist.",
+        "Recommend dimensions according to customer context and available evidence.",
+        "Explain why each dimension is recommended.",
+        "Identify relevant subdimensions and analytical topics.",
+        "Recommend KPIs appropriate to the identified business problem.",
+        "Generate additional context-specific topics when the standard guidance is insufficient.",
+        "Identify potentially overlooked dimensions when material.",
+        "Distinguish confirmed findings from hypotheses and assumptions.",
+        "Do not force all eight dimensions into a project assessment.",
+        "Do not infer financial benefits directly from dimensions or subdimensions.",
+        "Do not create fixed mappings between dimensions and value drivers.",
+        "Preserve user authority to modify the recommended assessment scope."
+      ],
+      "validation_rules": [
+        "All dimension IDs must be unique.",
+        "All subdimension IDs must be unique.",
+        "Every subdimension ID must belong to its parent dimension.",
+        "Every dimension must contain at least one subdimension.",
+        "Every subdimension must contain a name and description.",
+        "Analytical topics, KPIs and potential value opportunities must be arrays of descriptive strings.",
+        "The configuration must contain exactly eight primary dimensions.",
+        "The total number of subdimensions must equal 65.",
+        "Dimension references must use stable dimension IDs.",
+        "Subdimension references must use stable subdimension IDs.",
+        "No financial calculation logic may be embedded in this configuration."
+      ]
+    }
+  }
+}

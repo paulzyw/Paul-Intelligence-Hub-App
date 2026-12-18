@@ -1,0 +1,1223 @@
+
+{
+  "config_id": "financial_model_template",
+  "config_name": "RevOS Financial Model Template",
+  "config_type": "output_template",
+  "version": "1.0.0",
+  "schema_version": "1.0.0",
+  "status": "active",
+  "description": "Defines the standardized structure, data requirements, presentation rules and validation requirements for RevOS Value Engineering financial models.",
+  "metadata": {
+    "product": "RevOS Value Engineering",
+    "configuration_number": 13,
+    "template_category": "financial_model",
+    "template_purpose": "Structure and present project-specific financial models",
+    "design_principles": [
+      "single_source_of_financial_truth",
+      "evidence_based_financial_modeling",
+      "transparent_assumptions",
+      "deterministic_calculation",
+      "human_validation",
+      "financial_traceability",
+      "version_controlled_results",
+      "reusable_cross_industry_structure"
+    ],
+    "supported_period_frequencies": [
+      "annual",
+      "quarterly",
+      "monthly"
+    ],
+    "supported_scenarios": [
+      "conservative",
+      "base",
+      "upside"
+    ],
+    "supported_outputs": [
+      "in_app_financial_model",
+      "spreadsheet_export",
+      "pdf_export",
+      "document_export"
+    ],
+    "v1_scope": "A single primary financial model per VE project with structured assumptions, benefits, costs, cash flows, financial metrics, scenarios, sensitivity analysis and calculation history."
+  },
+  "dependencies": {
+    "required_configurations": [
+      {
+        "config_id": "financial_calculation_rules",
+        "version_requirement": "1.0.0",
+        "dependency_type": "calculation_methodology",
+        "description": "Defines authoritative financial formulas, conventions, calculation methods and validation rules."
+      },
+      {
+        "config_id": "value_driver_configuration",
+        "version_requirement": "1.0.0",
+        "dependency_type": "value_driver_reference",
+        "description": "Provides the approved value driver taxonomy and financial calculation method references."
+      },
+      {
+        "config_id": "ve_assessment_rules",
+        "version_requirement": "1.0.0",
+        "dependency_type": "assessment_data_reference",
+        "description": "Provides validated business problems, root causes, evidence, KPI and value hypothesis references."
+      },
+      {
+        "config_id": "ve_dimensions_framework",
+        "version_requirement": "1.0.0",
+        "dependency_type": "analytical_reference",
+        "description": "Provides the VE dimensions and subdimensions associated with financial benefit streams."
+      }
+    ],
+    "optional_configurations": [
+      {
+        "config_id": "business_case_template",
+        "version_requirement": "1.0.0",
+        "dependency_type": "downstream_output",
+        "description": "Consumes financial model data and authoritative calculation results for the executive business case."
+      }
+    ],
+    "runtime_services": [
+      {
+        "service_id": "ve_financial_calculation_engine",
+        "service_type": "deterministic_typescript_service",
+        "responsibility": "Execute all authoritative financial calculations."
+      },
+      {
+        "service_id": "ve_project_data_service",
+        "service_type": "backend_data_service",
+        "responsibility": "Retrieve project-specific evidence, assumptions, benefits, costs and financial model records."
+      },
+      {
+        "service_id": "ve_configuration_service",
+        "service_type": "backend_configuration_service",
+        "responsibility": "Load and validate the approved financial model template and its dependencies."
+      }
+    ],
+    "dependency_rules": [
+      "The financial model template must not duplicate financial calculation formulas.",
+      "The financial calculation rules configuration is the authoritative source of calculation methodology.",
+      "The value driver configuration is the authoritative source of value driver classification.",
+      "The business case template consumes financial model results and must not independently calculate financial metrics.",
+      "Configuration versions used by a calculation run must be preserved."
+    ]
+  },
+  "content": {
+    "template_definition": {
+      "template_id": "VE-FINANCIAL-MODEL-V1",
+      "template_name": "RevOS Standard Financial Model",
+      "template_description": "Universal financial model structure for quantifying customer value, investment, costs, cash flows and financial returns.",
+      "model_cardinality": {
+        "default_models_per_project": 1,
+        "allow_multiple_primary_models": false,
+        "allow_historical_calculation_runs": true
+      },
+      "model_statuses": [
+        "draft",
+        "in_progress",
+        "requires_review",
+        "validated",
+        "approved",
+        "stale",
+        "archived"
+      ],
+      "validation_statuses": [
+        "valid",
+        "valid_with_warnings",
+        "requires_review",
+        "invalid"
+      ],
+      "sections": [
+        {
+          "section_id": "FM-01",
+          "section_key": "model_configuration",
+          "section_name": "Financial Model Configuration",
+          "display_order": 1,
+          "purpose": "Define the identity, scope, currency, analysis period and calculation configuration of the financial model.",
+          "required": true,
+          "data_fields": [
+            {
+              "field_id": "model_id",
+              "field_type": "string",
+              "required": true
+            },
+            {
+              "field_id": "ve_project_id",
+              "field_type": "string",
+              "required": true
+            },
+            {
+              "field_id": "organization_id",
+              "field_type": "string",
+              "required": true
+            },
+            {
+              "field_id": "created_by_user_id",
+              "field_type": "string",
+              "required": true
+            },
+            {
+              "field_id": "model_name",
+              "field_type": "string",
+              "required": true
+            },
+            {
+              "field_id": "model_description",
+              "field_type": "string",
+              "required": false
+            },
+            {
+              "field_id": "model_version",
+              "field_type": "string",
+              "required": true
+            },
+            {
+              "field_id": "base_currency",
+              "field_type": "currency_code",
+              "required": true
+            },
+            {
+              "field_id": "analysis_start_date",
+              "field_type": "date",
+              "required": true
+            },
+            {
+              "field_id": "analysis_duration",
+              "field_type": "integer",
+              "required": true
+            },
+            {
+              "field_id": "analysis_period_frequency",
+              "field_type": "enum",
+              "required": true,
+              "allowed_values": [
+                "annual",
+                "quarterly",
+                "monthly"
+              ]
+            },
+            {
+              "field_id": "discount_rate",
+              "field_type": "percentage",
+              "required": true
+            },
+            {
+              "field_id": "discount_rate_source",
+              "field_type": "string",
+              "required": true
+            },
+            {
+              "field_id": "financial_calculation_rules_version",
+              "field_type": "string",
+              "required": true
+            },
+            {
+              "field_id": "financial_model_template_version",
+              "field_type": "string",
+              "required": true
+            },
+            {
+              "field_id": "model_status",
+              "field_type": "enum",
+              "required": true
+            },
+            {
+              "field_id": "current_calculation_run_id",
+              "field_type": "string",
+              "required": false
+            }
+          ],
+          "validation_rules": [
+            "The model must belong to a valid VE project.",
+            "The organization reference must match the project organization.",
+            "The analysis duration must be greater than zero.",
+            "The base currency must be explicitly specified.",
+            "The analysis period frequency must be supported.",
+            "The discount rate and its source must be recorded.",
+            "The calculation rules version must reference an active or explicitly pinned configuration version."
+          ]
+        },
+        {
+          "section_id": "FM-02",
+          "section_key": "assumptions_register",
+          "section_name": "Assumptions Register",
+          "display_order": 2,
+          "purpose": "Record and manage assumptions used in financial benefit, cost and cash-flow calculations.",
+          "required": true,
+          "data_object": "financial_assumption",
+          "data_fields": [
+            "assumption_id",
+            "assumption_name",
+            "description",
+            "assumption_category",
+            "value",
+            "unit",
+            "currency",
+            "applicable_period",
+            "related_benefit_stream_id",
+            "related_cost_stream_id",
+            "related_metric_id",
+            "source_type",
+            "source_reference",
+            "rationale",
+            "evidence_reference",
+            "confidence",
+            "sensitivity_importance",
+            "owner_user_id",
+            "validation_status",
+            "created_at",
+            "updated_at"
+          ],
+          "assumption_categories": [
+            "operational",
+            "financial",
+            "commercial",
+            "implementation",
+            "timing",
+            "adoption_and_utilization",
+            "benefit_realization",
+            "risk_and_probability",
+            "external_benchmark"
+          ],
+          "source_types": [
+            "customer_evidence",
+            "verified_operational_data",
+            "verified_financial_data",
+            "customer_approved_assumption",
+            "project_estimate",
+            "external_benchmark",
+            "ai_proposed_hypothesis"
+          ],
+          "validation_statuses": [
+            "proposed",
+            "requires_review",
+            "approved",
+            "rejected",
+            "superseded"
+          ],
+          "validation_rules": [
+            "Every material assumption must have an identifiable source type.",
+            "Material assumptions must have an owner or responsible reviewer.",
+            "AI-proposed assumptions must not automatically become approved inputs.",
+            "Material assumptions must be reviewed before an approved calculation run.",
+            "Changes to approved assumptions must trigger a new calculation run."
+          ]
+        },
+        {
+          "section_id": "FM-03",
+          "section_key": "baseline_and_forecast",
+          "section_name": "Baseline and Forecast",
+          "display_order": 3,
+          "purpose": "Organize current performance measurements and expected future-state KPI values used in benefit quantification.",
+          "required": true,
+          "data_object": "financial_kpi_baseline",
+          "data_fields": [
+            "baseline_record_id",
+            "kpi_id",
+            "kpi_name",
+            "kpi_definition",
+            "unit",
+            "directionality",
+            "baseline_value",
+            "baseline_start_date",
+            "baseline_end_date",
+            "baseline_measurement_period",
+            "forecast_value",
+            "forecast_start_date",
+            "forecast_end_date",
+            "forecast_measurement_period",
+            "forecast_type",
+            "data_source",
+            "evidence_reference",
+            "related_business_problem_id",
+            "related_value_driver_id",
+            "validation_status"
+          ],
+          "forecast_types": [
+            "customer_target",
+            "ai_proposed_target",
+            "approved_forecast",
+            "actual_future_result"
+          ],
+          "validation_rules": [
+            "Every baseline record must identify its KPI definition and unit.",
+            "Baseline and forecast values must use compatible units.",
+            "Measurement periods must be explicit.",
+            "Actual historical measurements must be distinguished from targets and forecasts.",
+            "A KPI baseline or target must not automatically be treated as a financial benefit."
+          ]
+        },
+        {
+          "section_id": "FM-04",
+          "section_key": "benefit_streams",
+          "section_name": "Financial Benefit Streams",
+          "display_order": 4,
+          "purpose": "Represent each independently quantifiable financial benefit as a traceable benefit stream.",
+          "required": true,
+          "data_object": "financial_benefit_stream",
+          "data_fields": [
+            "benefit_stream_id",
+            "benefit_name",
+            "benefit_description",
+            "benefit_type_id",
+            "business_problem_id",
+            "root_cause_id",
+            "solution_capability_id",
+            "operational_improvement_id",
+            "value_driver_id",
+            "ve_dimension_id",
+            "kpi_id",
+            "baseline_record_id",
+            "calculation_method_id",
+            "calculation_input_references",
+            "gross_potential_benefit",
+            "expected_benefit",
+            "risk_adjusted_benefit",
+            "currency",
+            "unit",
+            "benefit_recurrence_type",
+            "recurrence_frequency",
+            "realization_start_period",
+            "realization_duration",
+            "realization_profile_id",
+            "attribution_factor",
+            "evidence_references",
+            "assumption_references",
+            "confidence",
+            "validation_status",
+            "double_counting_review_status"
+          ],
+          "benefit_type_reference": "financial_calculation_rules.content.benefit_classification",
+          "benefit_recurrence_types": [
+            "one_time",
+            "recurring"
+          ],
+          "benefit_validation_statuses": [
+            "hypothesis",
+            "requires_evidence",
+            "ready_for_quantification",
+            "quantified",
+            "requires_review",
+            "approved",
+            "rejected",
+            "realized"
+          ],
+          "double_counting_review_statuses": [
+            "not_reviewed",
+            "no_overlap_identified",
+            "potential_overlap",
+            "overlap_confirmed",
+            "resolved"
+          ],
+          "benefit_treatment_rules": [
+            {
+              "benefit_type_id": "BT-01",
+              "benefit_name": "Recurring Cost Savings",
+              "treatment": "Represent recurring verified reductions in operating expenditure."
+            },
+            {
+              "benefit_type_id": "BT-02",
+              "benefit_name": "Cost Avoidance",
+              "treatment": "Represent defensible expenditure that would otherwise have occurred."
+            },
+            {
+              "benefit_type_id": "BT-03",
+              "benefit_name": "Incremental Revenue",
+              "treatment": "Represent additional revenue separately from contribution margin or profit."
+            },
+            {
+              "benefit_type_id": "BT-04",
+              "benefit_name": "Incremental Contribution Margin",
+              "treatment": "Represent incremental revenue after the applicable variable costs."
+            },
+            {
+              "benefit_type_id": "BT-05",
+              "benefit_name": "Productivity-Capacity Benefit",
+              "treatment": "Represent released capacity separately from cash savings unless an actual economic conversion is supported."
+            },
+            {
+              "benefit_type_id": "BT-06",
+              "benefit_name": "Working Capital Release",
+              "treatment": "Represent a one-time working capital cash-flow benefit unless a separate recurring financing benefit is substantiated."
+            },
+            {
+              "benefit_type_id": "BT-07",
+              "benefit_name": "Financing Cost Reduction",
+              "treatment": "Represent supported financing or carrying-cost reductions."
+            },
+            {
+              "benefit_type_id": "BT-08",
+              "benefit_name": "Expected Loss Reduction",
+              "treatment": "Use a defensible expected-loss methodology and explicit probability assumptions."
+            },
+            {
+              "benefit_type_id": "BT-09",
+              "benefit_name": "Capital Expenditure Avoidance",
+              "treatment": "Represent supported avoided capital expenditure in the relevant period."
+            },
+            {
+              "benefit_type_id": "BT-10",
+              "benefit_name": "Environmental Financial Benefit",
+              "treatment": "Monetize only when an approved and defensible financial mechanism exists."
+            },
+            {
+              "benefit_type_id": "BT-11",
+              "benefit_name": "Non-Financial Benefit",
+              "treatment": "Record qualitative value without automatically assigning a monetary amount."
+            }
+          ],
+          "validation_rules": [
+            "Every financial benefit stream must reference an approved benefit type.",
+            "Every financial benefit stream must reference an approved calculation method.",
+            "Every material benefit must have evidence or explicitly identified assumptions.",
+            "Every benefit must be linked to a value driver.",
+            "Benefits must distinguish recurring and one-time treatment.",
+            "Working capital release must not be automatically repeated as recurring benefit.",
+            "Incremental revenue must not automatically be treated as contribution margin.",
+            "Productivity capacity must not automatically be treated as cash savings.",
+            "Potential double counting must be reviewed before approval.",
+            "The financial engine must calculate authoritative benefit amounts."
+          ]
+        },
+        {
+          "section_id": "FM-05",
+          "section_key": "investment_and_cost_streams",
+          "section_name": "Investment and Cost Streams",
+          "display_order": 5,
+          "purpose": "Organize initial investment and recurring costs associated with solution implementation and operation.",
+          "required": true,
+          "data_object": "financial_cost_stream",
+          "data_fields": [
+            "cost_stream_id",
+            "cost_name",
+            "cost_description",
+            "cost_category",
+            "cost_timing_type",
+            "accounting_classification",
+            "amount",
+            "currency",
+            "unit",
+            "applicable_period",
+            "start_period",
+            "duration",
+            "recurrence_frequency",
+            "related_solution_component_id",
+            "evidence_reference",
+            "assumption_references",
+            "validation_status"
+          ],
+          "cost_timing_types": [
+            "initial",
+            "recurring"
+          ],
+          "accounting_classifications": [
+            "capex",
+            "opex",
+            "unclassified"
+          ],
+          "initial_cost_categories": [
+            "software_implementation",
+            "hardware_and_equipment",
+            "implementation_services",
+            "integration",
+            "data_migration",
+            "customization",
+            "professional_services",
+            "training_and_change_management",
+            "internal_project_resources",
+            "infrastructure",
+            "other"
+          ],
+          "recurring_cost_categories": [
+            "software_subscription_or_licensing",
+            "maintenance_and_support",
+            "cloud_infrastructure",
+            "managed_services",
+            "internal_operating_resources",
+            "data_and_integration_services",
+            "ongoing_training",
+            "other"
+          ],
+          "validation_rules": [
+            "Initial and recurring costs must be separately classified.",
+            "All material costs must have an identifiable amount or an explicit missing-input status.",
+            "Recurring costs must specify their start period and duration.",
+            "Internal customer resources must be considered where material.",
+            "All costs must use the model currency or an approved currency conversion.",
+            "The financial engine must calculate authoritative total costs and TCO."
+          ]
+        },
+        {
+          "section_id": "FM-06",
+          "section_key": "benefit_realization_schedule",
+          "section_name": "Benefit Realization Schedule",
+          "display_order": 6,
+          "purpose": "Define when and how each benefit stream is expected to materialize over the analysis period.",
+          "required": true,
+          "data_object": "benefit_realization_schedule",
+          "data_fields": [
+            "realization_profile_id",
+            "benefit_stream_id",
+            "realization_start_period",
+            "full_run_rate_benefit",
+            "ramp_up_profile",
+            "period_realization_percentages",
+            "active_duration",
+            "full_realization_period",
+            "expiration_period",
+            "decline_profile",
+            "implementation_dependency_references",
+            "validation_status"
+          ],
+          "default_realization_profile": {
+            "profile_id": "user_defined",
+            "is_default_assumption": false,
+            "description": "Illustrative realization profile only. The project user must confirm or modify the values.",
+            "period_frequency": "annual",
+            "periods": [
+              {
+                "period": 1,
+                "realization_percentage": 25
+              },
+              {
+                "period": 2,
+                "realization_percentage": 65
+              },
+              {
+                "period": 3,
+                "realization_percentage": 90
+              },
+              {
+                "period": 4,
+                "realization_percentage": 100
+              }
+            ]
+          },
+          "realization_rules": [
+            "Each benefit stream must have an explicit realization start period.",
+            "Realization percentages must be between zero and one hundred.",
+            "The financial engine must account for the active duration within each period.",
+            "One-time benefits must be recognized only in their expected realization period.",
+            "Recurring benefits must follow their approved realization profile and duration.",
+            "Illustrative realization profiles must not be treated as approved customer assumptions."
+          ]
+        },
+        {
+          "section_id": "FM-07",
+          "section_key": "periodic_cash_flow",
+          "section_name": "Periodic Cash Flow",
+          "display_order": 7,
+          "purpose": "Present the periodic financial effects of approved benefit and cost streams.",
+          "required": true,
+          "data_object": "financial_cash_flow",
+          "data_fields": [
+            "cash_flow_record_id",
+            "calculation_run_id",
+            "period_index",
+            "period_label",
+            "period_start_date",
+            "period_end_date",
+            "total_benefits",
+            "initial_investment",
+            "recurring_costs",
+            "total_costs",
+            "net_cash_flow",
+            "cumulative_cash_flow",
+            "discount_rate_per_period",
+            "discount_factor",
+            "discounted_net_cash_flow",
+            "currency"
+          ],
+          "cash_flow_components": [
+            "initial_investment",
+            "recurring_costs",
+            "gross_financial_benefits",
+            "total_benefits",
+            "total_costs",
+            "net_cash_flow",
+            "cumulative_cash_flow",
+            "discounted_net_cash_flow"
+          ],
+          "calculation_authority": "ve_financial_calculation_engine",
+          "reconciliation_rules": [
+            "Total benefits must reconcile to included benefit streams.",
+            "Total costs must reconcile to included cost streams.",
+            "Net cash flow must reconcile to total benefits minus total costs.",
+            "Cumulative cash flow must reconcile to cumulative net cash flow.",
+            "Discounted cash flow must use the approved discount rate and period convention.",
+            "All financial metrics must use the same underlying cash-flow schedule."
+          ]
+        },
+        {
+          "section_id": "FM-08",
+          "section_key": "financial_metrics",
+          "section_name": "Financial Metrics",
+          "display_order": 8,
+          "purpose": "Present the authoritative financial results produced by the deterministic calculation engine.",
+          "required": true,
+          "data_object": "financial_calculation_result",
+          "metrics": [
+            {
+              "metric_id": "TOTAL_BENEFITS",
+              "metric_name": "Total Benefits",
+              "unit": "currency",
+              "calculation_authority": "ve_financial_calculation_engine",
+              "display": true
+            },
+            {
+              "metric_id": "TOTAL_COSTS",
+              "metric_name": "Total Costs",
+              "unit": "currency",
+              "calculation_authority": "ve_financial_calculation_engine",
+              "display": true
+            },
+            {
+              "metric_id": "NET_FINANCIAL_BENEFIT",
+              "metric_name": "Net Financial Benefit",
+              "unit": "currency",
+              "calculation_authority": "ve_financial_calculation_engine",
+              "display": true
+            },
+            {
+              "metric_id": "ROI",
+              "metric_name": "Return on Investment",
+              "unit": "percentage",
+              "calculation_authority": "ve_financial_calculation_engine",
+              "display": true
+            },
+            {
+              "metric_id": "NPV",
+              "metric_name": "Net Present Value",
+              "unit": "currency",
+              "calculation_authority": "ve_financial_calculation_engine",
+              "display": true
+            },
+            {
+              "metric_id": "IRR",
+              "metric_name": "Internal Rate of Return",
+              "unit": "percentage",
+              "calculation_authority": "ve_financial_calculation_engine",
+              "display": true
+            },
+            {
+              "metric_id": "SIMPLE_PAYBACK",
+              "metric_name": "Simple Payback Period",
+              "unit": "period",
+              "calculation_authority": "ve_financial_calculation_engine",
+              "display": true
+            },
+            {
+              "metric_id": "DISCOUNTED_PAYBACK",
+              "metric_name": "Discounted Payback Period",
+              "unit": "period",
+              "calculation_authority": "ve_financial_calculation_engine",
+              "display": true,
+              "conditional": true
+            },
+            {
+              "metric_id": "TCO",
+              "metric_name": "Total Cost of Ownership",
+              "unit": "currency",
+              "calculation_authority": "ve_financial_calculation_engine",
+              "display": true
+            },
+            {
+              "metric_id": "BCR",
+              "metric_name": "Benefit-Cost Ratio",
+              "unit": "ratio",
+              "calculation_authority": "ve_financial_calculation_engine",
+              "display": true,
+              "conditional": true
+            }
+          ],
+          "result_fields": [
+            "metric_id",
+            "metric_name",
+            "calculated_value",
+            "unit",
+            "currency",
+            "analysis_period",
+            "calculation_run_id",
+            "calculation_status",
+            "calculation_method_reference",
+            "relevant_assumption_references"
+          ],
+          "display_rules": [
+            "Every financial metric must identify its analysis period.",
+            "ROI must not be presented as NPV.",
+            "Net Financial Benefit must not be presented as NPV.",
+            "Total undiscounted TCO must be distinguished from present value of costs.",
+            "Simple Payback must be distinguished from Discounted Payback.",
+            "Incremental revenue must be distinguished from contribution margin.",
+            "Metrics that cannot be reliably calculated must be marked unavailable.",
+            "Payback not achieved within the analysis period must not be extrapolated."
+          ]
+        },
+        {
+          "section_id": "FM-09",
+          "section_key": "scenario_analysis",
+          "section_name": "Scenario Analysis",
+          "display_order": 9,
+          "purpose": "Evaluate alternative financial outcomes using explicitly defined scenario assumptions.",
+          "required": true,
+          "data_object": "financial_scenario",
+          "scenario_definitions": [
+            {
+              "scenario_id": "conservative",
+              "scenario_name": "Conservative",
+              "description": "Represents a cautious outcome based on explicitly approved conservative assumptions.",
+              "is_primary": false
+            },
+            {
+              "scenario_id": "base",
+              "scenario_name": "Base",
+              "description": "Represents the primary approved financial model assumptions.",
+              "is_primary": true
+            },
+            {
+              "scenario_id": "upside",
+              "scenario_name": "Upside",
+              "description": "Represents a favorable outcome based on explicitly approved upside assumptions.",
+              "is_primary": false
+            }
+          ],
+          "scenario_fields": [
+            "scenario_id",
+            "scenario_name",
+            "scenario_description",
+            "assumption_overrides",
+            "benefit_stream_overrides",
+            "cost_stream_overrides",
+            "implementation_timing_overrides",
+            "calculation_run_id",
+            "financial_metric_results",
+            "validation_status"
+          ],
+          "supported_scenario_variables": [
+            "benefit_realization",
+            "implementation_cost",
+            "recurring_cost",
+            "implementation_timing",
+            "adoption_and_utilization",
+            "discount_rate"
+          ],
+          "scenario_rules": [
+            "The base scenario is the primary model view.",
+            "Every scenario must identify its assumptions and overrides.",
+            "Scenario calculations must use the deterministic financial engine.",
+            "Scenario analysis must not silently overwrite the base model.",
+            "Scenario results must reference their calculation runs.",
+            "Scenario assumptions must remain distinguishable from verified customer evidence."
+          ]
+        },
+        {
+          "section_id": "FM-10",
+          "section_key": "sensitivity_analysis",
+          "section_name": "Sensitivity Analysis",
+          "display_order": 10,
+          "purpose": "Identify the financial assumptions that have the greatest influence on modeled results.",
+          "required": true,
+          "data_object": "financial_sensitivity",
+          "supported_variables": [
+            {
+              "variable_id": "benefit_realization",
+              "variable_name": "Benefit Realization",
+              "unit": "percentage"
+            },
+            {
+              "variable_id": "implementation_cost",
+              "variable_name": "Implementation Cost",
+              "unit": "currency"
+            },
+            {
+              "variable_id": "recurring_cost",
+              "variable_name": "Recurring Cost",
+              "unit": "currency"
+            },
+            {
+              "variable_id": "implementation_timing",
+              "variable_name": "Implementation Timing",
+              "unit": "period"
+            },
+            {
+              "variable_id": "discount_rate",
+              "variable_name": "Discount Rate",
+              "unit": "percentage"
+            }
+          ],
+          "sensitivity_fields": [
+            "sensitivity_id",
+            "variable_id",
+            "base_value",
+            "alternative_value",
+            "alternative_range",
+            "affected_metric_ids",
+            "calculation_run_id",
+            "result_comparison",
+            "interpretation",
+            "validation_status"
+          ],
+          "sensitivity_rules": [
+            "Sensitivity analysis must use explicit alternative input values.",
+            "Each sensitivity result must reference its calculation run.",
+            "The base model must remain unchanged by sensitivity testing.",
+            "The most influential assumptions should be identified for user review.",
+            "V1 does not require Monte Carlo simulation or complex probabilistic forecasting."
+          ]
+        },
+        {
+          "section_id": "FM-11",
+          "section_key": "validation_and_reconciliation",
+          "section_name": "Validation and Reconciliation",
+          "display_order": 11,
+          "purpose": "Ensure that financial model inputs, calculations and outputs are complete, consistent and traceable.",
+          "required": true,
+          "validation_categories": [
+            {
+              "category_id": "project_integrity",
+              "rules": [
+                "valid_project_reference",
+                "valid_organization_reference",
+                "valid_model_reference"
+              ]
+            },
+            {
+              "category_id": "input_integrity",
+              "rules": [
+                "currency_consistency",
+                "period_consistency",
+                "valid_benefit_classification",
+                "valid_calculation_method",
+                "baseline_or_approved_input_reference",
+                "assumption_validation"
+              ]
+            },
+            {
+              "category_id": "benefit_and_cost_integrity",
+              "rules": [
+                "one_time_benefit_not_repeated",
+                "recurring_benefit_duration_valid",
+                "cost_stream_period_valid",
+                "double_counting_reviewed",
+                "benefit_source_traceability",
+                "cost_source_traceability"
+              ]
+            },
+            {
+              "category_id": "calculation_integrity",
+              "rules": [
+                "benefit_reconciliation",
+                "cost_reconciliation",
+                "net_cash_flow_reconciliation",
+                "cumulative_cash_flow_reconciliation",
+                "financial_metric_period_consistency",
+                "calculation_run_consistency"
+              ]
+            },
+            {
+              "category_id": "version_integrity",
+              "rules": [
+                "template_version_recorded",
+                "calculation_rules_version_recorded",
+                "input_snapshot_recorded",
+                "calculation_timestamp_recorded"
+              ]
+            }
+          ],
+          "validation_outcomes": [
+            "valid",
+            "valid_with_warnings",
+            "requires_review",
+            "invalid"
+          ],
+          "approval_rules": [
+            "An invalid calculation run must not be presented as an approved financial result.",
+            "Warnings must remain visible to the user.",
+            "Material assumptions require appropriate review.",
+            "Financial results must be traceable to their source inputs and calculation run."
+          ]
+        },
+        {
+          "section_id": "FM-12",
+          "section_key": "calculation_history",
+          "section_name": "Calculation History and Version Control",
+          "display_order": 12,
+          "purpose": "Preserve historical financial calculation runs and their input and configuration versions.",
+          "required": true,
+          "data_object": "financial_calculation_run",
+          "data_fields": [
+            "calculation_run_id",
+            "financial_model_id",
+            "model_version",
+            "input_snapshot_reference",
+            "financial_model_template_version",
+            "financial_calculation_rules_version",
+            "scenario_id",
+            "calculation_timestamp",
+            "initiated_by_user_id",
+            "validation_status",
+            "calculation_results_reference",
+            "warning_records",
+            "error_records",
+            "run_status"
+          ],
+          "run_statuses": [
+            "initiated",
+            "processing",
+            "completed",
+            "completed_with_warnings",
+            "failed",
+            "superseded"
+          ],
+          "versioning_rules": [
+            "Every new calculation must create a new calculation run.",
+            "Historical calculation results must not be overwritten.",
+            "Each run must preserve its input snapshot or equivalent immutable input version.",
+            "Each run must preserve the configuration versions used.",
+            "Changes to material model inputs must mark previous results as stale for current-model presentation.",
+            "Historical results must remain accessible for audit and comparison.",
+            "The Business Case must reference the exact calculation run used to generate its financial results."
+          ]
+        }
+      ]
+    },
+    "dashboard_definition": {
+      "dashboard_id": "VE-FM-DASHBOARD-V1",
+      "dashboard_name": "Financial Model Dashboard",
+      "description": "Executive and analytical overview of the selected financial model and calculation run.",
+      "data_source": "selected_calculation_run",
+      "kpi_cards": [
+        {
+          "card_id": "FM-KPI-01",
+          "metric_id": "ROI",
+          "display_name": "ROI",
+          "display_order": 1
+        },
+        {
+          "card_id": "FM-KPI-02",
+          "metric_id": "NPV",
+          "display_name": "NPV",
+          "display_order": 2
+        },
+        {
+          "card_id": "FM-KPI-03",
+          "metric_id": "SIMPLE_PAYBACK",
+          "display_name": "Payback",
+          "display_order": 3
+        },
+        {
+          "card_id": "FM-KPI-04",
+          "metric_id": "IRR",
+          "display_name": "IRR",
+          "display_order": 4
+        },
+        {
+          "card_id": "FM-KPI-05",
+          "metric_id": "TCO",
+          "display_name": "TCO",
+          "display_order": 5
+        },
+        {
+          "card_id": "FM-KPI-06",
+          "metric_id": "NET_FINANCIAL_BENEFIT",
+          "display_name": "Net Financial Benefit",
+          "display_order": 6
+        }
+      ],
+      "visualizations": [
+        {
+          "visualization_id": "FM-VIS-01",
+          "visualization_type": "value_driver_contribution",
+          "display_name": "Value Driver Contribution",
+          "purpose": "Show the contribution of individual financially quantified value drivers to total modeled benefits.",
+          "data_source": "calculation_run_benefit_results",
+          "display_rules": [
+            "Include only comparable financially quantified benefit streams.",
+            "Do not include non-financial benefits in monetary contribution totals.",
+            "Show benefit classification and calculation period where relevant."
+          ]
+        },
+        {
+          "visualization_id": "FM-VIS-02",
+          "visualization_type": "investment_vs_benefits",
+          "display_name": "Investment versus Benefits",
+          "purpose": "Compare investment, costs and benefits over the analysis period.",
+          "data_source": "periodic_cash_flow"
+        },
+        {
+          "visualization_id": "FM-VIS-03",
+          "visualization_type": "net_cash_flow",
+          "display_name": "Net Cash Flow",
+          "purpose": "Display net cash flow by financial period.",
+          "data_source": "periodic_cash_flow"
+        },
+        {
+          "visualization_id": "FM-VIS-04",
+          "visualization_type": "cumulative_cash_flow",
+          "display_name": "Cumulative Cash Flow",
+          "purpose": "Display cumulative cash flow and the payback point where achieved.",
+          "data_source": "periodic_cash_flow"
+        },
+        {
+          "visualization_id": "FM-VIS-05",
+          "visualization_type": "benefit_realization_timeline",
+          "display_name": "Benefit Realization Timeline",
+          "purpose": "Show the expected realization timing and ramp-up of individual benefit streams.",
+          "data_source": "benefit_realization_schedule"
+        }
+      ],
+      "dashboard_rules": [
+        "All dashboard metrics must originate from the selected calculation run.",
+        "The dashboard must display the analysis period.",
+        "The dashboard must display the calculation-run status.",
+        "Stale results must be clearly identified.",
+        "The dashboard must not calculate financial metrics independently."
+      ]
+    },
+    "export_definition": {
+      "supported_formats": [
+        "in_app",
+        "xlsx",
+        "pdf",
+        "document"
+      ],
+      "required_export_sections": [
+        "model_configuration",
+        "assumptions_register",
+        "baseline_and_forecast",
+        "benefit_streams",
+        "investment_and_cost_streams",
+        "benefit_realization_schedule",
+        "periodic_cash_flow",
+        "financial_metrics",
+        "scenario_analysis",
+        "sensitivity_analysis",
+        "validation_and_reconciliation",
+        "calculation_history"
+      ],
+      "export_metadata": [
+        "financial_model_id",
+        "ve_project_id",
+        "organization_id",
+        "model_version",
+        "calculation_run_id",
+        "financial_model_template_version",
+        "financial_calculation_rules_version",
+        "calculation_timestamp",
+        "base_currency",
+        "analysis_period",
+        "validation_status"
+      ],
+      "export_rules": [
+        "Exports must use a selected calculation run.",
+        "Exports must preserve the calculation-run reference.",
+        "Exports must identify the configuration versions used.",
+        "Exports must distinguish evidence from assumptions.",
+        "Exports must not present stale results as current approved results."
+      ]
+    },
+    "ai_reasoning_boundary": {
+      "gemini_responsibilities": [
+        "Identify financial inputs required for benefit quantification.",
+        "Recommend appropriate benefit classifications.",
+        "Identify assumptions and missing information.",
+        "Explain financial calculation methods in business language.",
+        "Identify potential double-counting risks.",
+        "Recommend scenario assumptions for user review.",
+        "Interpret calculation results produced by the financial engine.",
+        "Generate explanatory narratives for the financial model."
+      ],
+      "gemini_prohibited_responsibilities": [
+        "Generate authoritative ROI calculations.",
+        "Generate authoritative NPV calculations.",
+        "Generate authoritative IRR calculations.",
+        "Generate authoritative payback calculations.",
+        "Generate authoritative TCO calculations.",
+        "Modify approved financial inputs without user authorization.",
+        "Present unvalidated assumptions as verified customer evidence.",
+        "Invent missing financial figures."
+      ],
+      "calculation_authority": "ve_financial_calculation_engine",
+      "input_approval_authority": "authorized_project_user"
+    },
+    "business_case_integration": {
+      "downstream_configuration_id": "business_case_template",
+      "integration_principle": "The Financial Model and Business Case must use the same approved project data and financial calculation run.",
+      "shared_references": [
+        "ve_project_id",
+        "financial_model_id",
+        "calculation_run_id",
+        "benefit_stream_ids",
+        "cost_stream_ids",
+        "assumption_ids",
+        "financial_metric_results"
+      ],
+      "synchronization_rules": [
+        "The Business Case must retrieve financial results from the selected calculation run.",
+        "The Business Case must not independently calculate financial metrics.",
+        "A new calculation run must trigger a review of the associated Business Case.",
+        "A Business Case must preserve the calculation-run reference used for its generation.",
+        "Historical Business Cases must retain their original financial calculation references."
+      ]
+    },
+    "data_governance": {
+      "access_control": {
+        "inherit_existing_revos_access_architecture": true,
+        "organization_isolation_required": true,
+        "project_level_authorization_required": true,
+        "hierarchy_based_visibility_required": true,
+        "reuse_existing_uoams": true,
+        "reuse_existing_rls": true,
+        "required_reference_fields": [
+          "organization_id",
+          "created_by_user_id",
+          "ve_project_id"
+        ]
+      },
+      "data_integrity": {
+        "preserve_calculation_history": true,
+        "preserve_input_snapshots": true,
+        "preserve_configuration_versions": true,
+        "prevent_historical_result_overwrite": true,
+        "require_calculation_run_traceability": true
+      },
+      "configuration_management": {
+        "storage_recommendation": "git_repository",
+        "loading_method": "centralized_backend_configuration_service",
+        "validation_method": "development_and_deployment_validation",
+        "runtime_access": "backend_service",
+        "configuration_admin_ui_required_for_v1": false
+      }
+    },
+    "implementation_scope": {
+      "included_in_v1": [
+        "one_primary_financial_model_per_project",
+        "annual_quarterly_and_monthly_periods",
+        "assumptions_register",
+        "baseline_and_forecast",
+        "structured_benefit_streams",
+        "structured_cost_streams",
+        "benefit_realization_schedule",
+        "periodic_cash_flow",
+        "cumulative_cash_flow",
+        "authoritative_financial_metrics",
+        "conservative_base_and_upside_scenarios",
+        "basic_sensitivity_analysis",
+        "validation_and_reconciliation",
+        "calculation_history",
+        "financial_dashboard",
+        "financial_model_export"
+      ],
+      "excluded_from_v1": [
+        "multiple_competing_primary_models_per_project",
+        "complex_multi_entity_financial_consolidation",
+        "monte_carlo_simulation",
+        "advanced_probabilistic_forecasting",
+        "automatic_external_benchmark_ingestion",
+        "automated_currency_market_data_feeds",
+        "complex_tax_optimization",
+        "complex_accounting_standard_reporting",
+        "ai_authoritative_financial_calculation"
+      ],
+      "future_extension_rule": "Additional financial capabilities should be introduced only when justified by validated customer requirements and should preserve compatibility with the foundational financial calculation architecture."
+    }
+  }
+}
