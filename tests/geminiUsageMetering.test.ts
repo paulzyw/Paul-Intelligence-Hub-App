@@ -6,6 +6,8 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import * as esbuild from 'esbuild';
 import {
+  ENGINE_DISPLAY_LABELS,
+  TRACKED_REVOS_ENGINES,
   createEmptyGeminiUsageSnapshot,
   formatAiCreditCount,
   formatCompactTokenCount,
@@ -1402,3 +1404,61 @@ test('pipeline-assessment generate-revenue-intelligence uses strict gemini-3.1-f
   ]);
   assert.equal(failConfigs[2]?.thinkingConfig, undefined);
 });
+
+test('Value Engineering is registered in telemetry engine breakdown and global GeminiQuotaNoticeToast interceptor', async () => {
+  assert.ok(TRACKED_REVOS_ENGINES.includes('value-engineering'));
+  assert.equal(ENGINE_DISPLAY_LABELS['value-engineering'], 'Value Engineering');
+
+  const veRpmNotice = await parseEdgeQuotaBlockPayload(
+    'value-engineering',
+    {
+      quotaPayload: {
+        code: 'QUOTA_EXCEEDED',
+        limit_type: 'rpm',
+        used: 15,
+        limit: 15,
+        reset_at: '2026-12-04T09:06:00.000Z',
+        retry_after_seconds: 30,
+        message: 'RPM limit reached'
+      }
+    },
+    null,
+    new Date('2026-12-04T09:05:30Z')
+  );
+  assert.ok(veRpmNotice);
+  assert.equal(veRpmNotice.engine, 'value-engineering');
+  assert.equal(veRpmNotice.engineLabel, 'Value Engineering');
+  assert.equal(veRpmNotice.code, 'QUOTA_EXCEEDED');
+  assert.equal(veRpmNotice.limitType, 'rpm');
+  assert.equal(veRpmNotice.message, 'RPM limit reached');
+
+  // Non-Gemini ENT-005 quantity quota denial must NOT emit top-level QUOTA_EXCEEDED toast
+  const ent005Ignored = await parseEdgeQuotaBlockPayload(
+    'value-engineering',
+    {
+      quotaPayload: {
+        success: false,
+        error: { code: 'VE_QUOTA_EXCEEDED', message: 'Business case quantity limit reached.' }
+      }
+    },
+    null,
+    new Date('2026-12-04T09:05:30Z')
+  );
+  assert.equal(ent005Ignored, null);
+
+  // Migration 20261228_ve_efme_metering_fix.sql permits both value_engineering and value-engineering
+  const fixSql = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261228_ve_efme_metering_fix.sql'),
+    'utf8'
+  );
+  assert.match(fixSql, /value_engineering/);
+  assert.match(fixSql, /value-engineering/);
+
+  // geminiUsageService normalizes value_engineering logs into value-engineering bucket
+  const usageSvcSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/dashboard/services/geminiUsageService.ts'),
+    'utf8'
+  );
+  assert.match(usageSvcSrc, /rawEng === 'value_engineering' \? 'value-engineering' : rawEng/);
+});
+

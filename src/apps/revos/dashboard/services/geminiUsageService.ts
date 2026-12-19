@@ -487,7 +487,8 @@ export async function fetchMyGeminiUsageSnapshot(
 
     for (const row of logs) {
       if (row.counts_toward_quota === false) continue;
-      const eng = String(row.engine || '') as TrackedRevOSEngine;
+      const rawEng = String(row.engine || '');
+      const eng = (rawEng === 'value_engineering' ? 'value-engineering' : rawEng) as TrackedRevOSEngine;
       if (!engineMap.has(eng)) continue;
 
       const inTok = Math.max(0, Number(row.input_tokens || 0));

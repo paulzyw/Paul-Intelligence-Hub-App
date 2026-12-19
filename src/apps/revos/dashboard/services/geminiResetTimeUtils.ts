@@ -2,7 +2,8 @@ export const TRACKED_REVOS_ENGINES = [
   'gtmos-api',
   'lead-qualification',
   'pipeline-assessment',
-  'revenue-intelligence'
+  'revenue-intelligence',
+  'value-engineering'
 ] as const;
 
 export type TrackedRevOSEngine = (typeof TRACKED_REVOS_ENGINES)[number];
@@ -11,7 +12,8 @@ export const ENGINE_DISPLAY_LABELS: Record<TrackedRevOSEngine, string> = {
   'gtmos-api': 'GTMOS',
   'lead-qualification': 'Lead Qualification',
   'pipeline-assessment': 'Pipeline Assessment',
-  'revenue-intelligence': 'Revenue Intelligence'
+  'revenue-intelligence': 'Revenue Intelligence',
+  'value-engineering': 'Value Engineering'
 };
 
 export interface GeminiResetTimeInfo {

@@ -335,16 +335,16 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs flex flex-wrap items-start justify-between gap-4 print:hidden">
+      <div className="bg-bg-surface border border-border rounded-2xl p-6 flex flex-wrap items-start justify-between gap-4 print:hidden">
         <div className="space-y-1 max-w-2xl">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-600">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent">
             <Activity className="w-4 h-4" />
             Step 14 · Value Realization Plan, Telemetry & AI Insights
           </div>
-          <h2 className="text-xl font-bold text-slate-900">
+          <h2 className="text-xl font-bold text-text-primary">
             5-Phase Value Realization Roadmap & Telemetry Tracking
           </h2>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-text-secondary">
             Operationalize approved Business Case commitments across Baseline, Deploy, Adopt,
             Realize, and Optimize phases with ongoing Target vs. Actual KPI auditing.
           </p>
@@ -356,7 +356,7 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
               type="button"
               onClick={() => handleInitPlan()}
               disabled={creatingPlan}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
             >
               {creatingPlan ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
               Create Realization Plan
@@ -365,7 +365,7 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
             <button
               type="button"
               onClick={() => setActEditorOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Milestone / Activity
@@ -376,16 +376,16 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
             type="button"
             onClick={handleGenerateAiInsights}
             disabled={generatingAi12}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bg-primary border border-border text-text-primary text-xs font-semibold hover:border-accent/60 disabled:opacity-50 cursor-pointer"
           >
-            {generatingAi12 ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+            {generatingAi12 ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-300" />}
             VE-AI-12 Realization Insights
           </button>
 
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Export KPI CSV
@@ -394,7 +394,7 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
           <button
             type="button"
             onClick={handleExportFullPackageJson}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Full JSON
@@ -403,7 +403,7 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             Print
@@ -413,10 +413,10 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
             type="button"
             onClick={handleToggleStep14}
             disabled={updatingStep || !activePlan}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
               step14?.workflow_status === 'completed'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-white text-slate-700 border-slate-300 disabled:opacity-40'
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                : 'bg-bg-primary text-text-primary border-border hover:border-accent/40 disabled:opacity-40'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -432,14 +432,14 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
             (a.process_change_summary || '').includes(phase.title)
           ).length;
           return (
-            <div key={phase.id} className="bg-white border border-slate-200 rounded-xl p-4 space-y-1.5">
+            <div key={phase.id} className="bg-bg-surface border border-border rounded-2xl p-4 space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900">{phase.title}</span>
-                <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                <span className="text-xs font-bold text-text-primary">{phase.title}</span>
+                <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-bg-primary border border-border text-text-primary">
                   {count}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 leading-snug">{phase.focus}</p>
+              <p className="text-[11px] text-text-secondary leading-snug">{phase.focus}</p>
             </div>
           );
         })}
@@ -447,37 +447,37 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
 
       {/* VE-AI-12 Value Realization Insights & Adoptable 5-Phase Recommendations */}
       {activeInsights && (
-        <div className="bg-slate-900 text-white rounded-xl p-6 space-y-5 shadow-xs print:hidden">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+        <div className="bg-bg-surface border border-accent/30 rounded-2xl p-6 space-y-5 print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300">
               <Sparkles className="w-4 h-4" />
               VE-AI-12 · 5-Phase Realization Planner & Telemetry Variance Intelligence
             </div>
-            <span className="text-[11px] text-slate-400">Human confirmation required before committing milestones</span>
+            <span className="text-[11px] text-text-secondary">Human confirmation required before committing milestones</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             {activeInsights.realization_summary && (
-              <div className="bg-slate-800/80 border border-slate-700 rounded-lg p-3.5 space-y-1">
-                <div className="font-bold text-slate-200">Executive Realization Summary</div>
-                <p className="text-slate-300 leading-relaxed">{activeInsights.realization_summary}</p>
+              <div className="bg-bg-primary border border-border rounded-xl p-3.5 space-y-1">
+                <div className="font-bold text-text-primary">Executive Realization Summary</div>
+                <p className="text-text-secondary leading-relaxed">{activeInsights.realization_summary}</p>
               </div>
             )}
             {activeInsights.variance_assessment && (
-              <div className="bg-slate-800/80 border border-slate-700 rounded-lg p-3.5 space-y-1">
-                <div className="font-bold text-slate-200">Target vs. Actual Variance Diagnosis</div>
-                <p className="text-slate-300 leading-relaxed">{activeInsights.variance_assessment}</p>
+              <div className="bg-bg-primary border border-border rounded-xl p-3.5 space-y-1">
+                <div className="font-bold text-text-primary">Target vs. Actual Variance Diagnosis</div>
+                <p className="text-text-secondary leading-relaxed">{activeInsights.variance_assessment}</p>
               </div>
             )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             {(activeInsights.telemetry_alerts || []).length > 0 && (
-              <div className="bg-amber-950/50 border border-amber-800/60 rounded-lg p-3.5 space-y-1.5">
-                <div className="flex items-center gap-1.5 font-bold text-amber-300">
+              <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3.5 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="w-3.5 h-3.5" /> Telemetry Alerts
                 </div>
-                <ul className="list-disc list-inside text-amber-100/90 space-y-1">
+                <ul className="list-disc list-inside text-amber-900 dark:text-amber-100/90 space-y-1">
                   {activeInsights.telemetry_alerts?.map((alert, i) => (
                     <li key={i}>{alert}</li>
                   ))}
@@ -486,11 +486,11 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
             )}
 
             {(activeInsights.optimization_recommendations || []).length > 0 && (
-              <div className="bg-emerald-950/40 border border-emerald-800/60 rounded-lg p-3.5 space-y-1.5">
-                <div className="flex items-center gap-1.5 font-bold text-emerald-300">
+              <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3.5 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
                   <Lightbulb className="w-3.5 h-3.5" /> Optimization Recommendations
                 </div>
-                <ul className="list-disc list-inside text-emerald-100/90 space-y-1">
+                <ul className="list-disc list-inside text-emerald-900 dark:text-emerald-100/90 space-y-1">
                   {activeInsights.optimization_recommendations?.map((rec, i) => (
                     <li key={i}>{rec}</li>
                   ))}
@@ -501,33 +501,33 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
 
           {(activeInsights.recommended_activities || []).length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-bold text-slate-200">
+              <div className="text-xs font-bold text-text-primary">
                 Suggested 5-Phase Milestones ({activeInsights.recommended_activities?.length})
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {activeInsights.recommended_activities?.map((item, idx) => (
                   <div
                     key={idx}
-                    className="bg-slate-800 border border-slate-700 rounded-lg p-3.5 flex flex-col justify-between gap-2 text-xs"
+                    className="bg-bg-primary border border-border rounded-xl p-3.5 flex flex-col justify-between gap-2 text-xs"
                   >
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-semibold text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-accent/15 text-accent font-semibold text-[11px]">
                           {item.phase}
                         </span>
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[11px] text-text-secondary">
                           {item.suggested_owner_role} · {item.measurement_frequency}
                         </span>
                       </div>
-                      <div className="font-bold text-white">{item.activity_name}</div>
-                      <p className="text-slate-300 text-[11px] leading-snug">{item.activity_description}</p>
+                      <div className="font-bold text-text-primary">{item.activity_name}</div>
+                      <p className="text-text-secondary text-[11px] leading-snug">{item.activity_description}</p>
                     </div>
                     <div className="flex items-center justify-end">
                       <button
                         type="button"
                         onClick={() => handleAdoptSuggestedActivity(item, idx)}
                         disabled={adoptingIdx === idx}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
                       >
                         {adoptingIdx === idx ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
                         Adopt into Plan
@@ -543,11 +543,11 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
 
       {/* Recharts Target vs. Actual Realization Variance Chart */}
       {varianceChartData.length > 0 && (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-3">
+        <div className="bg-bg-surface border border-border rounded-2xl p-6 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Target vs. Actual Realization Variance Telemetry</h3>
-              <p className="text-xs text-slate-500">
+              <h3 className="text-sm font-bold text-text-primary">Target vs. Actual Realization Variance Telemetry</h3>
+              <p className="text-xs text-text-secondary">
                 Tracks periodic realized KPI / financial performance against committed targets
               </p>
             </div>
@@ -555,14 +555,24 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={varianceChartData} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="period" tick={{ fontSize: 11, fill: '#475569' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                <Tooltip />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
+                <XAxis dataKey="period" tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} stroke="var(--border-color)" />
+                <YAxis tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} stroke="var(--border-color)" />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                    borderRadius: '8px',
+                    fontSize: '12px'
+                  }}
+                  itemStyle={{ color: 'var(--text-primary)' }}
+                  labelStyle={{ color: 'var(--text-secondary)' }}
+                />
+                <Legend wrapperStyle={{ fontSize: 11, color: 'var(--text-secondary)' }} />
                 <Bar dataKey="Target" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Actual" fill="#4f46e5" radius={[4, 4, 0, 0]} />
-                <Line type="monotone" dataKey="Variance" stroke="#059669" strokeWidth={2} dot={{ r: 3 }} />
+                <Bar dataKey="Actual" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                <Line type="monotone" dataKey="Variance" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
               </ComposedChart>
             </ResponsiveContainer>
           </div>
@@ -573,27 +583,27 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
       {actEditorOpen && (
         <form
           onSubmit={handleCreateActivity}
-          className="bg-slate-50 border border-slate-200 rounded-xl p-6 space-y-4 print:hidden"
+          className="bg-bg-surface border border-border rounded-2xl p-6 space-y-4 print:hidden"
         >
-          <div className="text-sm font-semibold text-slate-900">New Realization Activity / Milestone</div>
+          <div className="text-sm font-semibold text-text-primary">New Realization Activity / Milestone</div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Activity / Milestone Name *</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">Activity / Milestone Name *</label>
               <input
                 type="text"
                 value={actName}
                 onChange={(e) => setActName(e.target.value)}
                 placeholder="e.g., Deploy centralized executive dashboard & verify baseline cadence"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary placeholder:text-text-secondary/60 focus:outline-none focus:border-accent"
                 required
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Realization Phase</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">Realization Phase</label>
               <select
                 value={actPhaseSummary}
                 onChange={(e) => setActPhaseSummary(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
               >
                 {VE_REALIZATION_PHASES.map((p) => (
                   <option key={p.id} value={p.title}>{p.title}</option>
@@ -604,30 +614,30 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Owner Name</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">Owner Name</label>
               <input
                 type="text"
                 value={actOwner}
                 onChange={(e) => setActOwner(e.target.value)}
                 placeholder="VP Operations"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary placeholder:text-text-secondary/60 focus:outline-none focus:border-accent"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">Due Date</label>
               <input
                 type="date"
                 value={actDueDate}
                 onChange={(e) => setActDueDate(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Linked Value Driver</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">Linked Value Driver</label>
               <select
                 value={actDriverId}
                 onChange={(e) => setActDriverId(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
               >
                 <option value="">-- Optional Driver --</option>
                 {valueDrivers.map((d) => (
@@ -638,11 +648,11 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">Status</label>
               <select
                 value={actStatus}
                 onChange={(e) => setActStatus(e.target.value as VERealizationActivityStatus)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
               >
                 <option value="planned">Planned</option>
                 <option value="in_progress">In Progress</option>
@@ -654,11 +664,12 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
           </div>
 
           <div className="flex items-center justify-between">
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-text-primary cursor-pointer">
               <input
                 type="checkbox"
                 checked={actMilestone}
                 onChange={(e) => setActMilestone(e.target.checked)}
+                className="accent-accent"
               />
               Executive Milestone Gate
             </label>
@@ -666,14 +677,14 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActEditorOpen(false)}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-600"
+                className="px-3.5 py-2 text-xs font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingAct}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
               >
                 {savingAct && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Save Activity
@@ -684,29 +695,29 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
       )}
 
       {/* Activities Table */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+      <div className="bg-bg-surface border border-border rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">
+            <h3 className="text-base font-semibold text-text-primary">
               {activePlan?.plan_name || 'Realization Milestones & Activities'}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-text-secondary">
               Track operational deployment milestones and record periodic actual vs target KPI telemetry
             </p>
           </div>
-          <span className="text-xs font-semibold text-slate-500 tabular-nums">
+          <span className="text-xs font-semibold text-text-secondary tabular-nums">
             {activities.length} activities · {measurements.length} measurements
           </span>
         </div>
 
         {activities.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
+          <div className="p-10 text-center text-sm text-text-secondary">
             {activePlan
               ? 'No realization activities scheduled yet. Click Add Milestone / Activity or VE-AI-12 Realization Insights above.'
               : 'Initialize the Value Realization Plan or run VE-AI-12 Insights to populate post-sale delivery milestones.'}
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-border">
             {activities.map((act) => {
               const actMeas = measurements.filter((m) => m.realization_activity_id === act.id);
               return (
@@ -714,20 +725,20 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        {act.milestone && <Flag className="w-3.5 h-3.5 text-amber-600" />}
-                        <span className="text-xs font-semibold text-indigo-600">
+                        {act.milestone && <Flag className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />}
+                        <span className="text-xs font-semibold text-accent">
                           {act.process_change_summary || 'Realization'}
                         </span>
-                        <span className="text-slate-300">·</span>
-                        <span className="text-sm font-bold text-slate-900">{act.activity_name}</span>
+                        <span className="text-text-secondary/50">·</span>
+                        <span className="text-sm font-bold text-text-primary">{act.activity_name}</span>
                       </div>
                       {act.activity_description && (
-                        <p className="text-xs text-slate-600">{act.activity_description}</p>
+                        <p className="text-xs text-text-secondary">{act.activity_description}</p>
                       )}
-                      <div className="text-xs text-slate-500 flex items-center gap-4">
+                      <div className="text-xs text-text-secondary flex items-center gap-4">
                         <span>Owner: {act.owner_name || 'Unassigned'}</span>
                         <span>Due: {act.due_date || 'TBD'}</span>
-                        <span className="capitalize font-medium text-slate-700">
+                        <span className="capitalize font-medium text-text-primary">
                           Status: {act.activity_status.replace('_', ' ')}
                         </span>
                       </div>
@@ -737,14 +748,14 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setMeasEditorActivityId(act.id)}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                        className="px-2.5 py-1.5 rounded-lg bg-bg-primary border border-border text-text-primary text-xs font-semibold hover:border-accent/60 cursor-pointer"
                       >
                         + Log Measurement
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteActivity(act.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded"
+                        className="p-1.5 text-text-secondary hover:text-rose-500 rounded hover:bg-rose-500/10 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -755,9 +766,9 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                   {measEditorActivityId === act.id && (
                     <form
                       onSubmit={handleSaveMeasurement}
-                      className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3"
+                      className="bg-bg-primary/60 border border-border rounded-xl p-4 space-y-3"
                     >
-                      <div className="text-xs font-semibold text-slate-800">
+                      <div className="text-xs font-semibold text-text-primary">
                         Record Actual vs Target Value ({act.activity_name})
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -766,13 +777,13 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                           value={measPeriod}
                           onChange={(e) => setMeasPeriod(e.target.value)}
                           placeholder="Period (e.g., Q1 2027)"
-                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                          className="px-2.5 py-1.5 text-xs border border-border rounded bg-bg-primary text-text-primary placeholder:text-text-secondary/60 focus:outline-none focus:border-accent"
                           required
                         />
                         <select
                           value={measKpiId}
                           onChange={(e) => setMeasKpiId(e.target.value)}
-                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                          className="px-2.5 py-1.5 text-xs border border-border rounded bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                         >
                           <option value="">-- Optional KPI --</option>
                           {kpis.map((k) => (
@@ -785,7 +796,7 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                           value={measTarget}
                           onChange={(e) => setMeasTarget(e.target.value)}
                           placeholder="Target Value"
-                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white font-mono"
+                          className="px-2.5 py-1.5 text-xs border border-border rounded bg-bg-primary text-text-primary font-mono focus:outline-none focus:border-accent"
                         />
                         <input
                           type="number"
@@ -793,7 +804,7 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                           value={measActual}
                           onChange={(e) => setMeasActual(e.target.value)}
                           placeholder="Actual Realized Value"
-                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white font-mono"
+                          className="px-2.5 py-1.5 text-xs border border-border rounded bg-bg-primary text-text-primary font-mono focus:outline-none focus:border-accent"
                         />
                       </div>
                       <div className="flex items-center justify-between gap-3">
@@ -802,19 +813,19 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                           value={measNotes}
                           onChange={(e) => setMeasNotes(e.target.value)}
                           placeholder="Verification notes or telemetry observations..."
-                          className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                          className="flex-1 px-2.5 py-1.5 text-xs border border-border rounded bg-bg-primary text-text-primary placeholder:text-text-secondary/60 focus:outline-none focus:border-accent"
                         />
                         <button
                           type="button"
                           onClick={() => setMeasEditorActivityId(null)}
-                          className="text-xs text-slate-500"
+                          className="text-xs text-text-secondary hover:text-text-primary cursor-pointer"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
                           disabled={savingMeas}
-                          className="px-3 py-1.5 rounded bg-emerald-600 text-white text-xs font-semibold"
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 cursor-pointer"
                         >
                           {savingMeas ? 'Saving...' : 'Save Reading'}
                         </button>
@@ -824,10 +835,10 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
 
                   {/* Recorded Measurements */}
                   {actMeas.length > 0 && (
-                    <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg overflow-hidden">
+                    <div className="bg-bg-primary/50 border border-border rounded-xl overflow-hidden">
                       <table className="w-full text-left text-xs">
                         <thead>
-                          <tr className="border-b border-slate-200 text-slate-500">
+                          <tr className="border-b border-border text-text-secondary">
                             <th className="py-1.5 px-3">Period</th>
                             <th className="py-1.5 px-3">KPI</th>
                             <th className="py-1.5 px-3 text-right">Target</th>
@@ -836,7 +847,7 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                             <th className="py-1.5 px-3">Notes</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-200/60">
+                        <tbody className="divide-y divide-border">
                           {actMeas.map((m) => {
                             const variance =
                               m.target_value != null && m.actual_value != null
@@ -844,26 +855,26 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                                 : null;
                             return (
                               <tr key={m.id}>
-                                <td className="py-1.5 px-3 font-medium text-slate-900">{m.measurement_period}</td>
-                                <td className="py-1.5 px-3 text-slate-600">
+                                <td className="py-1.5 px-3 font-medium text-text-primary">{m.measurement_period}</td>
+                                <td className="py-1.5 px-3 text-text-secondary">
                                   {(m.kpi_baseline_id && kpiMap.get(m.kpi_baseline_id)) || 'General'}
                                 </td>
-                                <td className="py-1.5 px-3 text-right font-mono">{m.target_value ?? '—'}</td>
-                                <td className="py-1.5 px-3 text-right font-mono font-semibold text-indigo-700">
+                                <td className="py-1.5 px-3 text-right font-mono text-text-primary">{m.target_value ?? '—'}</td>
+                                <td className="py-1.5 px-3 text-right font-mono font-semibold text-accent">
                                   {m.actual_value ?? '—'}
                                 </td>
                                 <td
                                   className={`py-1.5 px-3 text-right font-mono font-semibold ${
                                     variance == null
-                                      ? 'text-slate-400'
+                                      ? 'text-text-secondary'
                                       : variance >= 0
-                                      ? 'text-emerald-700'
-                                      : 'text-rose-600'
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : 'text-rose-600 dark:text-rose-400'
                                   }`}
                                 >
                                   {variance != null ? `${variance >= 0 ? '+' : ''}${variance}` : '—'}
                                 </td>
-                                <td className="py-1.5 px-3 text-slate-500">{m.measurement_notes}</td>
+                                <td className="py-1.5 px-3 text-text-secondary">{m.measurement_notes}</td>
                               </tr>
                             );
                           })}

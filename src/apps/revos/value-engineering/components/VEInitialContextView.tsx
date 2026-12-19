@@ -98,6 +98,13 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
     project.secondary_solution_category_ids || []
   );
 
+  const financialModel = detail.financial_model;
+  const isMonthlyModel = financialModel?.analysis_period_unit === 'month';
+  const currentAnnualHorizon = isMonthlyModel
+    ? 3
+    : Math.max(1, Math.min(20, Math.round(financialModel?.analysis_period_count || 3)));
+  const [analysisHorizonYears, setAnalysisHorizonYears] = useState<string>(String(currentAnnualHorizon));
+
   // Sub-panel tabs inside Step 1 for crisp single-level layout
   const [activeEditorTab, setActiveEditorTab] = useState<'overview' | 'segment' | 'motion' | 'solution'>('overview');
 
@@ -123,7 +130,8 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
     setCgmId(project.customer_growth_motion_id || 'not_yet_determined');
     setSolutionCategoryId(project.primary_solution_category_id || 'not_yet_determined');
     setSecondarySolutionCategoryIds(project.secondary_solution_category_ids || []);
-  }, [project]);
+    setAnalysisHorizonYears(String(currentAnnualHorizon));
+  }, [project, currentAnnualHorizon]);
 
   useEffect(() => {
     let active = true;
@@ -166,7 +174,14 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
     ]
   );
 
-  const hasUnsavedChanges = useMemo(
+  const parsedHorizonInput = Number(analysisHorizonYears);
+  const resolvedHorizonYears =
+    analysisHorizonYears.trim() !== '' && Number.isFinite(parsedHorizonInput)
+      ? Math.max(1, Math.min(20, Math.round(parsedHorizonInput)))
+      : currentAnnualHorizon;
+  const horizonChanged = !isMonthlyModel && resolvedHorizonYears !== currentAnnualHorizon;
+
+  const projectFieldsChanged = useMemo(
     () =>
       projectName !== project.project_name ||
       customerOrgName !== project.customer_organization_name ||
@@ -198,36 +213,70 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
     ]
   );
 
+  const hasUnsavedChanges = projectFieldsChanged || horizonChanged;
+
   const handleSaveContext = async () => {
     if (!projectName.trim() || !customerOrgName.trim()) {
       onError('Project Name and Customer Organization Name are required.');
       return;
     }
+    if (
+      !isMonthlyModel &&
+      (!Number.isInteger(parsedHorizonInput) || parsedHorizonInput < 1 || parsedHorizonInput > 20)
+    ) {
+      onError('Financial Analysis Horizon must be a whole number between 1 and 20 years.');
+      return;
+    }
     setSavingContext(true);
     try {
-      const res = await valueEngineeringService.updateProject(
-        {
-          ve_project_id: project.id,
-          project_name: projectName.trim(),
-          customer_organization_name: customerOrgName.trim(),
-          customer_organization_reference: customerOrgRef.trim() || null,
-          project_description: projectDescription.trim(),
-          project_objective: projectObjective.trim(),
-          customer_background: customerBackground.trim(),
-          customer_business_segment_id: segmentId,
-          secondary_segment_ids: secondarySegmentIds,
-          solution_engagement_motion_id: semId,
-          customer_growth_motion_id: cgmId,
-          primary_solution_category_id: solutionCategoryId,
-          secondary_solution_category_ids: secondarySolutionCategoryIds
-        },
-        { organizationId }
-      );
+      let newSnapshotVersion: number | null = null;
+      if (projectFieldsChanged) {
+        const res = await valueEngineeringService.updateProject(
+          {
+            ve_project_id: project.id,
+            project_name: projectName.trim(),
+            customer_organization_name: customerOrgName.trim(),
+            customer_organization_reference: customerOrgRef.trim() || null,
+            project_description: projectDescription.trim(),
+            project_objective: projectObjective.trim(),
+            customer_background: customerBackground.trim(),
+            customer_business_segment_id: segmentId,
+            secondary_segment_ids: secondarySegmentIds,
+            solution_engagement_motion_id: semId,
+            customer_growth_motion_id: cgmId,
+            primary_solution_category_id: solutionCategoryId,
+            secondary_solution_category_ids: secondarySolutionCategoryIds
+          },
+          { organizationId }
+        );
+        newSnapshotVersion = res.new_snapshot?.version_number ?? null;
+      }
+
+      if (horizonChanged) {
+        await valueEngineeringService.upsertFinancialModel(
+          {
+            ve_project_id: project.id,
+            model_name: financialModel?.model_name || `${projectName.trim()} Financial Model`,
+            reporting_currency: financialModel?.reporting_currency || 'USD',
+            analysis_period_count: resolvedHorizonYears,
+            analysis_period_unit: 'year',
+            annual_discount_rate: financialModel?.annual_discount_rate ?? 0.095,
+            cash_flow_timing: financialModel?.cash_flow_timing || 'end_of_period',
+            model_status: financialModel?.model_status || 'draft'
+          },
+          { organizationId }
+        );
+      }
+
       await onRefreshProject();
       onNotice(
-        res.new_snapshot
-          ? `Saved updates and created Context Snapshot v${res.new_snapshot.version_number}.`
-          : 'Project context changes saved.'
+        newSnapshotVersion
+          ? horizonChanged
+            ? `Saved updates, created Context Snapshot v${newSnapshotVersion}, and set Financial Horizon to ${resolvedHorizonYears} ${resolvedHorizonYears === 1 ? 'year' : 'years'}.`
+            : `Saved updates and created Context Snapshot v${newSnapshotVersion}.`
+          : horizonChanged
+            ? `Updated Financial Analysis Horizon to ${resolvedHorizonYears} ${resolvedHorizonYears === 1 ? 'year' : 'years'}.`
+            : 'Project context changes saved.'
       );
     } catch (err: any) {
       onError(err?.message || 'Failed to save project context changes.');
@@ -390,7 +439,7 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
         <div className="p-5">
           {activeEditorTab === 'overview' && (
             <div className="space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-semibold text-text-primary">
                     VE Project Name
@@ -426,6 +475,34 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
                     placeholder="Optional CRM account ID"
                     className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent"
                   />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="ve-step1-horizon-years" className="block text-xs font-semibold text-text-primary">
+                    Financial Analysis Horizon (Years)
+                  </label>
+                  {isMonthlyModel ? (
+                    <div className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary/60 text-xs font-mono tabular-nums text-text-secondary">
+                      {financialModel?.analysis_period_count} Months (Step 11)
+                    </div>
+                  ) : (
+                    <input
+                      id="ve-step1-horizon-years"
+                      type="number"
+                      min={1}
+                      max={20}
+                      step={1}
+                      value={analysisHorizonYears}
+                      onChange={(e) => setAnalysisHorizonYears(e.target.value)}
+                      onBlur={() => setAnalysisHorizonYears(String(resolvedHorizonYears))}
+                      className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-mono tabular-nums text-text-primary focus:outline-none focus:border-accent"
+                    />
+                  )}
+                  <p className="text-[11px] text-text-secondary">
+                    {isMonthlyModel
+                      ? 'Monthly granularity active; adjust in Step 11.'
+                      : '1–20 years (default: 3). Drives Step 10–13 period count.'}
+                  </p>
                 </div>
               </div>
 

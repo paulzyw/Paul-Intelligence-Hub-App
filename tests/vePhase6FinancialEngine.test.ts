@@ -1076,6 +1076,97 @@ test('Phase 6 UI helpers activate Steps 9–14 unlock metadata and next-action p
   assert.equal(computeRecommendedNextAction(baseDetail).targetSection, 'step_14');
 });
 
+test('Configurable financial analysis horizon (1-20 years, default 3) seeds model on create_project and sizes previews dynamically', async () => {
+  const { handler, db } = createPhase6Harness();
+
+  // 1. Default horizon = 3 years when omitted
+  const defaultRes = await callAction(handler, 'token-a', {
+    action: 'create_project',
+    project_name: 'Horizon Default 3Y Project',
+    customer_organization_name: 'Apex Logistics',
+  });
+  assert.equal(defaultRes.status, 201, `Expected 201 from create_project, got ${defaultRes.status}: ${JSON.stringify(defaultRes.json)}`);
+  assert.equal(defaultRes.json.data.financial_model.analysis_period_count, 3);
+  assert.equal(defaultRes.json.data.financial_model.analysis_period_unit, 'year');
+
+  // 2. Custom 5-year horizon during initialization
+  const fiveYearRes = await callAction(handler, 'token-a', {
+    action: 'create_project',
+    project_name: 'Horizon Custom 5Y Project',
+    customer_organization_name: 'Apex Logistics',
+    analysis_horizon_years: 5,
+  });
+  assert.equal(fiveYearRes.status, 201);
+  assert.equal(fiveYearRes.json.data.financial_model.analysis_period_count, 5);
+  const seededRow = db.ve_financial_models.find(
+    (m) => m.ve_project_id === fiveYearRes.json.data.project.id
+  );
+  assert.equal(seededRow?.analysis_period_count, 5);
+
+  // 3. Max boundary 20-year horizon accepted
+  const twentyYearRes = await callAction(handler, 'token-a', {
+    action: 'create_project',
+    project_name: 'Horizon Max 20Y Project',
+    customer_organization_name: 'Apex Logistics',
+    analysis_horizon_years: 20,
+  });
+  assert.equal(twentyYearRes.status, 201);
+  assert.equal(twentyYearRes.json.data.financial_model.analysis_period_count, 20);
+
+  // 4. Out-of-range or non-integer values rejected cleanly with 400 VE_VALIDATION_ERROR
+  for (const badHorizon of [0, -2, 21, 3.5, 'abc']) {
+    const errRes = await callAction(handler, 'token-a', {
+      action: 'create_project',
+      project_name: 'Invalid Horizon Project',
+      customer_organization_name: 'Apex Logistics',
+      analysis_horizon_years: badHorizon,
+    });
+    assert.equal(errRes.status, 400, `Expected 400 for analysis_horizon_years=${String(badHorizon)}`);
+    assert.equal(errRes.json.error.code, 'VE_VALIDATION_ERROR');
+  }
+
+  // 5. Client financial preview defaults to 3 years (Year 0 + Years 1..3 = 4 entries) and scales to N + 1
+  const sampleStream: any = {
+    id: 'bs-1',
+    is_active: true,
+    benefit_name: 'Ops Savings',
+    benefit_type: 'BT-01',
+    full_run_rate_value: 100000,
+    start_period: 1,
+    recurrence_type: 'recurring',
+  };
+  const previewDefault = computeClientFinancialPreview({
+    periodUnit: 'year',
+    discountRate: 0.095,
+    benefitStreams: [sampleStream],
+    costStreams: [],
+  });
+  assert.equal(previewDefault.metrics.analysis_period_count, 3);
+  assert.equal(previewDefault.cashFlow.length, 4);
+  assert.equal(previewDefault.metrics.total_gross_benefits, 300000);
+
+  const preview5 = computeClientFinancialPreview({
+    periodCount: 5,
+    periodUnit: 'year',
+    discountRate: 0.095,
+    benefitStreams: [sampleStream],
+    costStreams: [],
+  });
+  assert.equal(preview5.metrics.analysis_period_count, 5);
+  assert.equal(preview5.cashFlow.length, 6);
+  assert.equal(preview5.metrics.total_gross_benefits, 500000);
+
+  const previewClamped20 = computeClientFinancialPreview({
+    periodCount: 25,
+    periodUnit: 'year',
+    discountRate: 0.095,
+    benefitStreams: [sampleStream],
+    costStreams: [],
+  });
+  assert.equal(previewClamped20.metrics.analysis_period_count, 20);
+  assert.equal(previewClamped20.cashFlow.length, 21);
+});
+
 test('Phase 6 codebase contains zero prohibited sample fixture strings', () => {
   const prohibitedPattern = new RegExp('abc\\s+pharma' + 'ceutical|clinical\\s+trial', 'i');
   const filesToCheck = [

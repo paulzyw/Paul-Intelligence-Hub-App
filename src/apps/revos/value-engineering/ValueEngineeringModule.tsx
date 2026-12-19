@@ -514,7 +514,7 @@ export const ValueEngineeringModule: React.FC = () => {
           openingProjectId={openingProjectId}
         />
       ) : (
-        <div className="flex flex-col lg:flex-row gap-6 items-start">
+        <div className="flex flex-col gap-5 w-full">
           <VEWorkflowRail
             workflowSteps={activeProjectDetail.workflow_steps}
             activeSection={activeSection}
@@ -526,7 +526,7 @@ export const ValueEngineeringModule: React.FC = () => {
             }
           />
 
-          <div className="flex-1 min-w-0 w-full">
+          <div className="w-full min-w-0">
             {activeSection === 'overview' && (
               <VEProjectOverviewView
                 detail={activeProjectDetail}

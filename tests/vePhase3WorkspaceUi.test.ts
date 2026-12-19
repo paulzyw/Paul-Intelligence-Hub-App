@@ -123,6 +123,28 @@ test('buildCreateProjectPayload trims fields, preserves NYD defaults, and keeps 
     solution_form: '',
     deployment_model: 'Hybrid'
   });
+  assert.equal('analysis_horizon_years' in minimal, false);
+
+  const withCustomHorizon = buildCreateProjectPayload({
+    project_name: 'Meridian Five-Year Assessment',
+    customer_organization_name: 'Meridian Corp',
+    analysis_horizon_years: 5
+  });
+  assert.equal(withCustomHorizon.analysis_horizon_years, 5);
+
+  const withOutOfBoundsHigh = buildCreateProjectPayload({
+    project_name: 'Meridian Clamped High',
+    customer_organization_name: 'Meridian Corp',
+    analysis_horizon_years: 28
+  });
+  assert.equal(withOutOfBoundsHigh.analysis_horizon_years, 20);
+
+  const withOutOfBoundsLow = buildCreateProjectPayload({
+    project_name: 'Meridian Clamped Low',
+    customer_organization_name: 'Meridian Corp',
+    analysis_horizon_years: 0
+  });
+  assert.equal(withOutOfBoundsLow.analysis_horizon_years, 1);
 });
 
 test('extractVEEdgeError unwraps structured VE envelope and HTTP Response context cleanly', async () => {

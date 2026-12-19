@@ -680,6 +680,7 @@ interface EngineQuantitiesDatasets {
   assessments: any[];
   handovers: any[];
   mqlResults: any[];
+  veBusinessCases: any[];
 }
 
 const safeFetchRows = async (queryPromise: Promise<any>): Promise<any[]> => {
@@ -700,7 +701,7 @@ const fetchEngineQuantitiesDatasets = async (
     return orgId ? q.eq("org_id", orgId) : q;
   };
 
-  const [strategies, leads, opps, sqlPromos, mqlPromos, pipes, assessments, handovers, mqlResults] =
+  const [strategies, leads, opps, sqlPromos, mqlPromos, pipes, assessments, handovers, mqlResults, veBusinessCases] =
     await Promise.all([
       safeFetchRows(withOrgFilter("revos_gtmos_strategies", "id, org_id, creator_id")),
       safeFetchRows(withOrgFilter("mql_leads", "id, org_id, created_by, status")),
@@ -719,10 +720,11 @@ const fetchEngineQuantitiesDatasets = async (
           .from("pipeline_opportunity_handover_details")
           .select("pipeline_id, summary_status, initial_opportunity_context_summary, padif_package")
       ),
-      safeFetchRows(adminSupabase.from("mql_qualification_results").select("lead_id, recommendations"))
+      safeFetchRows(adminSupabase.from("mql_qualification_results").select("lead_id, recommendations")),
+      safeFetchRows(withOrgFilter("ve_business_cases", "id, org_id, created_by"))
     ]);
 
-  return { strategies, leads, opps, sqlPromos, mqlPromos, pipes, assessments, handovers, mqlResults };
+  return { strategies, leads, opps, sqlPromos, mqlPromos, pipes, assessments, handovers, mqlResults, veBusinessCases };
 };
 
 const computeEngineQuantitiesUsedForScope = (
@@ -732,7 +734,13 @@ const computeEngineQuantitiesUsedForScope = (
   gtmos_campaigns_quantity_used: number;
   leads_quantity_used: number;
   pipeline_opportunities_quantity_used: number;
-  ve_business_case_quantity_used: null;
+  ve_business_case_quantity_used: number;
+  lead_canvas_columns: {
+    lead_count: number;
+    mql_count: number;
+    sql_count: number;
+    opportunity_count: number;
+  };
 } => {
   const orgId = scope.orgId || null;
   const userId = scope.userId || null;
@@ -741,7 +749,13 @@ const computeEngineQuantitiesUsedForScope = (
       gtmos_campaigns_quantity_used: 0,
       leads_quantity_used: 0,
       pipeline_opportunities_quantity_used: 0,
-      ve_business_case_quantity_used: null
+      ve_business_case_quantity_used: 0,
+      lead_canvas_columns: {
+        lead_count: 0,
+        mql_count: 0,
+        sql_count: 0,
+        opportunity_count: 0
+      }
     };
   }
 
@@ -749,6 +763,7 @@ const computeEngineQuantitiesUsedForScope = (
     orgId ? row?.org_id === orgId : Boolean(userId && row?.[ownerField] === userId);
 
   const scopedStrategies = ds.strategies.filter((s) => matchesScope(s, "creator_id"));
+  const scopedVeBusinessCases = (ds.veBusinessCases || []).filter((bc) => matchesScope(bc, "created_by"));
   const scopedLeads = ds.leads.filter((l) => matchesScope(l, "created_by"));
   const scopedOpps = ds.opps.filter((o) => matchesScope(o, "created_by"));
   const scopedPipes = ds.pipes
@@ -959,7 +974,7 @@ const computeEngineQuantitiesUsedForScope = (
     gtmos_campaigns_quantity_used: scopedStrategies.length,
     leads_quantity_used: maxLeadCount,
     pipeline_opportunities_quantity_used: activeDealsCount,
-    ve_business_case_quantity_used: null,
+    ve_business_case_quantity_used: scopedVeBusinessCases.length,
     lead_canvas_columns: {
       lead_count: leadColCount,
       mql_count: mqlColCount,
@@ -2398,7 +2413,7 @@ serve(async (req: Request) => {
         used = usedMap.pipeline_opportunities_quantity_used;
       } else if (key.includes("ve")) {
         limit = Number(sub?.ve_business_case_quantity ?? rp?.ve_business_case_quantity ?? 1);
-        used = Number(sub?.ve_business_case_quantity_used ?? rp?.ve_business_case_quantity_used ?? 0);
+        used = usedMap.ve_business_case_quantity_used;
       }
       const allowed = used + delta <= limit;
       return jsonResponse(
@@ -2873,7 +2888,7 @@ serve(async (req: Request) => {
           Number(s.leads_quantity_used ?? -1) !== used.leads_quantity_used ||
           Number(s.pipeline_opportunities_quantity_used ?? -1) !==
             used.pipeline_opportunities_quantity_used ||
-          (s.ve_business_case_quantity_used !== undefined && s.ve_business_case_quantity_used !== null)
+          Number(s.ve_business_case_quantity_used ?? -1) !== used.ve_business_case_quantity_used
         ) {
           syncUsedPromises.push(
             Promise.resolve(
@@ -2883,7 +2898,7 @@ serve(async (req: Request) => {
                   gtmos_campaigns_quantity_used: used.gtmos_campaigns_quantity_used,
                   leads_quantity_used: used.leads_quantity_used,
                   pipeline_opportunities_quantity_used: used.pipeline_opportunities_quantity_used,
-                  ve_business_case_quantity_used: null,
+                  ve_business_case_quantity_used: used.ve_business_case_quantity_used,
                   updated_at: new Date().toISOString()
                 })
                 .eq("organization_id", s.organization_id)
@@ -2970,7 +2985,7 @@ serve(async (req: Request) => {
           gtmos_campaigns_quantity_used: engineUsed.gtmos_campaigns_quantity_used,
           leads_quantity_used: engineUsed.leads_quantity_used,
           pipeline_opportunities_quantity_used: engineUsed.pipeline_opportunities_quantity_used,
-          ve_business_case_quantity_used: null,
+          ve_business_case_quantity_used: engineUsed.ve_business_case_quantity_used,
           data_retention_days: Number(
             org?.retention_days ??
               sub?.retention_days ??

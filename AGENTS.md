@@ -111,3 +111,41 @@ All authentication provisioning, identity administration, organization membershi
    - **Least-Privilege Grants & Lifecycle Jobs**: Revoke `anon` on governance/profile tables and keep `revos_auth_audit_logs`, `verify_revos_authorization`, `process_expired_revos_accounts`, and `purge_terminated_revos_accounts` strictly `service_role`-only (`supabase/migrations/20261209_backend_controlled_auth_rbac.sql`). Never expose `SUPABASE_SERVICE_ROLE_KEY` to the frontend.
    - **Regression Verification**: Any new auth route, entitlement key, or protected Edge Function MUST maintain passing coverage in `tests/backendAuthRbac.test.ts`.
 
+---
+
+## RevOS Entitlement & Feature Matrix Engine (EFME) Protocol (Mandatory)
+
+All new or updated RevOS engines, sub-features, AI capabilities, and commercial resource limits MUST integrate with the backend-controlled **Entitlement & Feature Matrix Engine (EFME)**. EFME governs **which features** each of the 7 RevOS account types can access and **how much capacity, AI credits, rate limit, seats, and validity/retention** they are entitled to use.
+
+1. **Authoritative Database & Code Sources**:
+   - **Feature Matrix (`public.feature_catalog`, `public.role_feature_matrix`)**: Currently defines 30 canonical features × 7 roles (`210` matrix cells), supporting dual-key lookup by Matrix ID (e.g., `GTMOS-000`, `T-VE-000`, `PA-002`) or semantic `feature_key` (e.g., `gtmos`, `value_engineering`, `platform.revos_console`). Implemented in `supabase/migrations/20261219_dynamic_feature_matrix.sql`.
+   - **Entitlement Matrix (`public.entitlement_catalog`, `public.role_entitlement_matrix`)**: Currently defines 10 quantitative entitlements (`ENT-001`–`ENT-010`) × 7 roles (`70` matrix cells), plus `public.get_role_entitlement_defaults()` and token-to-credit metering via `public.ai_credit_definitions`. Implemented in `supabase/migrations/20261215_monthly_ai_credits_and_entitlement_quantities.sql`, `20261220_dynamic_entitlement_matrix.sql`, and `20261221_lead_canvas_column_quotas.sql`.
+   - **Enterprise & Per-User Overrides**: Top-level engines are additionally governed by `public.organization_subscriptions`, `public.organization_engine_entitlements`, `public.membership_license_allocations` (Enterprise seat license allocation), and per-user overrides in `public.user_entitlements`.
+   - **Client Canonical Mirror & Governance UI**: Canonical fallbacks live in `src/apps/revos/services/authAdminService.ts` (`CANONICAL_FEATURE_CATALOG`, `CANONICAL_ROLE_FEATURE_MATRIX`, `CANONICAL_ENTITLEMENT_CATALOG`, `CANONICAL_ROLE_ENTITLEMENT_MATRIX`). Matrix edits are permitted exclusively for `super_admin` (`PA-002`) via `revos-auth-admin` using `SUPABASE_SERVICE_ROLE_KEY`.
+
+2. **Baseline Feature Access Matrix Summary (`feature_catalog` × 7 Roles)**:
+   - **Core Functional & VE Engines (`GTMOS-000`, `LEAD-000`, `PIPE-000`, `T-VE-000`)**: Enabled across all 7 roles (subject to organization subscription, `organization_engine_entitlements`, and Enterprise seat license allocation).
+   - **Paid+ Operational AI (`GTMOS-001`–`GTMOS-010`, `PIPE-001` SWOT, `PIPE-002` TOWS & Actions)**: Disabled for `free_user`; enabled for `paid_user` and above.
+   - **Super Paid+ Advanced Engine & Strategic AI (`REV-000`, `GTMOS-011`–`GTMOS-014`, `LEAD-001`–`LEAD-004`, `PIPE-003`–`PIPE-005`)**: Disabled for `free_user` and `paid_user`; enabled for `super_paid_user`, `enterprise_user`, `strategic_partner`, `revos_admin`, and `super_admin`.
+   - **Platform Admin (`PA-001` Admin Panel `/admin`, `PA-002` RevOS Console `/product/revos/console`)**: `PA-001` enabled for `revos_admin` and `super_admin`; `PA-002` enabled for `super_admin` only.
+
+3. **Baseline Entitlement & Quota Matrix Summary (`ENT-001`–`ENT-010` × 7 Roles)**:
+   | ID | Entitlement (`entitlement_key`) | Free | Paid | Super Paid | Enterprise (Base × Seats) | Strategic Partner | RevOS Admin | Super Admin |
+   | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+   | `ENT-001` | Monthly AI Credits (`monthly_ai_credits`, PT monthly reset) | 100 | 500 | 1,000 | 1,500 × seats | 1,000 | 1,000 | 1,000 |
+   | `ENT-002` | GTMOS Campaigns (`gtmos_campaigns_quantity`) | 1 | 10 | 20 | 30 × seats | 20 | 20 | 20 |
+   | `ENT-003` | Leads MQL/SQL/OQ (`leads_quantity`, `MAX(Lead,MQL,SQL,Opp)`) | 5 | 50 | 100 | 200 × seats | 100 | 100 | 100 |
+   | `ENT-004` | Pipeline Opportunities (`pipeline_opportunities_quantity`, active) | 2 | 20 | 50 | 100 × seats | 50 | 50 | 50 |
+   | `ENT-005` | VE Business Cases (`ve_business_case_quantity`, active + archived) | 1 | 5 | 20 | 30 × seats | 20 | 20 | 20 |
+   | `ENT-006` | User Seats (`user_seats`) | 1 | 1 | 1 | 1 (scales via `purchased_licenses`) | 1 | 1 | 1 |
+   | `ENT-007` | Post-Expiration Retention (`data_retention_days`, flat) | 7 | 7 | 7 | 21 | 7 | 7 | 7 |
+   | `ENT-008` | Gemini RPM (`rpm_limit`, flat) | 1 | 3 | 6 | 6 | 6 | 15 | 15 |
+   | `ENT-009` | Gemini RPD (`rpd_limit`, flat) | 20 | 50 | 50 | 50 | 50 | 500 | 500 |
+   | `ENT-010` | Valid Period (`valid_period`, `America/Los_Angeles` PT) | 7 days (`fixed_days`) | `purchased_period` | `purchased_period` | `purchased_period` | `configurable` | `configurable` | `configurable` |
+
+4. **Mandatory Integration Checklist for Every New or Updated RevOS Engine**:
+   - **Step 1 — Catalog & Matrix Registration**: Register the engine and any gated sub-features in `public.feature_catalog` and `public.role_feature_matrix` (plus `public.organization_engine_entitlements` for top-level engines), and mirror them in `CANONICAL_FEATURE_CATALOG` / `CANONICAL_ROLE_FEATURE_MATRIX` inside `src/apps/revos/services/authAdminService.ts`.
+   - **Step 2 — Quantity & Credit Entitlement Definition**: If the engine creates capped commercial artifacts, register a new `ENT-*` row (or bind to an existing one) in `public.entitlement_catalog`, `public.role_entitlement_matrix`, and `CANONICAL_ENTITLEMENT_CATALOG`, explicitly defining Enterprise `seat_scalable` behavior and whether archived/closed rows count toward usage.
+   - **Step 3 — Database Trigger & Usage Metering Enforcement**: Wire entity tables into `public.check_revos_quantity_quota()`, `public.enforce_revos_entity_quantity_quota()`, and `public.refresh_revos_engine_quantities_used()`. Attach `BEFORE INSERT` (or `BEFORE INSERT OR UPDATE`) triggers prefixed `trg_zz_enforce_quantity_quota_*` so defaults triggers execute before quota checks.
+   - **Step 4 — Edge Function Authorization & AI Quota Gating**: Every Edge Function action MUST authenticate the JWT, execute `public.verify_revos_authorization(p_user_id, p_feature_key, p_organization_id)` using the exact feature/engine key, and wrap every Gemini AI call with `public.check_gemini_quota_access()` (enforcing `ENT-001`, `ENT-008`, `ENT-009` across Personal or Enterprise org pools) and `public.record_gemini_usage()`.
+   - **Step 5 — Frontend Gating & Matrix Regression Coverage**: Wrap gated views/actions in `FeatureGate` (`src/apps/revos/components/FeatureGate.tsx`) or `AuthContext` entitlements from `resolve-session-context` (never client-only enforcement), handle `403`/`429` quota denials gracefully, and update `tests/dynamicFeatureMatrix.test.ts`, `tests/dynamicEntitlementMatrix.test.ts`, `tests/uoamPhase2Entitlements.test.ts`, and `tests/backendAuthRbac.test.ts`.

@@ -170,7 +170,7 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
       }));
     }
     const streams = (detail.benefit_streams || []).filter((s) => s.is_active);
-    const yrs = metrics?.analysis_period_count || financialModel?.analysis_period_count || 4;
+    const yrs = metrics?.analysis_period_count || financialModel?.analysis_period_count || 3;
     return streams.map((s) => ({
       name: s.benefit_name.length > 26 ? `${s.benefit_name.slice(0, 24)}…` : s.benefit_name,
       type: s.benefit_type,
@@ -208,31 +208,31 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs flex flex-wrap items-start justify-between gap-4">
+      <div className="bg-bg-surface border border-border rounded-2xl p-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1 max-w-2xl">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-600">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent">
             <Calculator className="w-4 h-4" />
             Step 12 · Deterministic Financial Evaluation & Sensitivity
           </div>
-          <h2 className="text-xl font-bold text-slate-900">
+          <h2 className="text-xl font-bold text-text-primary">
             Authoritative Financial Calculation Run & Cash-Flow Outcomes
           </h2>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-text-secondary">
             Executes deterministic ROI, NPV, IRR, and Payback evaluation on server-side financial
             schedules, preserving immutable calculation audit snapshots.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs">
-            <span className="text-slate-500 font-medium">Ramp Offset (mo):</span>
+          <div className="flex items-center gap-1.5 bg-bg-primary border border-border rounded-xl px-2.5 py-1.5 text-xs">
+            <span className="text-text-secondary font-medium">Ramp Offset (mo):</span>
             <input
               type="number"
               min={0}
               max={24}
               value={launchDelayMonths}
               onChange={(e) => setLaunchDelayMonths(e.target.value)}
-              className="w-12 bg-white border border-slate-300 rounded px-1.5 py-0.5 font-mono text-slate-900"
+              className="w-12 bg-bg-surface border border-border rounded px-1.5 py-0.5 font-mono text-text-primary focus:outline-none focus:border-accent"
             />
           </div>
 
@@ -240,7 +240,7 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
             type="button"
             onClick={handleRunCalculation}
             disabled={runningCalc || !financialModel}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
           >
             {runningCalc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
             Execute Calculation Run
@@ -250,9 +250,9 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
             type="button"
             onClick={handleRunAiInterpretation}
             disabled={runningAi || !activeRun}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bg-primary border border-border text-text-primary text-xs font-semibold hover:border-accent/60 disabled:opacity-50 cursor-pointer"
           >
-            {runningAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+            {runningAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-300" />}
             AI Narrative Interpreter
           </button>
 
@@ -260,10 +260,10 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
             type="button"
             onClick={handleToggleStep12}
             disabled={updatingStep || !activeRun}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
               step12?.workflow_status === 'completed'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-white text-slate-700 border-slate-300 disabled:opacity-40'
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                : 'bg-bg-primary text-text-primary border-border hover:border-accent/40 disabled:opacity-40'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -274,9 +274,9 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
 
       {/* Run History Selector & Stale Alert */}
       {isStale && (
-        <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
           <div className="flex items-center gap-2 font-medium">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <span>
               Financial inputs or streams were modified after Run #{activeRun?.run_number || 1}. Execute a fresh deterministic calculation run before compiling or approving a Business Case.
             </span>
@@ -285,7 +285,7 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
             type="button"
             onClick={handleRunCalculation}
             disabled={runningCalc || !financialModel}
-            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-700"
+            className="px-3 py-1.5 rounded-lg bg-accent text-black font-bold hover:opacity-90 cursor-pointer"
           >
             Re-Run Calculation
           </button>
@@ -293,9 +293,9 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
       )}
 
       {calculationRuns.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-xs">
-          <div className="flex items-center gap-2 text-slate-700 font-medium">
-            <ShieldCheck className={`w-4 h-4 ${isStale ? 'text-amber-600' : 'text-emerald-600'}`} />
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-bg-surface border border-border rounded-xl px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-text-primary font-medium">
+            <ShieldCheck className={`w-4 h-4 ${isStale ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`} />
             <span>
               Viewing Calculation Run #{activeRun?.run_number} ({activeRun?.calculation_status}) · Engine v{activeRun?.calculation_engine_version}
             </span>
@@ -303,7 +303,7 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
           <select
             value={activeRun?.id || ''}
             onChange={(e) => setSelectedRunId(e.target.value)}
-            className="bg-white border border-slate-300 rounded px-2.5 py-1 text-xs font-medium text-slate-700"
+            className="bg-bg-primary border border-border rounded-lg px-2.5 py-1 text-xs font-medium text-text-primary focus:outline-none focus:border-accent"
           >
             {calculationRuns.map((r) => (
               <option key={r.id} value={r.id}>
@@ -315,11 +315,11 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
       )}
 
       {!activeRun || !metrics ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-3">
-          <Calculator className="w-10 h-10 text-slate-300 mx-auto" />
-          <h3 className="text-base font-semibold text-slate-900">No Calculation Run Executed Yet</h3>
-          <p className="text-sm text-slate-500 max-w-md mx-auto">
-            Click <strong>Execute Calculation Run</strong> above to compute authoritative NPV, IRR,
+        <div className="bg-bg-surface border border-border rounded-2xl p-12 text-center space-y-3">
+          <Calculator className="w-10 h-10 text-text-secondary/50 mx-auto" />
+          <h3 className="text-base font-semibold text-text-primary">No Calculation Run Executed Yet</h3>
+          <p className="text-sm text-text-secondary max-w-md mx-auto">
+            Click <strong className="text-text-primary">Execute Calculation Run</strong> above to compute authoritative NPV, IRR,
             ROI %, Payback Period, Cash Flow, and Scenario Sensitivity tables.
           </p>
         </div>
@@ -327,68 +327,68 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
         <>
           {/* 4 Executive Financial KPIs (Matching Financial Model Dashboard Standard) */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="bg-bg-surface border border-border rounded-2xl p-5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">
                 ROI ({metrics.analysis_period_count} {metrics.analysis_period_unit === 'month' ? 'Months' : 'Years'})
               </div>
-              <div className="text-3xl font-extrabold text-slate-900 font-mono tabular-nums mt-1.5">
+              <div className="text-3xl font-extrabold text-text-primary font-mono tabular-nums mt-1.5">
                 {metrics.roi_percentage.toLocaleString('en-US', { maximumFractionDigits: 0 })}%
               </div>
-              <div className="text-xs text-slate-500 mt-1">
+              <div className="text-xs text-text-secondary mt-1">
                 Net Benefit {fmtCurrency(metrics.total_net_benefit, currency)} / TCO {fmtCurrency(metrics.total_tco, currency)}
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="bg-bg-surface border border-border rounded-2xl p-5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">
                 Net Present Value (NPV @ {(metrics.annual_discount_rate * 100).toFixed(2)}%)
               </div>
-              <div className="text-3xl font-extrabold text-emerald-700 font-mono tabular-nums mt-1.5">
+              <div className="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums mt-1.5">
                 {fmtCurrency(metrics.npv, currency)}
               </div>
-              <div className="text-xs text-slate-500 mt-1">
+              <div className="text-xs text-text-secondary mt-1">
                 Gross Benefits: {fmtCurrency(metrics.total_gross_benefits, currency)} · BCR: {metrics.benefit_to_cost_ratio}x
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="bg-bg-surface border border-border rounded-2xl p-5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">
                 Payback / Discounted Payback
               </div>
-              <div className="text-3xl font-extrabold text-indigo-700 font-mono tabular-nums mt-1.5">
+              <div className="text-3xl font-extrabold text-accent font-mono tabular-nums mt-1.5">
                 {metrics.payback_period_months != null ? `${metrics.payback_period_months} mo` : 'N/A'}
               </div>
-              <div className="text-xs text-slate-500 mt-1">
+              <div className="text-xs text-text-secondary mt-1">
                 Discounted Payback:{' '}
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold text-text-primary">
                   {metrics.discounted_payback_months != null ? `${metrics.discounted_payback_months} mo` : 'Not Achieved'}
                 </span>
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="bg-bg-surface border border-border rounded-2xl p-5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">
                 Internal Rate of Return (IRR)
               </div>
-              <div className="text-3xl font-extrabold text-slate-900 font-mono tabular-nums mt-1.5">
+              <div className="text-3xl font-extrabold text-text-primary font-mono tabular-nums mt-1.5">
                 {metrics.irr_percentage != null
                   ? `${metrics.irr_percentage.toLocaleString('en-US', { maximumFractionDigits: 0 })}%`
                   : 'N/A'}
               </div>
-              <div className="text-xs text-slate-500 mt-1">
+              <div className="text-xs text-text-secondary mt-1">
                 {metrics.is_viable ? 'Financially Viable' : 'Requires Review'}
               </div>
             </div>
           </div>
 
           {/* Chart: Benefits vs Costs & Cumulative Cash Flow */}
-          <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-4">
+          <div className="bg-bg-surface border border-border rounded-2xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-base font-semibold text-slate-900">
+                <h3 className="text-base font-semibold text-text-primary">
                   Investment, Benefit & Cumulative Cash-Flow Trajectory
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-text-secondary">
                   Annual Gross Benefits vs Total Expenditures overlaid with Cumulative Net Cash Flow
                 </p>
               </div>
@@ -396,23 +396,32 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={cashFlow}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="year_label" tick={{ fontSize: 12 }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
+                  <XAxis dataKey="year_label" tick={{ fontSize: 12, fill: 'var(--text-secondary)' }} stroke="var(--border-color)" />
                   <YAxis
-                    tick={{ fontSize: 11 }}
+                    tick={{ fontSize: 11, fill: 'var(--text-secondary)' }}
+                    stroke="var(--border-color)"
                     tickFormatter={(v) => `$${(Number(v) / 1000000).toFixed(1)}M`}
                   />
                   <Tooltip
                     formatter={(val: any) => fmtCurrency(Number(val), currency)}
-                    contentStyle={{ borderRadius: '8px', borderColor: '#cbd5e1', fontSize: '12px' }}
+                    contentStyle={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--text-primary)',
+                      borderRadius: '8px',
+                      fontSize: '12px'
+                    }}
+                    itemStyle={{ color: 'var(--text-primary)' }}
+                    labelStyle={{ color: 'var(--text-secondary)' }}
                   />
-                  <Bar dataKey="cost" name="Investment / Cost" fill="#475569" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="gross_benefit" name="Gross Benefit" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="cost" name="Investment / Cost" fill="#64748b" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="gross_benefit" name="Gross Benefit" fill="#3b82f6" radius={[4, 4, 0, 0]} />
                   <Line
                     type="monotone"
                     dataKey="cumulative_cash_flow"
                     name="Cumulative Cash Flow"
-                    stroke="#059669"
+                    stroke="#10b981"
                     strokeWidth={2.5}
                     dot={{ r: 4 }}
                   />
@@ -422,14 +431,14 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
           </div>
 
           {/* Multi-Year Cash Flow Table */}
-          <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200">
-              <h3 className="text-base font-semibold text-slate-900">Multi-Year Cash-Flow Schedule</h3>
+          <div className="bg-bg-surface border border-border rounded-2xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-border">
+              <h3 className="text-base font-semibold text-text-primary">Multi-Year Cash-Flow Schedule</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <tr className="border-b border-border bg-bg-primary/60 text-[11px] font-bold uppercase tracking-wider text-text-secondary">
                     <th className="py-3 px-4">Period</th>
                     <th className="py-3 px-4 text-right">Gross Benefit</th>
                     <th className="py-3 px-4 text-right">Expenditures / Cost</th>
@@ -438,27 +447,27 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
                     <th className="py-3 px-4 text-right">Discounted CF</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                <tbody className="divide-y divide-border font-mono tabular-nums">
                   {cashFlow.map((row) => (
-                    <tr key={row.period} className="hover:bg-slate-50/60">
-                      <td className="py-3 px-4 font-sans font-semibold text-slate-900">{row.year_label}</td>
-                      <td className="py-3 px-4 text-right text-slate-800">{fmtCurrency(row.gross_benefit, currency)}</td>
-                      <td className="py-3 px-4 text-right text-slate-700">{fmtCurrency(row.cost, currency)}</td>
+                    <tr key={row.period} className="hover:bg-bg-primary/40 transition-colors">
+                      <td className="py-3 px-4 font-sans font-semibold text-text-primary">{row.year_label}</td>
+                      <td className="py-3 px-4 text-right text-text-primary">{fmtCurrency(row.gross_benefit, currency)}</td>
+                      <td className="py-3 px-4 text-right text-text-secondary">{fmtCurrency(row.cost, currency)}</td>
                       <td
                         className={`py-3 px-4 text-right font-semibold ${
-                          row.net_cash_flow >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                          row.net_cash_flow >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
                         {fmtCurrency(row.net_cash_flow, currency)}
                       </td>
                       <td
                         className={`py-3 px-4 text-right font-bold ${
-                          row.cumulative_cash_flow >= 0 ? 'text-slate-900' : 'text-rose-600'
+                          row.cumulative_cash_flow >= 0 ? 'text-text-primary' : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
                         {fmtCurrency(row.cumulative_cash_flow, currency)}
                       </td>
-                      <td className="py-3 px-4 text-right text-slate-600">
+                      <td className="py-3 px-4 text-right text-text-secondary">
                         {fmtCurrency(row.discounted_cash_flow, currency)}
                       </td>
                     </tr>
@@ -472,26 +481,35 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
           {(benefitBreakdownData.length > 0 || tornadoData.length > 0) && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {benefitBreakdownData.length > 0 && (
-                <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-3">
+                <div className="bg-bg-surface border border-border rounded-2xl p-6 space-y-3">
                   <div>
-                    <h3 className="text-base font-semibold text-slate-900">Value Stream Breakdown</h3>
-                    <p className="text-xs text-slate-500">Cumulative modeled contribution by benefit stream</p>
+                    <h3 className="text-base font-semibold text-text-primary">Value Stream Breakdown</h3>
+                    <p className="text-xs text-text-secondary">Cumulative modeled contribution by benefit stream</p>
                   </div>
                   <div className="h-64 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={benefitBreakdownData} layout="vertical" margin={{ left: 20, right: 20 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
                         <XAxis
                           type="number"
-                          tick={{ fontSize: 11 }}
+                          tick={{ fontSize: 11, fill: 'var(--text-secondary)' }}
+                          stroke="var(--border-color)"
                           tickFormatter={(v) => `$${(Number(v) / 1000).toFixed(0)}k`}
                         />
-                        <YAxis dataKey="name" type="category" width={145} tick={{ fontSize: 11 }} />
+                        <YAxis dataKey="name" type="category" width={145} tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} stroke="var(--border-color)" />
                         <Tooltip
                           formatter={(val: any) => fmtCurrency(Number(val), currency)}
-                          contentStyle={{ borderRadius: '8px', borderColor: '#cbd5e1', fontSize: '12px' }}
+                          contentStyle={{
+                            backgroundColor: 'var(--bg-surface)',
+                            borderColor: 'var(--border-color)',
+                            color: 'var(--text-primary)',
+                            borderRadius: '8px',
+                            fontSize: '12px'
+                          }}
+                          itemStyle={{ color: 'var(--text-primary)' }}
+                          labelStyle={{ color: 'var(--text-secondary)' }}
                         />
-                        <Bar dataKey="total" name="Cumulative Value" fill="#2563eb" radius={[0, 4, 4, 0]} />
+                        <Bar dataKey="total" name="Cumulative Value" fill="#3b82f6" radius={[0, 4, 4, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -499,27 +517,36 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
               )}
 
               {tornadoData.length > 0 && (
-                <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-3">
+                <div className="bg-bg-surface border border-border rounded-2xl p-6 space-y-3">
                   <div>
-                    <h3 className="text-base font-semibold text-slate-900">NPV Sensitivity Tornado</h3>
-                    <p className="text-xs text-slate-500">
+                    <h3 className="text-base font-semibold text-text-primary">NPV Sensitivity Tornado</h3>
+                    <p className="text-xs text-text-secondary">
                       One-variable-at-a-time NPV swing relative to Base ({fmtCurrency(metrics.npv, currency)})
                     </p>
                   </div>
                   <div className="h-64 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={tornadoData} layout="vertical" margin={{ left: 20, right: 20 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
                         <XAxis
                           type="number"
-                          tick={{ fontSize: 11 }}
+                          tick={{ fontSize: 11, fill: 'var(--text-secondary)' }}
+                          stroke="var(--border-color)"
                           tickFormatter={(v) => `${Number(v) >= 0 ? '+' : ''}$${(Number(v) / 1000).toFixed(0)}k`}
                         />
-                        <YAxis dataKey="variable" type="category" width={155} tick={{ fontSize: 11 }} />
-                        <ReferenceLine x={0} stroke="#475569" strokeWidth={1.5} />
+                        <YAxis dataKey="variable" type="category" width={155} tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} stroke="var(--border-color)" />
+                        <ReferenceLine x={0} stroke="var(--text-secondary)" strokeWidth={1.5} />
                         <Tooltip
                           formatter={(val: any) => fmtCurrency(Number(val), currency)}
-                          contentStyle={{ borderRadius: '8px', borderColor: '#cbd5e1', fontSize: '12px' }}
+                          contentStyle={{
+                            backgroundColor: 'var(--bg-surface)',
+                            borderColor: 'var(--border-color)',
+                            color: 'var(--text-primary)',
+                            borderRadius: '8px',
+                            fontSize: '12px'
+                          }}
+                          itemStyle={{ color: 'var(--text-primary)' }}
+                          labelStyle={{ color: 'var(--text-secondary)' }}
                         />
                         <Bar dataKey="downsideDelta" name="Downside NPV Delta" fill="#e11d48" radius={[4, 0, 0, 4]}>
                           {tornadoData.map((entry, idx) => (
@@ -538,34 +565,34 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
           {/* Scenarios & Sensitivity Matrix */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {scenarios && (
-              <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-4">
-                <h3 className="text-base font-semibold text-slate-900">Scenario Comparison</h3>
+              <div className="bg-bg-surface border border-border rounded-2xl p-6 space-y-4">
+                <h3 className="text-base font-semibold text-text-primary">Scenario Comparison</h3>
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                    <tr className="border-b border-border text-[11px] font-bold uppercase text-text-secondary">
                       <th className="py-2">Scenario</th>
                       <th className="py-2 text-right">Gross Benefit</th>
                       <th className="py-2 text-right">ROI</th>
                       <th className="py-2 text-right">NPV</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-border">
                     {(['conservative', 'base', 'upside'] as const).map((key) => {
                       const s = scenarios[key];
                       if (!s) return null;
                       return (
-                        <tr key={key} className={key === 'base' ? 'bg-indigo-50/40 font-semibold' : ''}>
-                          <td className="py-2.5 capitalize text-slate-900">
+                        <tr key={key} className={key === 'base' ? 'bg-accent/10 font-semibold' : ''}>
+                          <td className="py-2.5 px-2 capitalize text-text-primary">
                             <div>{key}</div>
-                            <div className="text-[11px] font-normal text-slate-500">{s.remarks}</div>
+                            <div className="text-[11px] font-normal text-text-secondary">{s.remarks}</div>
                           </td>
-                          <td className="py-2.5 text-right font-mono tabular-nums">
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-text-primary">
                             {fmtCurrency(s.gross_benefits, currency)}
                           </td>
-                          <td className="py-2.5 text-right font-mono tabular-nums">
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-text-primary">
                             {Math.round(s.roi_percentage)}%
                           </td>
-                          <td className="py-2.5 text-right font-mono tabular-nums text-emerald-700">
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                             {fmtCurrency(s.npv, currency)}
                           </td>
                         </tr>
@@ -577,17 +604,17 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
             )}
 
             {sensitivities.length > 0 && (
-              <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-4">
-                <h3 className="text-base font-semibold text-slate-900">Sensitivity Analysis</h3>
+              <div className="bg-bg-surface border border-border rounded-2xl p-6 space-y-4">
+                <h3 className="text-base font-semibold text-text-primary">Sensitivity Analysis</h3>
                 <div className="space-y-3">
                   {sensitivities.map((sens) => (
-                    <div key={sens.variable_code} className="border border-slate-200 rounded-lg p-3">
-                      <div className="text-xs font-semibold text-slate-800 mb-2">{sens.variable_name}</div>
+                    <div key={sens.variable_code} className="border border-border rounded-xl p-3 bg-bg-primary/40">
+                      <div className="text-xs font-semibold text-text-primary mb-2">{sens.variable_name}</div>
                       <div className="grid grid-cols-3 gap-2 text-xs">
                         {sens.test_values.map((tv: any, idx: number) => (
-                          <div key={idx} className="bg-slate-50 rounded p-2">
-                            <div className="text-slate-500">{tv.label}</div>
-                            <div className="font-mono font-bold text-slate-900 mt-0.5">
+                          <div key={idx} className="bg-bg-surface border border-border rounded-lg p-2">
+                            <div className="text-text-secondary">{tv.label}</div>
+                            <div className="font-mono font-bold text-text-primary mt-0.5">
                               {fmtCurrency(tv.npv ?? tv.gross_benefits ?? tv.initial_cost ?? 0, currency)}
                             </div>
                           </div>
@@ -602,71 +629,71 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
 
           {/* 20 VAL-FIN + 10 REC-FIN Reconciliation Audit Matrix */}
           {(valChecks.length > 0 || recChecks.length > 0) && (
-            <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+            <div className="bg-bg-surface border border-border rounded-2xl overflow-hidden">
               <button
                 type="button"
                 onClick={() => setShowAuditGrid((p) => !p)}
-                className="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-slate-50"
+                className="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-bg-primary/40 transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-3">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-900">
+                    <h3 className="text-sm font-semibold text-text-primary">
                       Financial Model Input Validations & Reconciliation Audit (VAL-FIN-001..020 & REC-FIN-001..010)
                     </h3>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-text-secondary">
                       {activeRun.validation_results.summary
                         ? `${activeRun.validation_results.summary.passed_val}/${activeRun.validation_results.summary.total_val} input checks passed · ${activeRun.validation_results.summary.passed_rec}/${activeRun.validation_results.summary.total_rec} reconciliations verified`
                         : `${valChecks.filter((c) => c.passed).length}/${valChecks.length} checks passed`}
                     </p>
                   </div>
                 </div>
-                {showAuditGrid ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+                {showAuditGrid ? <ChevronUp className="w-4 h-4 text-text-secondary" /> : <ChevronDown className="w-4 h-4 text-text-secondary" />}
               </button>
 
               {showAuditGrid && (
-                <div className="p-6 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-6 bg-slate-50/50">
+                <div className="p-6 border-t border-border grid grid-cols-1 lg:grid-cols-2 gap-6 bg-bg-primary/40">
                   <div>
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                    <div className="text-xs font-bold uppercase tracking-wider text-text-secondary mb-2">
                       Input Validations (VAL-FIN-001..020)
                     </div>
                     <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
                       {valChecks.map((c) => (
-                        <div key={c.rule_id} className="flex items-start gap-2 bg-white border border-slate-200 rounded px-3 py-2 text-xs">
+                        <div key={c.rule_id} className="flex items-start gap-2 bg-bg-surface border border-border rounded-lg px-3 py-2 text-xs">
                           {c.passed ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                           ) : (
-                            <XCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                            <XCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                           )}
                           <div>
-                            <div className="font-semibold text-slate-800">
-                              <span className="font-mono text-indigo-600 mr-1.5">{c.rule_id}</span>
+                            <div className="font-semibold text-text-primary">
+                              <span className="font-mono text-accent mr-1.5">{c.rule_id}</span>
                               {c.name}
                             </div>
-                            <div className="text-slate-500">{c.detail}</div>
+                            <div className="text-text-secondary">{c.detail}</div>
                           </div>
                         </div>
                       ))}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                    <div className="text-xs font-bold uppercase tracking-wider text-text-secondary mb-2">
                       Schedule & Metric Reconciliations (REC-FIN-001..010)
                     </div>
                     <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
                       {recChecks.map((c) => (
-                        <div key={c.rule_id} className="flex items-start gap-2 bg-white border border-slate-200 rounded px-3 py-2 text-xs">
+                        <div key={c.rule_id} className="flex items-start gap-2 bg-bg-surface border border-border rounded-lg px-3 py-2 text-xs">
                           {c.passed ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                           ) : (
-                            <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                            <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                           )}
                           <div>
-                            <div className="font-semibold text-slate-800">
-                              <span className="font-mono text-emerald-700 mr-1.5">{c.rule_id}</span>
+                            <div className="font-semibold text-text-primary">
+                              <span className="font-mono text-emerald-700 dark:text-emerald-400 mr-1.5">{c.rule_id}</span>
                               {c.name}
                             </div>
-                            <div className="text-slate-500">{c.detail}</div>
+                            <div className="text-text-secondary">{c.detail}</div>
                           </div>
                         </div>
                       ))}
@@ -679,24 +706,24 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
 
           {/* VE-AI-09 Narrative Interpretation */}
           {effectiveInterpretation && (
-            <div className="bg-slate-900 text-slate-100 rounded-xl p-6 space-y-4">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+            <div className="bg-bg-surface border border-accent/30 rounded-2xl p-6 space-y-4">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300">
                 <Sparkles className="w-4 h-4" />
                 VE-AI-09 Executive Financial Narrative (Grounded Strictly in Run #{activeRun.run_number})
               </div>
-              <p className="text-sm leading-relaxed text-slate-200">
+              <p className="text-sm leading-relaxed text-text-primary">
                 {effectiveInterpretation.executive_financial_narrative}
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                <div className="bg-slate-800/70 border border-slate-700 rounded-lg p-4">
-                  <div className="text-xs font-semibold text-slate-300 mb-1.5">Cash-Flow Dynamics</div>
-                  <p className="text-xs text-slate-300 leading-relaxed">
+                <div className="bg-bg-primary border border-border rounded-xl p-4">
+                  <div className="text-xs font-semibold text-text-primary mb-1.5">Cash-Flow Dynamics</div>
+                  <p className="text-xs text-text-secondary leading-relaxed">
                     {effectiveInterpretation.cash_flow_dynamics_commentary}
                   </p>
                 </div>
-                <div className="bg-slate-800/70 border border-slate-700 rounded-lg p-4">
-                  <div className="text-xs font-semibold text-slate-300 mb-1.5">Top Executive Talking Points</div>
-                  <ul className="list-disc list-inside text-xs text-slate-300 space-y-1">
+                <div className="bg-bg-primary border border-border rounded-xl p-4">
+                  <div className="text-xs font-semibold text-text-primary mb-1.5">Top Executive Talking Points</div>
+                  <ul className="list-disc list-inside text-xs text-text-secondary space-y-1">
                     {(effectiveInterpretation.recommended_executive_talking_points || []).map(
                       (pt: string, idx: number) => (
                         <li key={idx}>{pt}</li>
@@ -715,7 +742,7 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
         <button
           type="button"
           onClick={() => onNavigateSection('step_13')}
-          className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+          className="px-4 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
         >
           Proceed to Step 13 · Executive Business Case →
         </button>

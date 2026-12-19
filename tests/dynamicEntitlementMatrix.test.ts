@@ -914,7 +914,7 @@ test('All 4 intelligence engines hard-block Monthly AI Credits for BOTH Personal
   }
 });
 
-test('UI & Frontend Services wire Dynamic Entitlement Matrix, Seat Scaling, Tracking Pending VE Storage, and Preflight Quota Checks', () => {
+test('UI & Frontend Services wire Dynamic Entitlement Matrix, Seat Scaling, Live VE Business Case Tracking, and Preflight Quota Checks', () => {
   const read = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
   const consoleSrc = read('src/pages/RevOSConsole.tsx');
@@ -924,7 +924,8 @@ test('UI & Frontend Services wire Dynamic Entitlement Matrix, Seat Scaling, Trac
   const featMatrixIdx = consoleSrc.indexOf('<FeatureAccessMatrixManager');
   assert.ok(aiCreditIdx > 0 && entMatrixIdx > aiCreditIdx && featMatrixIdx > entMatrixIdx);
   assert.match(consoleSrc, /Reset to Seat-Scaled Defaults/);
-  assert.match(consoleSrc, /Tracking Pending VE Storage/);
+  assert.match(consoleSrc, /ve_business_case_quantity_used/);
+  assert.doesNotMatch(consoleSrc, /Tracking Pending VE Storage/);
 
   const workspaceSettingsSrc = read('src/apps/revos/settings/OrganizationWorkspaceSettings.tsx');
   assert.match(workspaceSettingsSrc, /Monthly AI Credits/);
@@ -932,7 +933,8 @@ test('UI & Frontend Services wire Dynamic Entitlement Matrix, Seat Scaling, Trac
   assert.match(workspaceSettingsSrc, /Leads \(MQL\/SQL\/OQ\)/);
   assert.match(workspaceSettingsSrc, /Pipeline Opportunities/);
   assert.match(workspaceSettingsSrc, /VE-Business Case/);
-  assert.match(workspaceSettingsSrc, /Tracking Pending VE Storage/);
+  assert.match(workspaceSettingsSrc, /veBusinessCaseUsed/);
+  assert.doesNotMatch(workspaceSettingsSrc, /Tracking Pending VE Storage/);
   assert.match(workspaceSettingsSrc, /VALID PERIOD/);
 
   const gtmosSrc = read('src/apps/revos/gtmos/GTMOSModule.tsx');

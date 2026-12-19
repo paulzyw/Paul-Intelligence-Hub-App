@@ -1076,8 +1076,8 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
                 ? usageSnapshot!.pipelineOpportunitiesEntitled
                 : Number(effectiveSub?.pipeline_opportunities_quantity ?? 0);
               const veUsed = snapReady
-                ? usageSnapshot!.veBusinessCaseUsed
-                : effectiveSub?.ve_business_case_quantity_used ?? null;
+                ? Number(usageSnapshot!.veBusinessCaseUsed ?? 0)
+                : Number(effectiveSub?.ve_business_case_quantity_used ?? 0);
               const veEntitled = snapReady
                 ? usageSnapshot!.veBusinessCaseEntitled
                 : Number(effectiveSub?.ve_business_case_quantity ?? 0);
@@ -1162,20 +1162,9 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
                 </div>
                 <div className="p-2.5 rounded-xl bg-bg-primary/40 border border-border/60">
                   <span className="text-text-secondary block text-[9.5px] uppercase">VE-Business Case</span>
-                  {veUsed === null || veUsed === undefined ? (
-                    <>
-                      <span className="font-bold tabular-nums text-text-primary block">
-                        — / {veEntitled.toLocaleString()}
-                      </span>
-                      <span className="text-[9px] text-text-secondary block leading-tight mt-0.5">
-                        (Tracking Pending VE Storage)
-                      </span>
-                    </>
-                  ) : (
-                    <span className="font-bold tabular-nums text-text-primary">
-                      {veUsed.toLocaleString()} / {veEntitled.toLocaleString()}
-                    </span>
-                  )}
+                  <span className="font-bold tabular-nums text-text-primary">
+                    {veUsed.toLocaleString()} / {veEntitled.toLocaleString()}
+                  </span>
                 </div>
               </div>
 

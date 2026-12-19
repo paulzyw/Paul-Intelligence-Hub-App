@@ -1252,6 +1252,7 @@ export interface CreateVEProjectInput {
   primary_solution_category_id?: string;
   secondary_solution_category_ids?: string[];
   classification_source?: 'manual' | 'opportunity_prefill' | 'hybrid';
+  analysis_horizon_years?: number;
   initial_solution_profile?: {
     solution_name: string;
     vendor_name?: string;

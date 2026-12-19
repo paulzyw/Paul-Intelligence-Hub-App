@@ -65,6 +65,7 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
   const [customerBackground, setCustomerBackground] = useState('');
   const [projectDescription, setProjectDescription] = useState('');
   const [projectObjective, setProjectObjective] = useState('');
+  const [analysisHorizonYears, setAnalysisHorizonYears] = useState('3');
 
   // 3D Classification
   const [segmentId, setSegmentId] = useState('not_yet_determined');
@@ -98,6 +99,7 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
     setCustomerBackground('');
     setProjectDescription('');
     setProjectObjective('');
+    setAnalysisHorizonYears('3');
     setSegmentId('not_yet_determined');
     setSecondarySegmentIds([]);
     setSemId('not_yet_determined');
@@ -183,11 +185,27 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
     (o) => o.id === linkedOppId && o.source === linkedOppSource
   );
 
-  const canProceedBasics = Boolean(projectName.trim() && customerOrgName.trim());
+  const parsedHorizonInput = Number(analysisHorizonYears);
+  const resolvedHorizonYears =
+    analysisHorizonYears.trim() !== '' && Number.isFinite(parsedHorizonInput)
+      ? Math.max(1, Math.min(20, Math.round(parsedHorizonInput)))
+      : 3;
+
+  const canProceedBasics =
+    Boolean(projectName.trim() && customerOrgName.trim()) &&
+    analysisHorizonYears.trim() !== '' &&
+    Number.isInteger(parsedHorizonInput) &&
+    parsedHorizonInput >= 1 &&
+    parsedHorizonInput <= 20;
 
   const handleSubmit = async () => {
-    if (!canProceedBasics) {
+    if (!projectName.trim() || !customerOrgName.trim()) {
       setSubmitError('Both Project Name and Customer Organization Name are required.');
+      setStep(1);
+      return;
+    }
+    if (!Number.isInteger(parsedHorizonInput) || parsedHorizonInput < 1 || parsedHorizonInput > 20) {
+      setSubmitError('Financial Analysis Horizon must be a whole number between 1 and 20 years.');
       setStep(1);
       return;
     }
@@ -202,6 +220,7 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
       project_description: projectDescription.trim(),
       project_objective: projectObjective.trim(),
       customer_background: customerBackground.trim(),
+      analysis_horizon_years: resolvedHorizonYears,
       customer_business_segment_id: segmentId,
       secondary_segment_ids: secondarySegmentIds,
       solution_engagement_motion_id: semId,
@@ -418,17 +437,39 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-text-primary">
-                  Customer Account / Reference Code (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={customerOrgRef}
-                  onChange={(e) => setCustomerOrgRef(e.target.value)}
-                  placeholder="Optional CRM account ID or internal reference"
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-text-primary">
+                    Customer Account / Reference Code (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={customerOrgRef}
+                    onChange={(e) => setCustomerOrgRef(e.target.value)}
+                    placeholder="Optional CRM account ID or internal reference"
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="ve-create-horizon-years" className="block text-xs font-semibold text-text-primary">
+                    Financial Analysis Horizon (Years) <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    id="ve-create-horizon-years"
+                    type="number"
+                    min={1}
+                    max={20}
+                    step={1}
+                    value={analysisHorizonYears}
+                    onChange={(e) => setAnalysisHorizonYears(e.target.value)}
+                    onBlur={() => setAnalysisHorizonYears(String(resolvedHorizonYears))}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-mono tabular-nums text-text-primary focus:outline-none focus:border-accent"
+                  />
+                  <p className="text-[11px] text-text-secondary">
+                    1–20 years (default: 3). Sets the period count and Step 10 benefit scorecards.
+                  </p>
+                </div>
               </div>
 
               <div className="space-y-1.5">
@@ -672,7 +713,13 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
                       {solutionName.trim() || 'To be defined in Step 2'}
                     </dd>
                   </div>
-                  <div className="sm:col-span-2">
+                  <div>
+                    <dt className="text-text-secondary">Financial Analysis Horizon</dt>
+                    <dd className="font-semibold text-text-primary tabular-nums">
+                      {resolvedHorizonYears} {resolvedHorizonYears === 1 ? 'Year' : 'Years'}
+                    </dd>
+                  </div>
+                  <div>
                     <dt className="text-text-secondary">Linked Opportunity</dt>
                     <dd className="font-semibold text-text-primary">
                       {selectedOppRecord

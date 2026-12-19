@@ -930,7 +930,7 @@ test('Monthly AI credit formula, PST calendar reset, valid_days, and entitlement
   assert.equal(entRow.gtmos_campaigns_quantity_used, 0);
   assert.equal(entRow.leads_quantity_used, 0);
   assert.equal(entRow.pipeline_opportunities_quantity_used, 0);
-  assert.equal(entRow.ve_business_case_quantity_used, null);
+  assert.equal(entRow.ve_business_case_quantity_used, 0);
 
   // Stale PST month auto-resets personal counters to 0
   assert.equal(persRow.input_token_per_month, 0);
@@ -972,7 +972,7 @@ test('Monthly AI credit formula, PST calendar reset, valid_days, and entitlement
   assert.equal(persAfter.valid_days, 20);
 });
 
-test('Real-used engine quantities accurately count GTM Strategy List, Lead Column, Active Deals only, and leave VE-Business Case blank', async () => {
+test('Real-used engine quantities accurately count GTM Strategy List, Lead Column, Active Deals only, and all VE Business Cases (active + archived)', async () => {
   const SUPER_JWT = 'hdr.payload.superadmin3';
   const adminId = 'admin-used-1';
   const entOrgId = 'org-ent-used';
@@ -1073,6 +1073,10 @@ test('Real-used engine quantities accurately count GTM Strategy List, Lead Colum
       ],
       pipeline_opportunity_handover_details: [
         { pipeline_id: 'PIPE_DIRECT_1', summary_status: 'READY' }
+      ],
+      ve_business_cases: [
+        { id: 've-bc-1', org_id: entOrgId, created_by: entUserId, business_case_status: 'draft' },
+        { id: 've-bc-2', org_id: entOrgId, created_by: entUserId, business_case_status: 'archived' }
       ]
     }
   });
@@ -1083,13 +1087,13 @@ test('Real-used engine quantities accurately count GTM Strategy List, Lead Colum
   assert.equal(acmeRow.gtmos_campaigns_quantity_used, 3);
   assert.equal(acmeRow.leads_quantity_used, 4);
   assert.equal(acmeRow.pipeline_opportunities_quantity_used, 2);
-  assert.equal(acmeRow.ve_business_case_quantity_used, null);
+  assert.equal(acmeRow.ve_business_case_quantity_used, 2);
 
   const syncedSub = h.db.organization_subscriptions.find((s) => s.organization_id === entOrgId);
   assert.equal(syncedSub?.gtmos_campaigns_quantity_used, 3);
   assert.equal(syncedSub?.leads_quantity_used, 4);
   assert.equal(syncedSub?.pipeline_opportunities_quantity_used, 2);
-  assert.equal(syncedSub?.ve_business_case_quantity_used, null);
+  assert.equal(syncedSub?.ve_business_case_quantity_used, 2);
 });
 
 test('Migration 20261216_remove_in_out_tpm.sql drops IN-TPM/OUT-TPM fields cleanly and RevOSConsole removes both table columns', () => {

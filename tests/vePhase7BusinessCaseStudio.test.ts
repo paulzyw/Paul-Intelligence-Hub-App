@@ -23,6 +23,7 @@ function createMockSupabaseClient(
     geminiResponder?: (prompt: string) => string;
     canEditProject?: (userId: string | null, projectId: string) => boolean;
     canViewProject?: (userId: string | null, projectId: string) => boolean;
+    onRpc?: (fnName: string, args: Record<string, any>) => any;
   }
 ) {
   const ensureTable = (t: string) => {
@@ -198,6 +199,10 @@ function createMockSupabaseClient(
     },
     from: (table: string) => makeBuilder(table),
     async rpc(fnName: string, args: Record<string, any>) {
+      if (options.onRpc) {
+        const override = options.onRpc(fnName, args);
+        if (override !== undefined) return override;
+      }
       if (fnName === 'verify_revos_authorization') {
         return { data: options.authorizedByUser?.[args.p_user_id], error: null };
       }
@@ -236,6 +241,7 @@ function loadVeEdgeHandler(options: {
   geminiResponder?: (prompt: string) => string;
   canViewProject?: (userId: string | null, projectId: string) => boolean;
   canEditProject?: (userId: string | null, projectId: string) => boolean;
+  onRpc?: (fnName: string, args: Record<string, any>) => any;
 }) {
   const buildResult = esbuild.buildSync({
     entryPoints: [EDGE_FN_PATH],
@@ -727,3 +733,155 @@ test('Phase 7 UI modules integrate TiptapEditor, PagedjsPreview, Tornado charts,
     assert.equal(prohibitedPattern.test(content), false, `Prohibited sample fixture text found in ${rel}`);
   }
 });
+
+test('EFME fixes: ENT-005 pre-checks before Gemini, Gemini failures map to valid request_status, and quota/license denials emit toast payload', async () => {
+  const orgA = '11111111-1111-4111-8111-111111111111';
+  const userA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const userInactive = 'dddddddd-1111-4111-8111-111111111111';
+  const projectA = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const calcRunA = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+  const db: Record<string, Row[]> = {
+    ve_projects: [
+      {
+        id: projectA,
+        org_id: orgA,
+        project_name: 'EFME Verification Project',
+        customer_organization_name: 'Acme Industries',
+        created_by: userA,
+        owner_user_id: userA,
+      },
+    ],
+    ve_financial_calculation_runs: [
+      {
+        id: calcRunA,
+        org_id: orgA,
+        ve_project_id: projectA,
+        calculation_status: 'completed',
+        metric_results: { net_npv: 100000 },
+        cash_flow_results: {},
+        scenario_results: {},
+      },
+    ],
+    ve_business_problems: [],
+    ve_root_causes: [],
+    ve_solution_capabilities: [],
+    ve_value_drivers: [],
+    ve_value_hypotheses: [],
+    ve_baselines_kpis: [],
+    ve_ai_reasoning_runs: [],
+    ve_business_cases: [],
+    ve_business_case_versions: [],
+  };
+
+  let geminiCallCount = 0;
+  let geminiErrorToThrow: Error | null = null;
+  let quotaOverride: any = null;
+  let geminiQuotaOverride: any = null;
+  const recordedUsageCalls: Record<string, any>[] = [];
+
+  const handler = loadVeEdgeHandler({
+    db,
+    authUsers: {
+      'token-a': { id: userA, email: 'usera@orgA.example' },
+      'token-inactive': { id: userInactive, email: 'inactive@orgA.example' },
+    },
+    authorizedByUser: {
+      [userA]: { authorized: true, role: 'enterprise_user', org_id: orgA },
+      [userInactive]: {
+        authorized: false,
+        code: 'LICENSE_INACTIVE',
+        http_status: 403,
+        message: 'RevOS License Active is disabled.',
+      },
+    },
+    canViewProject: (uid, pid) => uid === userA && pid === projectA,
+    canEditProject: (uid, pid) => uid === userA && pid === projectA,
+    geminiResponder: () => {
+      geminiCallCount += 1;
+      if (geminiErrorToThrow) throw geminiErrorToThrow;
+      return '{}';
+    },
+    onRpc: (fnName, args) => {
+      if (fnName === 'check_revos_quantity_quota' && quotaOverride) {
+        return { data: quotaOverride, error: null };
+      }
+      if (fnName === 'check_gemini_quota_access' && geminiQuotaOverride) {
+        return { data: geminiQuotaOverride, error: null };
+      }
+      if (fnName === 'record_gemini_usage') {
+        recordedUsageCalls.push(args);
+        return { data: null, error: null };
+      }
+      return undefined;
+    },
+  });
+
+  // 1) Bullet 5: save_as_new === true blocks on ENT-005 BEFORE Gemini precheck or Gemini invocation
+  quotaOverride = {
+    allowed: false,
+    code: 'QUANTITY_QUOTA_EXCEEDED',
+    used: 5,
+    limit: 5,
+    message: 'VE Business Case capacity reached (5 / 5).',
+  };
+  geminiQuotaOverride = { allowed: false, http_status: 429, code: 'QUOTA_EXCEEDED', limit_type: 'rpm', used: 15, limit: 15 };
+  const entBlockRes = await callAction(handler, 'token-a', {
+    action: 'generate_business_case',
+    ve_project_id: projectA,
+    calculation_run_id: calcRunA,
+    save_as_new: true,
+  });
+  assert.equal(entBlockRes.status, 429);
+  assert.equal(entBlockRes.json.error.code, 'VE_QUOTA_EXCEEDED');
+  assert.equal(entBlockRes.json.code, undefined, 'ENT-005 block must not emit top-level Gemini QUOTA_EXCEEDED toast code');
+  assert.equal(geminiCallCount, 0);
+  assert.equal(recordedUsageCalls.length, 0);
+
+  // 2) Bullet 1 + 3: Gemini precheck block logs blocked_by_quota + emits top-level toast payload
+  quotaOverride = { allowed: true, used: 1, limit: 5, http_status: 200 };
+  const geminiBlockRes = await callAction(handler, 'token-a', {
+    action: 'generate_business_case',
+    ve_project_id: projectA,
+    calculation_run_id: calcRunA,
+    save_as_new: true,
+  });
+  assert.equal(geminiBlockRes.status, 429);
+  assert.equal(geminiBlockRes.json.error.code, 'VE_QUOTA_EXCEEDED');
+  assert.equal(geminiBlockRes.json.code, 'QUOTA_EXCEEDED');
+  assert.equal(geminiBlockRes.json.limit_type, 'rpm');
+  assert.equal(recordedUsageCalls.length, 1);
+  assert.equal(recordedUsageCalls[0].p_request_status, 'blocked_by_quota');
+  assert.equal(recordedUsageCalls[0].p_counts_toward_quota, false);
+
+  // 3) Bullet 1: Upstream Gemini 429/timeout/generic errors map to valid check-constraint request_status
+  geminiQuotaOverride = { allowed: true, http_status: 200 };
+  geminiErrorToThrow = new Error('429 RESOURCE_EXHAUSTED');
+  const err429Res = await callAction(handler, 'token-a', {
+    action: 'generate_business_case',
+    ve_project_id: projectA,
+    calculation_run_id: calcRunA,
+    save_as_new: false,
+  });
+  assert.equal(err429Res.status, 502);
+  assert.equal(recordedUsageCalls[1].p_request_status, 'rate_limited_429');
+  assert.equal(recordedUsageCalls[1].p_counts_toward_quota, false);
+
+  geminiErrorToThrow = new Error('Request timed out after 30000ms');
+  await callAction(handler, 'token-a', {
+    action: 'generate_business_case',
+    ve_project_id: projectA,
+    calculation_run_id: calcRunA,
+    save_as_new: false,
+  });
+  assert.equal(recordedUsageCalls[2].p_request_status, 'timeout');
+
+  // 4) Bullet 3: LICENSE_INACTIVE returns top-level code for GeminiQuotaNoticeToast
+  const licenseRes = await callAction(handler, 'token-inactive', {
+    action: 'list_projects',
+  });
+  assert.equal(licenseRes.status, 403);
+  assert.equal(licenseRes.json.code, 'LICENSE_INACTIVE');
+  assert.equal(licenseRes.json.limit_type, 'license');
+});
+

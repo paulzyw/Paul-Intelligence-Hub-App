@@ -39,17 +39,20 @@ class VEAppError extends Error {
   readonly code: VEErrorCode;
   readonly httpStatus: number;
   readonly details?: Record<string, unknown>;
+  readonly topLevelFields?: Record<string, unknown>;
 
   constructor(
     code: VEErrorCode,
     httpStatus: number,
     message: string,
-    details?: Record<string, unknown>
+    details?: Record<string, unknown>,
+    topLevelFields?: Record<string, unknown>
   ) {
     super(message);
     this.code = code;
     this.httpStatus = httpStatus;
     this.details = details;
+    this.topLevelFields = topLevelFields;
   }
 }
 
@@ -80,10 +83,12 @@ const errResponse = (
   httpStatus: number,
   message: string,
   requestId: string,
-  details?: Record<string, unknown>
+  details?: Record<string, unknown>,
+  topLevelFields?: Record<string, unknown>
 ) =>
   new Response(
     JSON.stringify({
+      ...(topLevelFields || {}),
       success: false,
       error: {
         code,
@@ -948,7 +953,9 @@ function resolveBenefitRunRateFromMethod(b: any): { value: number; usedMethod: s
 
 function computeDeterministicFinancialModel(input: FinancialCalculationEngineInput) {
   const periodUnit: "year" | "month" = input.period_unit === "month" ? "month" : "year";
-  const periodCount = Math.max(1, Math.min(120, Math.round(Number(input.period_count) || (periodUnit === "month" ? 36 : 4))));
+  const maxPeriods = periodUnit === "month" ? 120 : 20;
+  const defaultPeriods = periodUnit === "month" ? 36 : 3;
+  const periodCount = Math.max(1, Math.min(maxPeriods, Math.round(Number(input.period_count) || defaultPeriods)));
   const reportingCurrency = cleanString(input.reporting_currency, "USD");
   let discountRate = Number(input.annual_discount_rate);
   if (isNaN(discountRate) || discountRate < 0) discountRate = 0.095;
@@ -1672,13 +1679,27 @@ const verifyUserAndAuthorization = async (
   if (!verdict || verdict.authorized !== true) {
     const rawCode = String(verdict?.code || "FORBIDDEN");
     const status = Number(verdict?.http_status || 403);
+    const msg = String(verdict?.message || "Access denied for Value Engineering.");
     const code: VEErrorCode =
       rawCode.includes("FEATURE") || rawCode.includes("ENTITLEMENT") || rawCode.includes("ENGINE")
         ? "VE_FEATURE_NOT_ENTITLED"
         : "VE_ACCESS_DENIED";
-    throw new VEAppError(code, status, String(verdict?.message || "Access denied for Value Engineering."), {
-      auth_code: rawCode,
-    });
+    const topLevelFields: Record<string, unknown> | undefined =
+      rawCode === "LICENSE_INACTIVE" || rawCode === "LICENSE_EXPIRED"
+        ? {
+            code: rawCode,
+            limit_type: rawCode === "LICENSE_EXPIRED" ? "expiration_date" : "license",
+            expiration_date: verdict?.expiration_date ?? null,
+            message: msg,
+          }
+        : undefined;
+    throw new VEAppError(
+      code,
+      status,
+      msg,
+      { auth_code: rawCode },
+      topLevelFields
+    );
   }
 
   return {
@@ -2463,6 +2484,20 @@ const handleCreateProject = async (
     throw new VEAppError("VE_VALIDATION_ERROR", 400, "Both project_name and customer_organization_name are required.");
   }
 
+  const rawHorizon = payload?.analysis_horizon_years ?? payload?.analysis_period_count;
+  let analysisHorizonYears = 3;
+  if (rawHorizon !== undefined && rawHorizon !== null && String(rawHorizon).trim() !== "") {
+    const parsedHorizon = Number(rawHorizon);
+    if (!Number.isFinite(parsedHorizon) || !Number.isInteger(parsedHorizon) || parsedHorizon < 1 || parsedHorizon > 20) {
+      throw new VEAppError(
+        "VE_VALIDATION_ERROR",
+        400,
+        "analysis_horizon_years must be an integer between 1 and 20."
+      );
+    }
+    analysisHorizonYears = parsedHorizon;
+  }
+
   const segmentId = cleanString(payload?.customer_business_segment_id, "not_yet_determined");
   const secondarySegments = cleanStringArray(payload?.secondary_segment_ids, 10);
   const semId = cleanString(payload?.solution_engagement_motion_id, "not_yet_determined");
@@ -2631,9 +2666,27 @@ const handleCreateProject = async (
     updated_by: authCtx.user.id,
   }));
 
-  const [{ data: insertedSteps }, { data: insertedWorkshops }] = await Promise.all([
+  const initialFinancialModelRow = {
+    org_id: authCtx.orgId,
+    ve_project_id: createdProject.id,
+    model_name: `${projectName} Financial Model`,
+    reporting_currency: "USD",
+    analysis_period_count: analysisHorizonYears,
+    analysis_period_unit: "year",
+    annual_discount_rate: 0.095,
+    cash_flow_timing: "end_of_period",
+    price_basis: "constant_price",
+    tax_basis: "pre_tax",
+    model_status: "draft",
+    financial_config_version: "1.0.0",
+    created_by: authCtx.user.id,
+    updated_by: authCtx.user.id,
+  };
+
+  const [{ data: insertedSteps }, { data: insertedWorkshops }, { data: insertedModel }] = await Promise.all([
     adminClient.from("ve_workflow_steps").insert(stepRows).select("*"),
     adminClient.from("ve_workshops").insert(workshopRows).select("*"),
+    adminClient.from("ve_financial_models").insert(initialFinancialModelRow).select("*").single(),
   ]);
 
   return okResponse(
@@ -2641,6 +2694,7 @@ const handleCreateProject = async (
       project: createdProject,
       latest_snapshot: snapshotRow,
       solution_profile: initialSolutionProfile,
+      financial_model: insertedModel || initialFinancialModelRow,
       workflow_steps: insertedSteps || stepRows,
       workshops: insertedWorkshops || workshopRows,
       resolved_classification: veConfig.resolveClassification({
@@ -2995,9 +3049,39 @@ const handleGetOrRebuildSnapshots = async (
   return okResponse({ snapshots: snapshots || [] }, requestId);
 };
 
+const classifyGeminiErrorStatus = (
+  err: unknown
+): {
+  requestStatus: "rate_limited_429" | "timeout" | "upstream_error";
+  httpStatus: number;
+} => {
+  const msg = String((err as any)?.message || err || "").toLowerCase();
+  const status = Number((err as any)?.status || (err as any)?.code || 0);
+  if (
+    status === 429 ||
+    msg.includes("429") ||
+    msg.includes("resource_exhausted") ||
+    msg.includes("rate limit")
+  ) {
+    return { requestStatus: "rate_limited_429", httpStatus: 429 };
+  }
+  if (
+    status === 408 ||
+    status === 504 ||
+    msg.includes("timeout") ||
+    msg.includes("timed out") ||
+    msg.includes("abort")
+  ) {
+    return { requestStatus: "timeout", httpStatus: 504 };
+  }
+  return { requestStatus: "upstream_error", httpStatus: 502 };
+};
+
 const enforceAndRecordGeminiPrecheck = async (
   adminClient: any,
-  authCtx: AuthContext
+  authCtx: AuthContext,
+  actionName = "ve.gemini_quota_check",
+  requestId = ""
 ) => {
   const { data: quotaVerdict, error } = await adminClient.rpc("check_gemini_quota_access", {
     p_user_id: authCtx.user.id,
@@ -3011,9 +3095,43 @@ const enforceAndRecordGeminiPrecheck = async (
   if (quotaVerdict && quotaVerdict.allowed === false) {
     const httpStatus = Number(quotaVerdict.http_status || 429);
     const code: VEErrorCode = httpStatus === 429 ? "VE_QUOTA_EXCEEDED" : "VE_ACCESS_DENIED";
-    throw new VEAppError(code, httpStatus, String(quotaVerdict.message || "AI quota exceeded or access denied."), {
-      quota_code: quotaVerdict.code || "QUOTA_EXCEEDED",
-    });
+    const msg = String(quotaVerdict.message || "AI quota exceeded or access denied.");
+    const rawCode = String(quotaVerdict.code || (httpStatus === 429 ? "QUOTA_EXCEEDED" : "ACCESS_DENIED"));
+
+    await recordVeGeminiUsage(
+      adminClient,
+      authCtx,
+      actionName,
+      "blocked_by_quota",
+      httpStatus,
+      null,
+      0,
+      requestId || crypto.randomUUID(),
+      false
+    );
+
+    const topLevelFields: Record<string, unknown> = {
+      code: rawCode,
+      message: msg,
+    };
+    if (quotaVerdict.limit_type !== undefined) topLevelFields.limit_type = quotaVerdict.limit_type;
+    if (quotaVerdict.used !== undefined) topLevelFields.used = quotaVerdict.used;
+    if (quotaVerdict.limit !== undefined) topLevelFields.limit = quotaVerdict.limit;
+    if (quotaVerdict.reset_at !== undefined) topLevelFields.reset_at = quotaVerdict.reset_at;
+    if (quotaVerdict.retry_after_seconds !== undefined) {
+      topLevelFields.retry_after_seconds = quotaVerdict.retry_after_seconds;
+    }
+    if (quotaVerdict.expiration_date !== undefined) {
+      topLevelFields.expiration_date = quotaVerdict.expiration_date;
+    }
+
+    throw new VEAppError(
+      code,
+      httpStatus,
+      msg,
+      { quota_code: rawCode },
+      topLevelFields
+    );
   }
 };
 
@@ -3021,11 +3139,12 @@ const recordVeGeminiUsage = async (
   adminClient: any,
   authCtx: AuthContext,
   actionName: string,
-  requestStatus: "success" | "error",
+  requestStatus: "success" | "rate_limited_429" | "timeout" | "upstream_error" | "blocked_by_quota",
   httpStatus: number,
   usageMetadata: any,
   latencyMs: number,
-  traceId: string
+  traceId: string,
+  countsTowardQuota?: boolean
 ) => {
   const inputTokens = Math.max(0, Number(usageMetadata?.promptTokenCount ?? 0) || 0);
   const candidatesTokens = Math.max(0, Number(usageMetadata?.candidatesTokenCount ?? 0) || 0);
@@ -3036,14 +3155,14 @@ const recordVeGeminiUsage = async (
   const totalTokens = totalRaw > 0 ? totalRaw : inputTokens + outputTokens;
 
   try {
-    await adminClient.rpc("record_gemini_usage", {
+    const { error } = await adminClient.rpc("record_gemini_usage", {
       p_user_id: authCtx.user.id,
       p_engine: ENGINE_KEY,
       p_action: actionName,
       p_model: VE_MODEL_ID,
       p_trace_id: traceId,
       p_request_status: requestStatus,
-      p_counts_toward_quota: requestStatus === "success",
+      p_counts_toward_quota: countsTowardQuota ?? (requestStatus === "success"),
       p_http_status: httpStatus,
       p_input_tokens: inputTokens,
       p_candidates_tokens: candidatesTokens,
@@ -3055,8 +3174,11 @@ const recordVeGeminiUsage = async (
       p_latency_ms: Math.max(0, Math.round(latencyMs)),
       p_org_id: authCtx.orgId,
     });
-  } catch {
-    // Non-blocking metering fallback
+    if (error) {
+      console.error("[value-engineering] record_gemini_usage RPC error:", error.message || error);
+    }
+  } catch (rpcErr: any) {
+    console.error("[value-engineering] record_gemini_usage RPC threw:", rpcErr?.message || rpcErr);
   }
 
   return { inputTokens, candidatesTokens, thoughtsTokens, outputTokens, cachedTokens, totalTokens };
@@ -3072,7 +3194,7 @@ const handleRunAiContextAnalysis = async (
 ) => {
   const projectId = cleanString(payload?.ve_project_id);
   const project = await requireProjectEditAccess(userClient, projectId);
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.run_ai_context_analysis", requestId);
 
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
@@ -3215,7 +3337,8 @@ const handleRunAiContextAnalysis = async (
     });
   } catch (err: any) {
     const latencyMs = Date.now() - startMs;
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_context_analysis", "error", 502, null, latencyMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_context_analysis", errStat.requestStatus, errStat.httpStatus, null, latencyMs, requestId);
     await adminClient
       .from("ve_ai_reasoning_runs")
       .update({
@@ -3761,7 +3884,7 @@ const handleRunAiSolutionAnalysis = async (
 ) => {
   const projectId = cleanString(payload?.ve_project_id);
   const project = await requireProjectEditAccess(userClient, projectId);
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.run_ai_solution_analysis", requestId);
 
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
@@ -3875,7 +3998,8 @@ const handleRunAiSolutionAnalysis = async (
     });
   } catch (err: any) {
     const latencyMs = Date.now() - startMs;
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_solution_analysis", "error", 502, null, latencyMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_solution_analysis", errStat.requestStatus, errStat.httpStatus, null, latencyMs, requestId);
     await adminClient
       .from("ve_ai_reasoning_runs")
       .update({
@@ -4863,7 +4987,7 @@ const handleRunAiWorkshopQuestions = async (
   const workshopId = cleanString(payload?.workshop_id);
   if (!isUuid(workshopId)) throw new VEAppError("VE_VALIDATION_ERROR", 400, "Invalid workshop_id UUID.");
 
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.run_ai_workshop_questions", requestId);
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
     throw new VEAppError("VE_AI_REQUEST_FAILED", 503, "GEMINI_API_KEY is not configured on the backend.");
@@ -4968,7 +5092,8 @@ const handleRunAiWorkshopQuestions = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_workshop_questions", "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_workshop_questions", errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun) {
       await adminClient.from("ve_ai_reasoning_runs").update({ output_status: "failed", completed_at: new Date().toISOString(), error_details: { message: err?.message || String(err) } }).eq("id", pendingRun.id);
     }
@@ -5042,7 +5167,7 @@ const handleRunAiWorkshopAnalysis = async (
   if (!isUuid(workshopId)) throw new VEAppError("VE_VALIDATION_ERROR", 400, "Invalid workshop_id UUID.");
 
   const componentId = payload?.component_id === "VE-AI-04" ? "VE-AI-04" : "VE-AI-03";
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.run_ai_workshop_analysis", requestId);
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
     throw new VEAppError("VE_AI_REQUEST_FAILED", 503, "GEMINI_API_KEY is not configured on the backend.");
@@ -5178,7 +5303,8 @@ const handleRunAiWorkshopAnalysis = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, `ve.run_ai_workshop_analysis.${componentId}`, "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, `ve.run_ai_workshop_analysis.${componentId}`, errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun) {
       await adminClient.from("ve_ai_reasoning_runs").update({ output_status: "failed", completed_at: new Date().toISOString(), error_details: { message: err?.message || String(err) } }).eq("id", pendingRun.id);
     }
@@ -5856,7 +5982,7 @@ const handleRunAiRootCauseAnalysis = async (
 ) => {
   const projectId = cleanString(payload?.ve_project_id);
   const project = await requireProjectEditAccess(userClient, projectId);
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.run_ai_root_cause_analysis", requestId);
 
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
@@ -5996,7 +6122,8 @@ const handleRunAiRootCauseAnalysis = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_root_cause_analysis", "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_root_cause_analysis", errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun) {
       await adminClient.from("ve_ai_reasoning_runs").update({ output_status: "failed", completed_at: new Date().toISOString(), error_details: { message: err?.message || String(err) } }).eq("id", pendingRun.id);
     }
@@ -6326,7 +6453,7 @@ const handleRunAiImpactAndDimensionAnalysis = async (
 ) => {
   const projectId = cleanString(payload?.ve_project_id);
   const project = await requireProjectEditAccess(userClient, projectId);
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.run_ai_impact_and_dimension_analysis", requestId);
 
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
@@ -6493,7 +6620,8 @@ const handleRunAiImpactAndDimensionAnalysis = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_impact_and_dimension_analysis", "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_impact_and_dimension_analysis", errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun) {
       await adminClient.from("ve_ai_reasoning_runs").update({ output_status: "failed", completed_at: new Date().toISOString(), error_details: { message: err?.message || String(err) } }).eq("id", pendingRun.id);
     }
@@ -6990,7 +7118,7 @@ const handleRunAiValueDriverTreeAnalysis = async (
 ) => {
   const projectId = cleanString(payload?.ve_project_id);
   const project = await requireProjectEditAccess(userClient, projectId);
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.run_ai_value_driver_tree_analysis", requestId);
 
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
@@ -7143,7 +7271,8 @@ const handleRunAiValueDriverTreeAnalysis = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_value_driver_tree_analysis", "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_value_driver_tree_analysis", errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun) {
       await adminClient.from("ve_ai_reasoning_runs").update({ output_status: "failed", completed_at: new Date().toISOString(), error_details: { message: err?.message || String(err) } }).eq("id", pendingRun.id);
     }
@@ -7442,7 +7571,7 @@ const handleRunAiValueHypothesisAnalysis = async (
 ) => {
   const projectId = cleanString(payload?.ve_project_id);
   const project = await requireProjectEditAccess(userClient, projectId);
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.run_ai_value_hypothesis_analysis", requestId);
 
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
@@ -7583,7 +7712,8 @@ const handleRunAiValueHypothesisAnalysis = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_value_hypothesis_analysis", "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_value_hypothesis_analysis", errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun) {
       await adminClient.from("ve_ai_reasoning_runs").update({ output_status: "failed", completed_at: new Date().toISOString(), error_details: { message: err?.message || String(err) } }).eq("id", pendingRun.id);
     }
@@ -7943,7 +8073,7 @@ const handleRunAiKpiBaselineAnalysis = async (
 ) => {
   const projectId = cleanString(payload?.ve_project_id);
   const project = await requireProjectEditAccess(userClient, projectId);
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.run_ai_kpi_baseline_analysis", requestId);
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
     throw new VEAppError("VE_AI_REQUEST_FAILED", 503, "GEMINI_API_KEY is not configured on the backend.");
@@ -8008,7 +8138,8 @@ const handleRunAiKpiBaselineAnalysis = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_kpi_baseline_analysis", "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_kpi_baseline_analysis", errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun?.id) {
       await adminClient
         .from("ve_ai_reasoning_runs")
@@ -8149,8 +8280,10 @@ const handleUpsertFinancialModel = async (
   const project = await requireProjectEditAccess(userClient, projectId);
   const modelName = cleanString(payload?.model_name, `${project.project_name} Financial Model`);
   const currency = cleanString(payload?.reporting_currency, "USD");
-  const periodCount = Math.max(1, Math.min(120, Math.round(Number(payload?.analysis_period_count || 4))));
   const periodUnit = cleanString(payload?.analysis_period_unit, "year") === "month" ? "month" : "year";
+  const maxPeriods = periodUnit === "month" ? 120 : 20;
+  const defaultPeriods = periodUnit === "month" ? 36 : 3;
+  const periodCount = Math.max(1, Math.min(maxPeriods, Math.round(Number(payload?.analysis_period_count || defaultPeriods))));
   let discountRate = Number(payload?.annual_discount_rate);
   if (isNaN(discountRate) || discountRate < 0) discountRate = 0.095;
   if (discountRate > 1.0) discountRate = discountRate / 100;
@@ -8432,7 +8565,7 @@ const handleRunFinancialModelCalculation = async (
   const launchDelayMonths = Math.max(0, Number(payload?.launch_delay_months ?? 0));
 
   const calcResults = computeDeterministicFinancialModel({
-    period_count: model.analysis_period_count || 4,
+    period_count: model.analysis_period_count || (model.analysis_period_unit === "month" ? 36 : 3),
     period_unit: model.analysis_period_unit === "month" ? "month" : "year",
     reporting_currency: model.reporting_currency || "USD",
     annual_discount_rate: model.annual_discount_rate ?? 0.095,
@@ -8551,7 +8684,7 @@ const handleRunAiFinancialInterpretation = async (
 ) => {
   const projectId = cleanString(payload?.ve_project_id);
   const project = await requireProjectEditAccess(userClient, projectId);
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.run_ai_financial_interpretation", requestId);
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
     throw new VEAppError("VE_AI_REQUEST_FAILED", 503, "GEMINI_API_KEY is not configured on the backend.");
@@ -8614,7 +8747,8 @@ const handleRunAiFinancialInterpretation = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_financial_interpretation", "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.run_ai_financial_interpretation", errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun?.id) {
       await adminClient
         .from("ve_ai_reasoning_runs")
@@ -8803,7 +8937,11 @@ const handleUpsertBusinessCase = async (
     .single();
 
   if (error || !inserted) {
-    throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to create business case: ${error?.message || "unknown"}`);
+    const msg = String(error?.message || "unknown");
+    if (msg.includes("QUANTITY_QUOTA_EXCEEDED")) {
+      throw new VEAppError("VE_QUOTA_EXCEEDED", 429, msg);
+    }
+    throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to create business case: ${msg}`);
   }
 
   // Save version 1
@@ -8846,7 +8984,22 @@ const handleGenerateBusinessCase = async (
     );
   }
 
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  if (payload?.save_as_new === true) {
+    const { data: quotaData, error: quotaErr } = await adminClient.rpc("check_revos_quantity_quota", {
+      p_user_id: authCtx.user.id,
+      p_resource_key: "ve_business_case_quantity",
+      p_org_id: authCtx.orgId,
+      p_delta: 1,
+    });
+    if (quotaErr) {
+      throw new VEAppError("VE_INTERNAL_ERROR", 500, `Quota verification failed: ${quotaErr.message}`);
+    }
+    if (quotaData && quotaData.allowed === false) {
+      throw new VEAppError("VE_QUOTA_EXCEEDED", 429, quotaData.message || "Quota exceeded for business cases.");
+    }
+  }
+
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.generate_business_case", requestId);
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
     throw new VEAppError("VE_AI_REQUEST_FAILED", 503, "GEMINI_API_KEY is not configured on the backend.");
@@ -8924,7 +9077,8 @@ const handleGenerateBusinessCase = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.generate_business_case", "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.generate_business_case", errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun?.id) {
       await adminClient
         .from("ve_ai_reasoning_runs")
@@ -8981,20 +9135,7 @@ const handleGenerateBusinessCase = async (
 
   let savedCase: any = null;
   if (payload?.save_as_new === true) {
-    const { data: quotaData, error: quotaErr } = await adminClient.rpc("check_revos_quantity_quota", {
-      p_user_id: authCtx.user.id,
-      p_resource_key: "ve_business_case_quantity",
-      p_org_id: authCtx.orgId,
-      p_delta: 1,
-    });
-    if (quotaErr) {
-      throw new VEAppError("VE_INTERNAL_ERROR", 500, `Quota verification failed: ${quotaErr.message}`);
-    }
-    if (quotaData && quotaData.allowed === false) {
-      throw new VEAppError("VE_QUOTA_EXCEEDED", 429, quotaData.message || "Quota exceeded for business cases.");
-    }
-
-    const { data: insertedCase } = await adminClient
+    const { data: insertedCase, error: insertCaseErr } = await adminClient
       .from("ve_business_cases")
       .insert({
         org_id: project.org_id,
@@ -9012,18 +9153,27 @@ const handleGenerateBusinessCase = async (
       .select("*")
       .single();
 
-    if (insertedCase?.id) {
-      savedCase = insertedCase;
-      await adminClient.from("ve_business_case_versions").insert({
-        org_id: project.org_id,
-        ve_project_id: project.id,
-        business_case_id: insertedCase.id,
-        version_number: 1,
-        content_snapshot: { executive_summary: sanitized.executive_summary || {}, content: sanitized },
-        selected_calculation_run_id: calculationRunId,
-        version_status: "draft",
-        created_by: authCtx.user.id,
-      });
+    if (insertCaseErr || !insertedCase) {
+      const msg = String(insertCaseErr?.message || "Failed to create business case.");
+      if (msg.includes("QUANTITY_QUOTA_EXCEEDED")) {
+        throw new VEAppError("VE_QUOTA_EXCEEDED", 429, msg);
+      }
+      throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to save business case: ${msg}`);
+    }
+
+    savedCase = insertedCase;
+    const { error: versionErr } = await adminClient.from("ve_business_case_versions").insert({
+      org_id: project.org_id,
+      ve_project_id: project.id,
+      business_case_id: insertedCase.id,
+      version_number: 1,
+      content_snapshot: { executive_summary: sanitized.executive_summary || {}, content: sanitized },
+      selected_calculation_run_id: calculationRunId,
+      version_status: "draft",
+      created_by: authCtx.user.id,
+    });
+    if (versionErr) {
+      throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to save business case version: ${versionErr.message}`);
     }
   }
 
@@ -9404,7 +9554,7 @@ const handleGenerateExecutiveCommunication = async (
     }
   }
 
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.generate_executive_communication", requestId);
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
     throw new VEAppError("VE_AI_REQUEST_FAILED", 503, "GEMINI_API_KEY is not configured on the backend.");
@@ -9479,7 +9629,8 @@ const handleGenerateExecutiveCommunication = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.generate_executive_communication", "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.generate_executive_communication", errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun?.id) {
       await adminClient
         .from("ve_ai_reasoning_runs")
@@ -9717,7 +9868,7 @@ const handleGenerateValueRealizationInsights = async (
 ) => {
   const projectId = cleanString(payload?.ve_project_id);
   const project = await requireProjectEditAccess(userClient, projectId);
-  await enforceAndRecordGeminiPrecheck(adminClient, authCtx);
+  await enforceAndRecordGeminiPrecheck(adminClient, authCtx, "ve.generate_value_realization_insights", requestId);
   const geminiApiKey = getEnv("GEMINI_API_KEY");
   if (!geminiApiKey) {
     throw new VEAppError("VE_AI_REQUEST_FAILED", 503, "GEMINI_API_KEY is not configured on the backend.");
@@ -9789,7 +9940,8 @@ const handleGenerateValueRealizationInsights = async (
       },
     });
   } catch (err: any) {
-    await recordVeGeminiUsage(adminClient, authCtx, "ve.generate_value_realization_insights", "error", 502, null, Date.now() - startMs, requestId);
+    const errStat = classifyGeminiErrorStatus(err);
+    await recordVeGeminiUsage(adminClient, authCtx, "ve.generate_value_realization_insights", errStat.requestStatus, errStat.httpStatus, null, Date.now() - startMs, requestId);
     if (pendingRun?.id) {
       await adminClient
         .from("ve_ai_reasoning_runs")
@@ -10100,7 +10252,7 @@ serve(async (req: Request) => {
     }
   } catch (err: any) {
     if (err instanceof VEAppError) {
-      return errResponse(err.code, err.httpStatus, err.message, requestId, err.details);
+      return errResponse(err.code, err.httpStatus, err.message, requestId, err.details, err.topLevelFields);
     }
     const rawMsg = err?.message || String(err);
     if (rawMsg.includes("VE_VERSION_CONFLICT")) {

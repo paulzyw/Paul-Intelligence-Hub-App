@@ -2759,10 +2759,11 @@ export function RevOSConsole() {
                       matchedEditOrg?.subscription?.pipeline_opportunities_quantity_used ??
                       0
                   );
-                  const veUsed =
+                  const veUsed = Number(
                     selectedUser.ve_business_case_quantity_used ??
-                    matchedEditOrg?.subscription?.ve_business_case_quantity_used ??
-                    null;
+                      matchedEditOrg?.subscription?.ve_business_case_quantity_used ??
+                      0
+                  );
 
                   return (
                     <div className="pt-2.5 border-t border-border/60 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -2848,18 +2849,7 @@ export function RevOSConsole() {
                           className="w-full px-2.5 py-1.5 border border-border rounded-lg bg-bg-primary text-xs font-mono text-text-primary focus:outline-none focus:border-accent"
                         />
                         <span className="text-[9px] text-text-secondary mt-0.5 block">
-                          {veUsed !== null && veUsed !== undefined ? (
-                            <>
-                              Used:{' '}
-                              <span className="font-mono font-bold text-text-primary">
-                                {Number(veUsed).toLocaleString()}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="font-mono text-text-secondary">
-                              — / {veBusinessCaseQuantity.toLocaleString()} (Tracking Pending VE Storage)
-                            </span>
-                          )}
+                          Used: <span className="font-mono font-bold text-text-primary">{veUsed.toLocaleString()}</span>
                         </span>
                       </div>
                     </div>
@@ -3439,7 +3429,11 @@ export function RevOSConsole() {
                     className="w-full px-2.5 py-2 rounded-xl border border-border bg-bg-primary font-mono text-text-primary"
                   />
                   <span className="text-[9px] text-text-secondary mt-0.5 block">
-                    — / {editOrgForm.ve_business_case_quantity.toLocaleString()} (Tracking Pending VE Storage)
+                    Used:{' '}
+                    <span className="font-mono font-bold text-text-primary">
+                      {Number(editingOrg.subscription?.ve_business_case_quantity_used ?? 0).toLocaleString()}
+                    </span>{' '}
+                    / {editOrgForm.ve_business_case_quantity.toLocaleString()}
                   </span>
                 </div>
               </div>

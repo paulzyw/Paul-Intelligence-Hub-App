@@ -165,7 +165,9 @@ export function computeClientFinancialPreview(params: {
   metrics: VEFinancialMetricResults;
 } {
   const periodUnit: 'year' | 'month' = params.periodUnit === 'month' ? 'month' : 'year';
-  const periodCount = Math.max(1, Math.min(120, Math.round(params.periodCount || (periodUnit === 'month' ? 36 : 4))));
+  const maxPeriods = periodUnit === 'month' ? 120 : 20;
+  const defaultPeriods = periodUnit === 'month' ? 36 : 3;
+  const periodCount = Math.max(1, Math.min(maxPeriods, Math.round(params.periodCount || defaultPeriods)));
   let discountRate = Number(params.discountRate);
   if (isNaN(discountRate) || discountRate < 0) discountRate = 0.095;
   if (discountRate > 1.0) discountRate = discountRate / 100;
@@ -614,6 +616,13 @@ export function buildCreateProjectPayload(input: CreateVEProjectInput): Record<s
     secondary_solution_category_ids: input.secondary_solution_category_ids || [],
     ...(input.classification_source ? { classification_source: input.classification_source } : {})
   };
+
+  if (input.analysis_horizon_years !== undefined && input.analysis_horizon_years !== null) {
+    const parsed = Number(input.analysis_horizon_years);
+    if (Number.isFinite(parsed)) {
+      payload.analysis_horizon_years = Math.max(1, Math.min(20, Math.round(parsed)));
+    }
+  }
 
   if (input.primary_opportunity_id && input.primary_opportunity_source) {
     payload.primary_opportunity_id = input.primary_opportunity_id;

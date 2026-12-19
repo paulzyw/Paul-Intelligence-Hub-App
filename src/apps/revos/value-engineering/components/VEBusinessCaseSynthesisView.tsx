@@ -99,14 +99,27 @@ const plainTextToHtml = (text: string): string => {
 /**
  * XSS-safe React renderer for Tiptap HTML snippets using DOMParser allowlisted framework elements.
  */
-const SafeRichText: React.FC<{ html?: string | null; fallback?: string }> = ({ html, fallback }) => {
+const SafeRichText: React.FC<{ html?: string | null; fallback?: string; paper?: boolean }> = ({
+  html,
+  fallback,
+  paper = false
+}) => {
+  const pCls = paper ? 'text-slate-600' : 'text-text-secondary print:text-slate-700';
+  const bodyCls = paper ? 'text-slate-700' : 'text-text-primary print:text-slate-700';
+  const headCls = paper ? 'text-slate-900' : 'text-text-primary print:text-slate-900';
+  const subHeadCls = paper ? 'text-slate-800' : 'text-text-primary print:text-slate-800';
+  const borderCls = paper ? 'border-slate-200' : 'border-border print:border-slate-200';
+  const theadCls = paper ? 'bg-slate-100' : 'bg-bg-primary/60 print:bg-slate-100';
+  const tbodyCls = paper ? 'divide-y divide-slate-200' : 'divide-y divide-border print:divide-slate-200';
+  const linkCls = paper ? 'text-indigo-600 underline' : 'text-accent underline';
+
   const rendered = useMemo(() => {
     const raw = (html || '').trim();
     if (!raw) {
-      return fallback ? <p className="text-sm text-slate-600 leading-relaxed">{fallback}</p> : null;
+      return fallback ? <p className={`text-sm ${pCls} leading-relaxed`}>{fallback}</p> : null;
     }
     if (!raw.includes('<') || typeof DOMParser === 'undefined') {
-      return <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">{raw}</p>;
+      return <p className={`text-sm ${pCls} leading-relaxed whitespace-pre-line`}>{raw}</p>;
     }
     try {
       const doc = new DOMParser().parseFromString(raw, 'text/html');
@@ -122,23 +135,23 @@ const SafeRichText: React.FC<{ html?: string | null; fallback?: string }> = ({ h
         const key = `sr-${++keyCounter}`;
         switch (tag) {
           case 'p':
-            return <p key={key} className="mb-2 last:mb-0 text-sm text-slate-700 leading-relaxed">{children}</p>;
+            return <p key={key} className={`mb-2 last:mb-0 text-sm ${bodyCls} leading-relaxed`}>{children}</p>;
           case 'h1':
-            return <h3 key={key} className="text-base font-bold text-slate-900 mt-3 mb-1">{children}</h3>;
+            return <h3 key={key} className={`text-base font-bold ${headCls} mt-3 mb-1`}>{children}</h3>;
           case 'h2':
-            return <h4 key={key} className="text-sm font-bold text-slate-900 mt-2.5 mb-1">{children}</h4>;
+            return <h4 key={key} className={`text-sm font-bold ${headCls} mt-2.5 mb-1`}>{children}</h4>;
           case 'h3':
           case 'h4':
-            return <h5 key={key} className="text-xs font-bold uppercase tracking-wide text-slate-800 mt-2 mb-1">{children}</h5>;
+            return <h5 key={key} className={`text-xs font-bold uppercase tracking-wide ${subHeadCls} mt-2 mb-1`}>{children}</h5>;
           case 'ul':
-            return <ul key={key} className="list-disc list-inside space-y-1 text-sm text-slate-700 mb-2">{children}</ul>;
+            return <ul key={key} className={`list-disc list-inside space-y-1 text-sm ${bodyCls} mb-2`}>{children}</ul>;
           case 'ol':
-            return <ol key={key} className="list-decimal list-inside space-y-1 text-sm text-slate-700 mb-2">{children}</ol>;
+            return <ol key={key} className={`list-decimal list-inside space-y-1 text-sm ${bodyCls} mb-2`}>{children}</ol>;
           case 'li':
             return <li key={key}>{children}</li>;
           case 'strong':
           case 'b':
-            return <strong key={key} className="font-semibold text-slate-900">{children}</strong>;
+            return <strong key={key} className={`font-semibold ${headCls}`}>{children}</strong>;
           case 'em':
           case 'i':
             return <em key={key}>{children}</em>;
@@ -146,35 +159,35 @@ const SafeRichText: React.FC<{ html?: string | null; fallback?: string }> = ({ h
             return <u key={key}>{children}</u>;
           case 'blockquote':
             return (
-              <blockquote key={key} className="border-l-2 border-indigo-400 pl-3 italic text-slate-600 my-2 text-sm">
+              <blockquote key={key} className={`border-l-2 border-accent pl-3 italic ${pCls} my-2 text-sm`}>
                 {children}
               </blockquote>
             );
           case 'br':
             return <br key={key} />;
           case 'hr':
-            return <hr key={key} className="my-3 border-slate-200" />;
+            return <hr key={key} className={`my-3 ${borderCls}`} />;
           case 'table':
             return (
-              <table key={key} className="w-full text-xs border-collapse border border-slate-200 my-2">
+              <table key={key} className={`w-full text-xs border-collapse border ${borderCls} my-2`}>
                 {children}
               </table>
             );
           case 'thead':
-            return <thead key={key} className="bg-slate-100">{children}</thead>;
+            return <thead key={key} className={theadCls}>{children}</thead>;
           case 'tbody':
-            return <tbody key={key} className="divide-y divide-slate-200">{children}</tbody>;
+            return <tbody key={key} className={tbodyCls}>{children}</tbody>;
           case 'tr':
             return <tr key={key}>{children}</tr>;
           case 'th':
-            return <th key={key} className="border border-slate-200 px-2 py-1 text-left font-semibold">{children}</th>;
+            return <th key={key} className={`border ${borderCls} px-2 py-1 text-left font-semibold`}>{children}</th>;
           case 'td':
-            return <td key={key} className="border border-slate-200 px-2 py-1">{children}</td>;
+            return <td key={key} className={`border ${borderCls} px-2 py-1`}>{children}</td>;
           case 'a': {
             const href = el.getAttribute('href') || '';
             const safeHref = /^https?:\/\//i.test(href) ? href : '#';
             return (
-              <a key={key} href={safeHref} target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline">
+              <a key={key} href={safeHref} target="_blank" rel="noopener noreferrer" className={linkCls}>
                 {children}
               </a>
             );
@@ -185,9 +198,9 @@ const SafeRichText: React.FC<{ html?: string | null; fallback?: string }> = ({ h
       };
       return <>{Array.from(doc.body.childNodes).map(convertNode)}</>;
     } catch {
-      return <p className="text-sm text-slate-600 leading-relaxed">{raw}</p>;
+      return <p className={`text-sm ${pCls} leading-relaxed`}>{raw}</p>;
     }
-  }, [html, fallback]);
+  }, [html, fallback, pCls, bodyCls, headCls, subHeadCls, borderCls, theadCls, tbodyCls, linkCls]);
 
   return <div className="safe-rich-text">{rendered}</div>;
 };
@@ -871,16 +884,16 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
   return (
     <div className="space-y-6">
       {/* Header & Controls */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs flex flex-wrap items-start justify-between gap-4 print:hidden">
+      <div className="bg-bg-surface border border-border rounded-2xl p-6 flex flex-wrap items-start justify-between gap-4 print:hidden">
         <div className="space-y-1 max-w-2xl">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-600">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent">
             <FileText className="w-4 h-4" />
             Step 13 · Executive Customer Business Case Studio
           </div>
-          <h2 className="text-xl font-bold text-slate-900">
+          <h2 className="text-xl font-bold text-text-primary">
             13-Section Investment Business Case, Versions & Executive Briefs
           </h2>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-text-secondary">
             Compiles the standardized 13-section executive deliverable (BC-01..BC-13) grounded in Run #
             {linkedRun?.run_number ?? '—'}. Creating a new business case consumes 1 ENT-005 quota slot.
           </p>
@@ -891,7 +904,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             type="button"
             onClick={handleCreateManualCase}
             disabled={creating || !linkedRun || isLinkedRunStale}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
           >
             {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
             Compile Case
@@ -901,9 +914,9 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             type="button"
             onClick={handleGenerateAiBusinessCase}
             disabled={generatingAi || !linkedRun || isLinkedRunStale}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bg-primary border border-border text-text-primary text-xs font-semibold hover:border-accent/60 disabled:opacity-50 cursor-pointer"
           >
-            {generatingAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+            {generatingAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-300" />}
             VE-AI-10 Synthesize Case
           </button>
 
@@ -911,7 +924,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             type="button"
             onClick={() => setShowPdfPreview(true)}
             disabled={!linkedRun}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-accent/40 bg-accent/10 text-xs font-semibold text-accent hover:bg-accent/20 disabled:opacity-50 cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5" />
             7-Page PDF Studio
@@ -920,7 +933,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             Print
@@ -930,7 +943,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             <button
               type="button"
               onClick={handleExportJson}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               JSON
@@ -941,10 +954,10 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             type="button"
             onClick={handleToggleStep13}
             disabled={updatingStep || businessCases.length === 0}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
               step13?.workflow_status === 'completed'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-white text-slate-700 border-slate-300 disabled:opacity-40'
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                : 'bg-bg-primary text-text-primary border-border hover:border-accent/40 disabled:opacity-40'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -955,10 +968,10 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
       {/* Stale Run Guard Banner */}
       {isLinkedRunStale && (
-        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div className="flex items-start gap-3">
-            <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-            <div className="text-xs text-amber-900 space-y-0.5">
+            <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-900 dark:text-amber-200 space-y-0.5">
               <div className="font-bold">Stale Calculation Run Detected (409 Version Guard Active)</div>
               <div>
                 Benefit streams, cost streams, or model settings changed after Run #{linkedRun?.run_number ?? '—'}. Recalculate in Step 12 before compiling, approving, or generating executive communications.
@@ -968,7 +981,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           <button
             type="button"
             onClick={() => onNavigateSection('step_12')}
-            className="px-3.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+            className="px-3.5 py-1.5 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
           >
             Recalculate in Step 12 →
           </button>
@@ -976,23 +989,23 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
       )}
 
       {/* ENT-005 Quota, BC-VAL Readiness, Versions & Case Selector Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 text-xs print:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-bg-surface border border-border rounded-xl px-4 py-2.5 text-xs print:hidden">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="font-semibold text-slate-700">
+          <span className="font-semibold text-text-primary">
             ENT-005 Quota: {quotaStatus?.used ?? businessCases.length} / {quotaStatus?.limit ?? 'Unlimited'} used
           </span>
           {quotaStatus && quotaStatus.remaining === 0 && (
-            <span className="inline-flex items-center gap-1 text-rose-600 font-semibold">
+            <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-semibold">
               <AlertTriangle className="w-3.5 h-3.5" /> Limit reached
             </span>
           )}
           <button
             type="button"
             onClick={() => setShowValidationPanel((v) => !v)}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border font-semibold ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-semibold cursor-pointer ${
               bcValidationReport.blockingErrors.length > 0
-                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
@@ -1002,7 +1015,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             <button
               type="button"
               onClick={() => setShowVersionDrawer((v) => !v)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 font-semibold hover:bg-slate-100"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-bg-primary text-text-primary font-semibold hover:border-accent/40 cursor-pointer"
             >
               <History className="w-3.5 h-3.5" />
               Versions ({caseVersions.length})
@@ -1015,7 +1028,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             <select
               value={linkedRun?.id || ''}
               onChange={(e) => setSelectedRunId(e.target.value)}
-              className="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-medium text-slate-700"
+              className="bg-bg-primary border border-border rounded-lg px-2 py-1 text-xs font-medium text-text-primary focus:outline-none focus:border-accent"
               title="Authoritative Financial Run"
             >
               {calculationRuns.map((r) => (
@@ -1031,7 +1044,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
               <select
                 value={activeCase?.id || ''}
                 onChange={(e) => setSelectedCaseId(e.target.value)}
-                className="bg-white border border-slate-300 rounded px-2.5 py-1 text-xs font-medium text-slate-700"
+                className="bg-bg-primary border border-border rounded-lg px-2.5 py-1 text-xs font-medium text-text-primary focus:outline-none focus:border-accent"
               >
                 {businessCases.map((bc) => (
                   <option key={bc.id} value={bc.id}>
@@ -1045,7 +1058,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   type="button"
                   onClick={() => handleUpdateStatus('in_review')}
                   disabled={updatingStatus}
-                  className="px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold hover:bg-indigo-700"
+                  className="px-2.5 py-1 rounded-lg bg-accent text-black font-bold hover:opacity-90 cursor-pointer"
                 >
                   Submit Review
                 </button>
@@ -1057,7 +1070,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   onClick={() => handleUpdateStatus('approved')}
                   disabled={updatingStatus || !bcValidationReport.canApprove}
                   title={!bcValidationReport.canApprove ? 'Resolve BC-VAL blockers / stale run before approving' : 'Approve Business Case'}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-500 disabled:opacity-40 cursor-pointer"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
                   Approve Case
@@ -1068,7 +1081,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                 <button
                   type="button"
                   onClick={() => handleDeleteCase(activeCase.id)}
-                  className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                  className="p-1 text-text-secondary hover:text-rose-500 rounded cursor-pointer"
                   title="Delete Business Case"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -1081,15 +1094,15 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
       {/* Collapsible BC-VAL-001..020 Readiness Gate Panel */}
       {showValidationPanel && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 print:hidden">
+        <div className="bg-bg-surface border border-border rounded-2xl p-5 space-y-3 print:hidden">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-text-primary">
               Business Case Readiness & Governance Checks (BC-VAL-001..020)
             </h3>
             <button
               type="button"
               onClick={() => setShowValidationPanel(false)}
-              className="text-xs text-slate-500 hover:text-slate-800"
+              className="text-xs text-text-secondary hover:text-text-primary cursor-pointer"
             >
               Close
             </button>
@@ -1098,21 +1111,29 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             {bcValidationReport.rules.map((r) => (
               <div
                 key={r.rule_id}
-                className={`p-2.5 rounded-lg border ${
+                className={`p-2.5 rounded-xl border ${
                   r.passed
-                    ? 'bg-emerald-50/50 border-emerald-200'
+                    ? 'bg-emerald-500/10 border-emerald-500/30'
                     : r.severity === 'error'
-                    ? 'bg-rose-50 border-rose-200'
-                    : 'bg-amber-50 border-amber-200'
+                    ? 'bg-rose-500/10 border-rose-500/30'
+                    : 'bg-amber-500/10 border-amber-500/30'
                 }`}
               >
-                <div className="flex items-center justify-between font-bold text-slate-900">
+                <div className="flex items-center justify-between font-bold text-text-primary">
                   <span>{r.rule_id} · {r.name}</span>
-                  <span className={r.passed ? 'text-emerald-700' : r.severity === 'error' ? 'text-rose-700' : 'text-amber-700'}>
+                  <span
+                    className={
+                      r.passed
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : r.severity === 'error'
+                        ? 'text-rose-700 dark:text-rose-300'
+                        : 'text-amber-700 dark:text-amber-300'
+                    }
+                  >
                     {r.passed ? 'PASS' : r.severity.toUpperCase()}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-600 mt-0.5">{r.detail}</div>
+                <div className="text-[11px] text-text-secondary mt-0.5">{r.detail}</div>
               </div>
             ))}
           </div>
@@ -1121,33 +1142,33 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
       {/* Collapsible Version History & Restore Drawer */}
       {showVersionDrawer && activeCase && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 print:hidden">
+        <div className="bg-bg-surface border border-border rounded-2xl p-5 space-y-3 print:hidden">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-text-primary">
               Immutable Version History — {activeCase.business_case_name}
             </h3>
             <button
               type="button"
               onClick={() => setShowVersionDrawer(false)}
-              className="text-xs text-slate-500 hover:text-slate-800"
+              className="text-xs text-text-secondary hover:text-text-primary cursor-pointer"
             >
               Close
             </button>
           </div>
           {caseVersions.length === 0 ? (
-            <div className="text-xs text-slate-500">No historical snapshots stored yet.</div>
+            <div className="text-xs text-text-secondary">No historical snapshots stored yet.</div>
           ) : (
-            <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden text-xs">
+            <div className="divide-y divide-border border border-border rounded-xl overflow-hidden text-xs">
               {caseVersions.map((ver) => (
-                <div key={ver.id} className="p-3 flex flex-wrap items-center justify-between gap-2 bg-white">
+                <div key={ver.id} className="p-3 flex flex-wrap items-center justify-between gap-2 bg-bg-primary/50">
                   <div className="space-y-0.5">
-                    <div className="font-bold text-slate-900">
+                    <div className="font-bold text-text-primary">
                       Version v{ver.version_number}
-                      <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 uppercase text-[10px]">
+                      <span className="ml-2 px-1.5 py-0.5 rounded bg-bg-surface border border-border text-text-secondary uppercase text-[10px]">
                         {ver.version_status}
                       </span>
                     </div>
-                    <div className="text-slate-500">
+                    <div className="text-text-secondary">
                       Saved {new Date(ver.created_at).toLocaleString()} · Run ID: {ver.selected_calculation_run_id?.slice(0, 8) || 'N/A'}
                     </div>
                   </div>
@@ -1155,7 +1176,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                     type="button"
                     onClick={() => handleRestoreVersion(ver)}
                     disabled={updatingStatus || isLinkedRunStale}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 disabled:opacity-40"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-bg-surface text-text-primary font-semibold hover:border-accent/50 disabled:opacity-40 cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
                     Restore as New Draft
@@ -1172,10 +1193,10 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
         <button
           type="button"
           onClick={() => setActiveSectionFilter('ALL')}
-          className={`px-2.5 py-1 rounded text-xs font-semibold shrink-0 border ${
+          className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border cursor-pointer ${
             activeSectionFilter === 'ALL'
-              ? 'bg-slate-900 text-white border-slate-900'
-              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              ? 'bg-accent text-black border-accent font-bold'
+              : 'bg-bg-surface text-text-secondary border-border hover:text-text-primary'
           }`}
         >
           <Layers className="w-3 h-3 inline mr-1" />
@@ -1186,12 +1207,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             key={sec.id}
             type="button"
             onClick={() => setActiveSectionFilter(sec.id)}
-            className={`px-2.5 py-1 rounded text-xs font-semibold shrink-0 border ${
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 border cursor-pointer ${
               activeSectionFilter === sec.id
-                ? 'bg-indigo-600 text-white border-indigo-600'
+                ? 'bg-accent text-black border-accent font-bold'
                 : sectionsHtml[sec.id]
-                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                ? 'bg-accent/15 text-accent border-accent/30'
+                : 'bg-bg-surface text-text-secondary border-border hover:text-text-primary'
             }`}
             title={sec.title}
           >
@@ -1202,13 +1223,13 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
       {/* Inline Rich-Text Tiptap Editor Modal/Panel for Selected Section */}
       {editingSectionId && (
-        <div className="bg-white border-2 border-indigo-500 rounded-xl p-5 space-y-4 shadow-md print:hidden">
+        <div className="bg-bg-surface border-2 border-accent rounded-2xl p-5 space-y-4 print:hidden">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-xs font-bold uppercase text-indigo-600">
+              <div className="text-xs font-bold uppercase text-accent">
                 Rich-Text Narrative Editor · {editingSectionId}
               </div>
-              <h3 className="text-base font-bold text-slate-900">
+              <h3 className="text-base font-bold text-text-primary">
                 {CANONICAL_BC_SECTIONS.find((s) => s.id === editingSectionId)?.title}
               </h3>
             </div>
@@ -1216,7 +1237,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
               <button
                 type="button"
                 onClick={() => setEditingSectionId(null)}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600"
+                className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
               >
                 Cancel
               </button>
@@ -1224,7 +1245,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                 type="button"
                 onClick={handleSaveSectionEdit}
                 disabled={savingSectionEdit || isLinkedRunStale}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
               >
                 {savingSectionEdit && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Save as New Version
@@ -1232,66 +1253,66 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             </div>
           </div>
 
-          <div className="border border-slate-200 rounded-lg overflow-hidden bg-white text-slate-900">
+          <div className="border border-border rounded-xl overflow-hidden bg-bg-surface text-text-primary">
             <TiptapEditor content={sectionDraftHtml} onChange={setSectionDraftHtml} />
           </div>
         </div>
       )}
 
       {/* 13-Section Printable Business Case Document */}
-      <div className="bg-white border border-slate-200 rounded-xl p-8 md:p-10 shadow-xs space-y-8 print:border-none print:shadow-none print:p-0">
+      <div className="bg-bg-surface border border-border rounded-2xl p-8 md:p-10 space-y-8 print:bg-white print:text-slate-900 print:border-none print:shadow-none print:p-0">
         {/* Document Title Header */}
-        <div className="border-b-2 border-slate-900 pb-6 space-y-3">
-          <div className="flex items-center justify-between text-xs uppercase tracking-widest text-slate-500 font-semibold">
+        <div className="border-b-2 border-border print:border-slate-900 pb-6 space-y-3">
+          <div className="flex items-center justify-between text-xs uppercase tracking-widest text-text-secondary print:text-slate-500 font-semibold">
             <span>Executive Investment Decision Case</span>
             <span>
               {activeCase ? `Version ${activeCase.current_version} · ${activeCase.business_case_status.toUpperCase()}` : 'PREVIEW DRAFT'}
             </span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight">
+          <h1 className="text-2xl md:text-3xl font-extrabold text-text-primary print:text-slate-900 tracking-tight">
             {content.business_case_title || `${project.project_name} Business Case`}
           </h1>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-600 pt-1">
-            <div><strong>Customer:</strong> {project.customer_organization_name}</div>
-            <div><strong>Initiative:</strong> {content.target_initiative}</div>
-            <div><strong>Authoritative Run:</strong> #{linkedRun?.run_number ?? 'Pending'} ({currency})</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-text-secondary print:text-slate-600 pt-1">
+            <div><strong className="text-text-primary print:text-slate-900">Customer:</strong> {project.customer_organization_name}</div>
+            <div><strong className="text-text-primary print:text-slate-900">Initiative:</strong> {content.target_initiative}</div>
+            <div><strong className="text-text-primary print:text-slate-900">Authoritative Run:</strong> #{linkedRun?.run_number ?? 'Pending'} ({currency})</div>
           </div>
         </div>
 
         {/* BC-01. Executive Summary */}
         {showSection('BC-01') && (
           <section className="space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-              <h2 className="text-lg font-bold text-slate-900">1. Executive Summary (BC-01)</h2>
+            <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+              <h2 className="text-lg font-bold text-text-primary print:text-slate-900">1. Executive Summary (BC-01)</h2>
               <button
                 type="button"
                 onClick={() => handleOpenSectionEditor('BC-01')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 print:hidden"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:opacity-80 print:hidden cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5" /> Edit Narrative
               </button>
             </div>
             {sectionsHtml['BC-01'] ? (
-              <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-4">
+              <div className="bg-bg-primary/60 border border-border print:bg-slate-50 print:border-slate-200 rounded-xl p-4">
                 <SafeRichText html={sectionsHtml['BC-01']} />
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                 <div className="space-y-1">
-                  <div className="font-semibold text-slate-900">1.1 Business Challenge</div>
-                  <p className="text-slate-600 leading-relaxed">{content.executive_summary?.business_challenge}</p>
+                  <div className="font-semibold text-text-primary print:text-slate-900">1.1 Business Challenge</div>
+                  <p className="text-text-secondary print:text-slate-600 leading-relaxed">{content.executive_summary?.business_challenge}</p>
                 </div>
                 <div className="space-y-1">
-                  <div className="font-semibold text-slate-900">1.2 Business Problem</div>
-                  <p className="text-slate-600 leading-relaxed">{content.executive_summary?.business_problem}</p>
+                  <div className="font-semibold text-text-primary print:text-slate-900">1.2 Business Problem</div>
+                  <p className="text-text-secondary print:text-slate-600 leading-relaxed">{content.executive_summary?.business_problem}</p>
                 </div>
                 <div className="space-y-1">
-                  <div className="font-semibold text-slate-900">1.3 Root Cause</div>
-                  <p className="text-slate-600 leading-relaxed">{content.executive_summary?.root_cause}</p>
+                  <div className="font-semibold text-text-primary print:text-slate-900">1.3 Root Cause</div>
+                  <p className="text-text-secondary print:text-slate-600 leading-relaxed">{content.executive_summary?.root_cause}</p>
                 </div>
                 <div className="space-y-1">
-                  <div className="font-semibold text-slate-900">1.4 Proposed Solution Capabilities</div>
-                  <ul className="list-disc list-inside text-slate-600 space-y-0.5">
+                  <div className="font-semibold text-text-primary print:text-slate-900">1.4 Proposed Solution Capabilities</div>
+                  <ul className="list-disc list-inside text-text-secondary print:text-slate-600 space-y-0.5">
                     {(content.executive_summary?.proposed_solution_components || []).map((s: string, i: number) => (
                       <li key={i}>{s}</li>
                     ))}
@@ -1302,37 +1323,37 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
             {metrics && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs space-y-1">
-                  <div className="font-bold text-slate-900">Expected Business Value</div>
-                  <div className="text-lg font-extrabold text-emerald-700 font-mono">
+                <div className="bg-bg-primary border border-border print:bg-slate-50 print:border-slate-200 rounded-xl p-3.5 text-xs space-y-1">
+                  <div className="font-bold text-text-primary print:text-slate-900">Expected Business Value</div>
+                  <div className="text-lg font-extrabold text-emerald-700 dark:text-emerald-400 print:text-emerald-700 font-mono">
                     {fmtCurrency(metrics.total_gross_benefits, currency)}
                   </div>
-                  <div className="text-slate-500">
+                  <div className="text-text-secondary print:text-slate-500">
                     {benefitStreams.length} modeled streams ({metrics.analysis_period_count} {metrics.analysis_period_unit === 'month' ? 'mo' : 'yrs'})
                   </div>
                 </div>
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs space-y-1">
-                  <div className="font-bold text-slate-900">Investment (TCO)</div>
-                  <div className="text-lg font-extrabold text-slate-900 font-mono">
+                <div className="bg-bg-primary border border-border print:bg-slate-50 print:border-slate-200 rounded-xl p-3.5 text-xs space-y-1">
+                  <div className="font-bold text-text-primary print:text-slate-900">Investment (TCO)</div>
+                  <div className="text-lg font-extrabold text-text-primary print:text-slate-900 font-mono">
                     {fmtCurrency(metrics.total_tco, currency)}
                   </div>
-                  <div className="text-slate-500">
+                  <div className="text-text-secondary print:text-slate-500">
                     Initial {fmtCurrency(metrics.total_initial_investment, currency)} + Recurring {fmtCurrency(metrics.total_recurring_costs, currency)}
                   </div>
                 </div>
-                <div className="bg-slate-900 text-white rounded-lg p-3.5 text-xs space-y-1">
-                  <div className="font-bold text-slate-300">Financial Outcome</div>
-                  <div className="font-mono font-bold text-sm">
+                <div className="bg-accent/10 border border-accent/30 print:bg-slate-900 print:text-white rounded-xl p-3.5 text-xs space-y-1">
+                  <div className="font-bold text-accent print:text-slate-300">Financial Outcome</div>
+                  <div className="font-mono font-bold text-sm text-text-primary print:text-white">
                     ROI: {Math.round(metrics.roi_percentage)}% · NPV: {fmtCurrency(metrics.npv, currency)}
                   </div>
-                  <div className="font-mono text-slate-300">
+                  <div className="font-mono text-text-secondary print:text-slate-300">
                     IRR: {metrics.irr_percentage ?? 'N/A'}% · Payback: {metrics.payback_period_months ?? 'N/A'} mo
                   </div>
                 </div>
               </div>
             )}
 
-            <div className="text-sm text-slate-700 bg-indigo-50/50 border-l-4 border-indigo-600 p-3.5 rounded-r">
+            <div className="text-sm text-text-primary print:text-slate-700 bg-accent/10 print:bg-indigo-50/50 border-l-4 border-accent print:border-indigo-600 p-3.5 rounded-r-xl">
               <strong>Strategic Conclusion:</strong> {content.executive_summary?.strategic_conclusion}
             </div>
           </section>
@@ -1343,12 +1364,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {showSection('BC-02') && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                  <h2 className="text-lg font-bold text-slate-900">2. Business Need & Current State (BC-02)</h2>
+                <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+                  <h2 className="text-lg font-bold text-text-primary print:text-slate-900">2. Business Need & Current State (BC-02)</h2>
                   <button
                     type="button"
                     onClick={() => handleOpenSectionEditor('BC-02')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 print:hidden"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-accent print:hidden cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit
                   </button>
@@ -1356,19 +1377,19 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                 {sectionsHtml['BC-02'] ? (
                   <SafeRichText html={sectionsHtml['BC-02']} />
                 ) : (
-                  <p className="text-sm text-slate-600 leading-relaxed">{content.current_state_narrative}</p>
+                  <p className="text-sm text-text-secondary print:text-slate-600 leading-relaxed">{content.current_state_narrative}</p>
                 )}
               </div>
             )}
 
             {showSection('BC-03') && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                  <h2 className="text-lg font-bold text-slate-900">3. Current vs. Future Process (BC-03)</h2>
+                <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+                  <h2 className="text-lg font-bold text-text-primary print:text-slate-900">3. Current vs. Future Process (BC-03)</h2>
                   <button
                     type="button"
                     onClick={() => handleOpenSectionEditor('BC-03')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 print:hidden"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-accent print:hidden cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit
                   </button>
@@ -1377,22 +1398,22 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   <SafeRichText html={sectionsHtml['BC-03']} />
                 ) : (
                   <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div className="bg-rose-50/60 border border-rose-200/80 rounded-lg p-3">
-                      <div className="font-bold text-rose-800 mb-1.5">3.1 Before</div>
-                      <ul className="space-y-1 text-slate-700">
+                    <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3">
+                      <div className="font-bold text-rose-700 dark:text-rose-300 print:text-rose-800 mb-1.5">3.1 Before</div>
+                      <ul className="space-y-1 text-text-primary print:text-slate-700">
                         {(content.process_change?.before_steps || []).map((st: string, i: number) => (
                           <li key={i} className="flex items-center gap-1.5">
-                            <span className="text-rose-400">↓</span> {st}
+                            <span className="text-rose-500 dark:text-rose-400">↓</span> {st}
                           </li>
                         ))}
                       </ul>
                     </div>
-                    <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-lg p-3">
-                      <div className="font-bold text-emerald-800 mb-1.5">3.2 After</div>
-                      <ul className="space-y-1 text-slate-700">
+                    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
+                      <div className="font-bold text-emerald-700 dark:text-emerald-300 print:text-emerald-800 mb-1.5">3.2 After</div>
+                      <ul className="space-y-1 text-text-primary print:text-slate-700">
                         {(content.process_change?.after_steps || []).map((st: string, i: number) => (
                           <li key={i} className="flex items-center gap-1.5">
-                            <ArrowRight className="w-3 h-3 text-emerald-500 shrink-0" /> {st}
+                            <ArrowRight className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" /> {st}
                           </li>
                         ))}
                       </ul>
@@ -1409,12 +1430,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {showSection('BC-04') && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                  <h2 className="text-lg font-bold text-slate-900">4. Objectives & KPI Framework (BC-04)</h2>
+                <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+                  <h2 className="text-lg font-bold text-text-primary print:text-slate-900">4. Objectives & KPI Framework (BC-04)</h2>
                   <button
                     type="button"
                     onClick={() => handleOpenSectionEditor('BC-04')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 print:hidden"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-accent print:hidden cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit
                   </button>
@@ -1423,7 +1444,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   <SafeRichText html={sectionsHtml['BC-04']} />
                 ) : (
                   <>
-                    <ul className="list-disc list-inside text-sm text-slate-600 space-y-1">
+                    <ul className="list-disc list-inside text-sm text-text-secondary print:text-slate-600 space-y-1">
                       {(content.business_objectives || []).map((o: string, i: number) => (
                         <li key={i}>{o}</li>
                       ))}
@@ -1431,18 +1452,18 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                     {kpis.length > 0 && (
                       <table className="w-full text-left border-collapse text-xs mt-2">
                         <thead>
-                          <tr className="bg-slate-100 text-slate-700 font-bold">
+                          <tr className="bg-bg-primary/60 text-text-secondary print:bg-slate-100 print:text-slate-700 font-bold">
                             <th className="py-1.5 px-2">KPI</th>
                             <th className="py-1.5 px-2">Baseline</th>
                             <th className="py-1.5 px-2">Target</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-200">
+                        <tbody className="divide-y divide-border print:divide-slate-200">
                           {kpis.slice(0, 6).map((k) => (
                             <tr key={k.id}>
-                              <td className="py-1.5 px-2 font-medium text-slate-900">{k.kpi_name}</td>
-                              <td className="py-1.5 px-2 font-mono">{k.baseline_value ?? '—'} {k.unit}</td>
-                              <td className="py-1.5 px-2 font-mono font-semibold text-indigo-700">{k.target_value ?? '—'} {k.unit}</td>
+                              <td className="py-1.5 px-2 font-medium text-text-primary print:text-slate-900">{k.kpi_name}</td>
+                              <td className="py-1.5 px-2 font-mono text-text-secondary print:text-slate-700">{k.baseline_value ?? '—'} {k.unit}</td>
+                              <td className="py-1.5 px-2 font-mono font-semibold text-accent print:text-indigo-700">{k.target_value ?? '—'} {k.unit}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1455,12 +1476,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
             {showSection('BC-05') && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                  <h2 className="text-lg font-bold text-slate-900">5. Value Driver Tree (BC-05)</h2>
+                <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+                  <h2 className="text-lg font-bold text-text-primary print:text-slate-900">5. Value Driver Tree (BC-05)</h2>
                   <button
                     type="button"
                     onClick={() => handleOpenSectionEditor('BC-05')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 print:hidden"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-accent print:hidden cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit
                   </button>
@@ -1468,7 +1489,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                 {sectionsHtml['BC-05'] ? (
                   <SafeRichText html={sectionsHtml['BC-05']} />
                 ) : (
-                  <p className="text-sm text-slate-600 leading-relaxed">{content.value_driver_narrative}</p>
+                  <p className="text-sm text-text-secondary print:text-slate-600 leading-relaxed">{content.value_driver_narrative}</p>
                 )}
               </div>
             )}
@@ -1480,12 +1501,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {showSection('BC-06') && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                  <h2 className="text-lg font-bold text-slate-900">6. Benefits Model ({benefitStreams.length}) (BC-06)</h2>
+                <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+                  <h2 className="text-lg font-bold text-text-primary print:text-slate-900">6. Benefits Model ({benefitStreams.length}) (BC-06)</h2>
                   <button
                     type="button"
                     onClick={() => handleOpenSectionEditor('BC-06')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 print:hidden"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-accent print:hidden cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit
                   </button>
@@ -1493,12 +1514,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                 {sectionsHtml['BC-06'] && <SafeRichText html={sectionsHtml['BC-06']} />}
                 <div className="space-y-1.5 text-xs">
                   {benefitStreams.map((b) => (
-                    <div key={b.id} className="flex items-center justify-between py-1.5 border-b border-slate-100">
+                    <div key={b.id} className="flex items-center justify-between py-1.5 border-b border-border print:border-slate-100">
                       <div>
-                        <span className="font-semibold text-slate-900">{b.benefit_name}</span>
-                        <span className="text-slate-400 ml-1.5">({b.benefit_type} · {b.calculation_method_id || 'FM-001'})</span>
+                        <span className="font-semibold text-text-primary print:text-slate-900">{b.benefit_name}</span>
+                        <span className="text-text-secondary print:text-slate-400 ml-1.5">({b.benefit_type} · {b.calculation_method_id || 'FM-001'})</span>
                       </div>
-                      <span className="font-mono font-semibold text-emerald-700">
+                      <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 print:text-emerald-700">
                         {fmtCurrency(b.full_run_rate_value, currency)}
                       </span>
                     </div>
@@ -1509,12 +1530,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
             {showSection('BC-07') && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                  <h2 className="text-lg font-bold text-slate-900">7. Investment & TCO ({costStreams.length}) (BC-07)</h2>
+                <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+                  <h2 className="text-lg font-bold text-text-primary print:text-slate-900">7. Investment & TCO ({costStreams.length}) (BC-07)</h2>
                   <button
                     type="button"
                     onClick={() => handleOpenSectionEditor('BC-07')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 print:hidden"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-accent print:hidden cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit
                   </button>
@@ -1522,12 +1543,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                 {sectionsHtml['BC-07'] && <SafeRichText html={sectionsHtml['BC-07']} />}
                 <div className="space-y-1.5 text-xs">
                   {costStreams.map((c) => (
-                    <div key={c.id} className="flex items-center justify-between py-1.5 border-b border-slate-100">
+                    <div key={c.id} className="flex items-center justify-between py-1.5 border-b border-border print:border-slate-100">
                       <div>
-                        <span className="font-semibold text-slate-900">{c.cost_name}</span>
-                        <span className="text-slate-400 ml-1.5">({c.cost_category.replace('_', ' ')})</span>
+                        <span className="font-semibold text-text-primary print:text-slate-900">{c.cost_name}</span>
+                        <span className="text-text-secondary print:text-slate-400 ml-1.5">({c.cost_category.replace('_', ' ')})</span>
                       </div>
-                      <span className="font-mono font-semibold text-slate-900">
+                      <span className="font-mono font-semibold text-text-primary print:text-slate-900">
                         {fmtCurrency(c.amount, currency)}
                       </span>
                     </div>
@@ -1541,12 +1562,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
         {/* BC-08 & BC-09 */}
         {(showSection('BC-08') || showSection('BC-09')) && cashFlow.length > 0 && (
           <section className="space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-              <h2 className="text-lg font-bold text-slate-900">8 & 9. Benefit Realization Ramp & Cash-Flow Summary (BC-08 / BC-09)</h2>
+            <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+              <h2 className="text-lg font-bold text-text-primary print:text-slate-900">8 & 9. Benefit Realization Ramp & Cash-Flow Summary (BC-08 / BC-09)</h2>
               <button
                 type="button"
                 onClick={() => handleOpenSectionEditor(activeSectionFilter === 'BC-08' ? 'BC-08' : 'BC-09')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 print:hidden"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-accent print:hidden cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5" /> Edit Narrative
               </button>
@@ -1557,7 +1578,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-900 text-white uppercase">
+                  <tr className="bg-bg-primary/60 text-text-secondary print:bg-slate-900 print:text-white border-b border-border uppercase">
                     <th className="py-2 px-3">Period</th>
                     <th className="py-2 px-3 text-right">Gross Benefit</th>
                     <th className="py-2 px-3 text-right">Cost</th>
@@ -1565,14 +1586,14 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                     <th className="py-2 px-3 text-right">Cumulative CF</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
+                <tbody className="divide-y divide-border print:divide-slate-200 font-mono tabular-nums">
                   {cashFlow.map((row) => (
                     <tr key={row.period}>
-                      <td className="py-2 px-3 font-sans font-semibold text-slate-900">{row.year_label}</td>
-                      <td className="py-2 px-3 text-right">{fmtCurrency(row.gross_benefit, currency)}</td>
-                      <td className="py-2 px-3 text-right">{fmtCurrency(row.cost, currency)}</td>
-                      <td className="py-2 px-3 text-right font-semibold">{fmtCurrency(row.net_cash_flow, currency)}</td>
-                      <td className="py-2 px-3 text-right font-bold">{fmtCurrency(row.cumulative_cash_flow, currency)}</td>
+                      <td className="py-2 px-3 font-sans font-semibold text-text-primary print:text-slate-900">{row.year_label}</td>
+                      <td className="py-2 px-3 text-right text-text-primary print:text-slate-900">{fmtCurrency(row.gross_benefit, currency)}</td>
+                      <td className="py-2 px-3 text-right text-text-secondary print:text-slate-700">{fmtCurrency(row.cost, currency)}</td>
+                      <td className="py-2 px-3 text-right font-semibold text-text-primary print:text-slate-900">{fmtCurrency(row.net_cash_flow, currency)}</td>
+                      <td className="py-2 px-3 text-right font-bold text-text-primary print:text-slate-900">{fmtCurrency(row.cumulative_cash_flow, currency)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1586,12 +1607,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {showSection('BC-10') && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                  <h2 className="text-lg font-bold text-slate-900">10. Financial Evaluation (BC-10)</h2>
+                <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+                  <h2 className="text-lg font-bold text-text-primary print:text-slate-900">10. Financial Evaluation (BC-10)</h2>
                   <button
                     type="button"
                     onClick={() => handleOpenSectionEditor('BC-10')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 print:hidden"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-accent print:hidden cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit
                   </button>
@@ -1599,7 +1620,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                 {sectionsHtml['BC-10'] ? (
                   <SafeRichText html={sectionsHtml['BC-10']} />
                 ) : (
-                  <ul className="text-sm text-slate-700 space-y-1 font-mono">
+                  <ul className="text-sm text-text-secondary print:text-slate-700 space-y-1 font-mono">
                     <li>ROI: {Math.round(metrics.roi_percentage)}% ({fmtCurrency(metrics.total_net_benefit, currency)} Net)</li>
                     <li>NPV (@ {(metrics.annual_discount_rate * 100).toFixed(2)}%): {fmtCurrency(metrics.npv, currency)}</li>
                     <li>IRR: {metrics.irr_percentage ?? 'N/A'}% · BCR: {metrics.benefit_to_cost_ratio ?? 'N/A'}x</li>
@@ -1611,12 +1632,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
             {showSection('BC-11') && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                  <h2 className="text-lg font-bold text-slate-900">11. Sensitivity & Scenarios (BC-11)</h2>
+                <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+                  <h2 className="text-lg font-bold text-text-primary print:text-slate-900">11. Sensitivity & Scenarios (BC-11)</h2>
                   <button
                     type="button"
                     onClick={() => handleOpenSectionEditor('BC-11')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 print:hidden"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-accent print:hidden cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit
                   </button>
@@ -1624,18 +1645,18 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                 {sectionsHtml['BC-11'] && <SafeRichText html={sectionsHtml['BC-11']} />}
                 <table className="w-full text-xs border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 text-slate-500">
+                    <tr className="border-b border-border print:border-slate-200 text-text-secondary print:text-slate-500">
                       <th className="py-1 text-left">Scenario</th>
                       <th className="py-1 text-right">Benefit</th>
                       <th className="py-1 text-right">NPV</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-border print:divide-slate-100">
                     {(['conservative', 'base', 'upside'] as const).map((k) => (
                       <tr key={k} className={k === 'base' ? 'font-bold' : ''}>
-                        <td className="py-1.5 capitalize">{k}</td>
-                        <td className="py-1.5 text-right font-mono">{fmtCurrency(scenarios[k]?.gross_benefits, currency)}</td>
-                        <td className="py-1.5 text-right font-mono">{fmtCurrency(scenarios[k]?.npv, currency)}</td>
+                        <td className="py-1.5 capitalize text-text-primary print:text-slate-900">{k}</td>
+                        <td className="py-1.5 text-right font-mono text-text-primary print:text-slate-900">{fmtCurrency(scenarios[k]?.gross_benefits, currency)}</td>
+                        <td className="py-1.5 text-right font-mono text-emerald-700 dark:text-emerald-400 print:text-emerald-700">{fmtCurrency(scenarios[k]?.npv, currency)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1648,12 +1669,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
         {/* BC-12 */}
         {showSection('BC-12') && (
           <section className="space-y-2">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-              <h2 className="text-lg font-bold text-slate-900">12. Implementation / Value Realization Plan (BC-12)</h2>
+            <div className="flex items-center justify-between border-b border-border print:border-slate-200 pb-1.5">
+              <h2 className="text-lg font-bold text-text-primary print:text-slate-900">12. Implementation / Value Realization Plan (BC-12)</h2>
               <button
                 type="button"
                 onClick={() => handleOpenSectionEditor('BC-12')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 print:hidden"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-accent print:hidden cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5" /> Edit
               </button>
@@ -1669,9 +1690,9 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   { label: 'Phase 4 — Realize', text: content.implementation_realization_plan_summary?.phase_4_realize },
                   { label: 'Phase 5 — Optimize', text: content.implementation_realization_plan_summary?.phase_5_optimize }
                 ].map((p) => (
-                  <div key={p.label} className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                    <div className="font-bold text-slate-900 mb-1">{p.label}</div>
-                    <p className="text-slate-600">{p.text}</p>
+                  <div key={p.label} className="bg-bg-primary border border-border print:bg-slate-50 print:border-slate-200 rounded-xl p-3">
+                    <div className="font-bold text-text-primary print:text-slate-900 mb-1">{p.label}</div>
+                    <p className="text-text-secondary print:text-slate-600">{p.text}</p>
                   </div>
                 ))}
               </div>
@@ -1681,38 +1702,38 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
         {/* BC-13 */}
         {showSection('BC-13') && (
-          <section className="bg-slate-900 text-white rounded-xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-700 pb-2">
-              <h2 className="text-lg font-bold">13. Executive Decision Page (BC-13)</h2>
+          <section className="bg-bg-primary border border-accent/30 print:bg-slate-900 print:text-white rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-border print:border-slate-700 pb-2">
+              <h2 className="text-lg font-bold text-text-primary print:text-white">13. Executive Decision Page (BC-13)</h2>
               <button
                 type="button"
                 onClick={() => handleOpenSectionEditor('BC-13')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-300 hover:text-indigo-200 print:hidden"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:opacity-80 print:hidden cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5" /> Edit
               </button>
             </div>
             {sectionsHtml['BC-13'] ? (
-              <div className="bg-slate-800/80 rounded-lg p-4 text-slate-100 [&_p]:text-slate-200 [&_strong]:text-white">
+              <div className="bg-bg-surface border border-border print:bg-slate-800/80 rounded-xl p-4">
                 <SafeRichText html={sectionsHtml['BC-13']} />
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                 <div>
-                  <div className="text-xs font-bold uppercase text-indigo-300">13.1 The Opportunity</div>
-                  <p className="text-slate-200 mt-1">{content.executive_decision_page?.the_opportunity}</p>
+                  <div className="text-xs font-bold uppercase text-accent print:text-indigo-300">13.1 The Opportunity</div>
+                  <p className="text-text-primary print:text-slate-200 mt-1">{content.executive_decision_page?.the_opportunity}</p>
                 </div>
                 <div>
-                  <div className="text-xs font-bold uppercase text-emerald-300">13.2 The Value</div>
-                  <p className="text-slate-200 mt-1">{content.executive_decision_page?.the_value}</p>
+                  <div className="text-xs font-bold uppercase text-emerald-700 dark:text-emerald-300 print:text-emerald-300">13.2 The Value</div>
+                  <p className="text-text-primary print:text-slate-200 mt-1">{content.executive_decision_page?.the_value}</p>
                 </div>
                 <div>
-                  <div className="text-xs font-bold uppercase text-amber-300">13.3 The Investment</div>
-                  <p className="text-slate-200 mt-1">{content.executive_decision_page?.the_investment}</p>
+                  <div className="text-xs font-bold uppercase text-amber-700 dark:text-amber-300 print:text-amber-300">13.3 The Investment</div>
+                  <p className="text-text-primary print:text-slate-200 mt-1">{content.executive_decision_page?.the_investment}</p>
                 </div>
                 <div>
-                  <div className="text-xs font-bold uppercase text-slate-400">13.4 Key Decision Considerations</div>
-                  <ul className="list-disc list-inside text-slate-300 text-xs mt-1 space-y-0.5">
+                  <div className="text-xs font-bold uppercase text-text-secondary print:text-slate-400">13.4 Key Decision Considerations</div>
+                  <ul className="list-disc list-inside text-text-secondary print:text-slate-300 text-xs mt-1 space-y-0.5">
                     {(content.executive_decision_page?.key_decision_considerations || []).map((c: string, i: number) => (
                       <li key={i}>{c}</li>
                     ))}
@@ -1725,17 +1746,17 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
       </div>
 
       {/* VE-AI-11 Executive Stakeholder Communications Studio */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5 print:hidden">
+      <div className="bg-bg-surface border border-border rounded-2xl p-6 space-y-5 print:hidden">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-xl">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-600">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent">
               <MessageSquareQuote className="w-4 h-4" />
               VE-AI-11 · Executive Stakeholder Communication Builder
             </div>
-            <h3 className="text-lg font-bold text-slate-900">
+            <h3 className="text-lg font-bold text-text-primary">
               Audience-Tailored Briefs (CFO, CEO, COO, CIO/CTO, BU Leader)
             </h3>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-text-secondary">
               Synthesizes stakeholder-specific narratives strictly grounded in Run #{linkedRun?.run_number ?? '—'}. Requires explicit human review before external sharing.
             </p>
           </div>
@@ -1744,7 +1765,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             <select
               value={execAudience}
               onChange={(e) => setExecAudience(e.target.value as VEExecutiveAudience)}
-              className="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-800"
+              className="px-3 py-2 text-xs font-semibold border border-border rounded-xl bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
             >
               {VE_EXEC_AUDIENCE_OPTIONS.map((aud) => (
                 <option key={aud.value} value={aud.value}>{aud.label}</option>
@@ -1755,22 +1776,22 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
               value={execObjective}
               onChange={(e) => setExecObjective(e.target.value)}
               placeholder="Optional objective (e.g., Board capital approval)"
-              className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white min-w-[220px]"
+              className="px-3 py-2 text-xs border border-border rounded-xl bg-bg-primary text-text-primary placeholder:text-text-secondary/60 min-w-[220px] focus:outline-none focus:border-accent"
             />
             <button
               type="button"
               onClick={handleGenerateExecComm}
               disabled={generatingExecComm || !linkedRun || isLinkedRunStale}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
             >
-              {generatingExecComm ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+              {generatingExecComm ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
               Generate Stakeholder Brief
             </button>
           </div>
         </div>
 
         {executiveCommunications.length === 0 ? (
-          <div className="border border-dashed border-slate-300 rounded-lg p-6 text-center text-xs text-slate-500">
+          <div className="border border-dashed border-border rounded-xl p-6 text-center text-xs text-text-secondary">
             No stakeholder briefs generated yet. Select a target executive audience above and click Generate Stakeholder Brief.
           </div>
         ) : (
@@ -1779,20 +1800,20 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
               const nc = comm.narrative_content || {};
               const isEditingThis = editingCommId === comm.id;
               return (
-                <div key={comm.id} className="border border-slate-200 rounded-xl p-5 bg-slate-50/40 space-y-3">
+                <div key={comm.id} className="border border-border rounded-2xl p-5 bg-bg-primary/50 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-xs font-bold">
+                      <span className="px-2 py-0.5 rounded bg-accent text-black text-xs font-bold">
                         {comm.target_audience}
                       </span>
-                      <span className="text-xs font-semibold text-slate-700">v{comm.version_number}</span>
+                      <span className="text-xs font-semibold text-text-primary">v{comm.version_number}</span>
                       <span
-                        className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase ${
+                        className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase border ${
                           comm.review_status === 'accepted' || comm.review_status === 'edited'
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
                             : comm.review_status === 'rejected'
-                            ? 'bg-rose-100 text-rose-800'
-                            : 'bg-amber-100 text-amber-800'
+                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
                         }`}
                       >
                         {comm.review_status.replace('_', ' ')}
@@ -1803,7 +1824,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                       <button
                         type="button"
                         onClick={() => handleReviewComm(comm.id, 'accepted')}
-                        className="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 cursor-pointer"
                       >
                         Accept
                       </button>
@@ -1818,21 +1839,21 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                               )
                           );
                         }}
-                        className="px-2.5 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                        className="px-2.5 py-1 rounded-lg border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent/50 cursor-pointer"
                       >
                         Edit
                       </button>
                       <button
                         type="button"
                         onClick={() => handleReviewComm(comm.id, 'rejected')}
-                        className="px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                        className="px-2.5 py-1 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 cursor-pointer"
                       >
                         Reject
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteComm(comm.id)}
-                        className="p-1 text-slate-400 hover:text-rose-600"
+                        className="p-1 text-text-secondary hover:text-rose-500 cursor-pointer"
                         title="Delete brief"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1841,13 +1862,13 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   </div>
 
                   {isEditingThis ? (
-                    <div className="space-y-3 bg-white border border-indigo-300 rounded-lg p-3">
+                    <div className="space-y-3 bg-bg-surface border border-accent rounded-xl p-3">
                       <TiptapEditor content={commEditHtml} onChange={setCommEditHtml} />
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => setEditingCommId(null)}
-                          className="px-3 py-1.5 text-xs font-semibold text-slate-600"
+                          className="px-3 py-1.5 text-xs font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -1855,27 +1876,27 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                           type="button"
                           onClick={() => handleSaveCommEdit(comm)}
                           disabled={savingCommEdit}
-                          className="px-3.5 py-1.5 rounded bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+                          className="px-3.5 py-1.5 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
                         >
                           {savingCommEdit ? 'Saving...' : 'Save Edited Brief'}
                         </button>
                       </div>
                     </div>
                   ) : nc.rich_html ? (
-                    <div className="bg-white border border-slate-200 rounded-lg p-4">
+                    <div className="bg-bg-surface border border-border rounded-xl p-4">
                       <SafeRichText html={nc.rich_html} />
                     </div>
                   ) : (
                     <div className="space-y-3 text-xs">
-                      {nc.headline && <div className="text-sm font-bold text-slate-900">{nc.headline}</div>}
+                      {nc.headline && <div className="text-sm font-bold text-text-primary">{nc.headline}</div>}
                       {nc.audience_specific_value_narrative && (
-                        <p className="text-slate-700 leading-relaxed">{nc.audience_specific_value_narrative}</p>
+                        <p className="text-text-secondary leading-relaxed">{nc.audience_specific_value_narrative}</p>
                       )}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         {(nc.key_takeaways || []).length > 0 && (
-                          <div className="bg-white border border-slate-200 rounded-lg p-3">
-                            <div className="font-bold text-slate-900 mb-1">Key Takeaways</div>
-                            <ul className="list-disc list-inside space-y-0.5 text-slate-600">
+                          <div className="bg-bg-surface border border-border rounded-xl p-3">
+                            <div className="font-bold text-text-primary mb-1">Key Takeaways</div>
+                            <ul className="list-disc list-inside space-y-0.5 text-text-secondary">
                               {nc.key_takeaways.map((t: string, idx: number) => (
                                 <li key={idx}>{t}</li>
                               ))}
@@ -1883,9 +1904,9 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                           </div>
                         )}
                         {(nc.financial_proof_points || []).length > 0 && (
-                          <div className="bg-white border border-slate-200 rounded-lg p-3">
-                            <div className="font-bold text-slate-900 mb-1">Financial Proof Points</div>
-                            <ul className="list-disc list-inside space-y-0.5 text-slate-600 font-mono">
+                          <div className="bg-bg-surface border border-border rounded-xl p-3">
+                            <div className="font-bold text-text-primary mb-1">Financial Proof Points</div>
+                            <ul className="list-disc list-inside space-y-0.5 text-text-secondary font-mono">
                               {nc.financial_proof_points.map((fp: string, idx: number) => (
                                 <li key={idx}>{fp}</li>
                               ))}
@@ -1894,12 +1915,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                         )}
                       </div>
                       {(nc.anticipated_objections_and_responses || []).length > 0 && (
-                        <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-1.5">
-                          <div className="font-bold text-slate-900">Anticipated Objections & Responses</div>
+                        <div className="bg-bg-surface border border-border rounded-xl p-3 space-y-1.5">
+                          <div className="font-bold text-text-primary">Anticipated Objections & Responses</div>
                           {nc.anticipated_objections_and_responses.map((obj: any, idx: number) => (
-                            <div key={idx} className="border-l-2 border-amber-400 pl-2">
-                              <div className="font-semibold text-slate-800">Q: {obj.objection}</div>
-                              <div className="text-slate-600">A: {obj.response}</div>
+                            <div key={idx} className="border-l-2 border-accent pl-2">
+                              <div className="font-semibold text-text-primary">Q: {obj.objection}</div>
+                              <div className="text-text-secondary">A: {obj.response}</div>
                             </div>
                           ))}
                         </div>
@@ -1915,10 +1936,10 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
       {/* 7-Page Executive PDF Preview Modal via PagedjsPreview */}
       {showPdfPreview && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 flex flex-col">
-          <div className="bg-slate-900 text-white px-6 py-3 flex items-center justify-between border-b border-slate-800 print:hidden">
+        <div className="fixed inset-0 z-50 bg-black/80 flex flex-col">
+          <div className="bg-bg-surface text-text-primary px-6 py-3 flex items-center justify-between border-b border-border print:hidden">
             <div className="flex items-center gap-3">
-              <BookOpen className="w-4 h-4 text-indigo-400" />
+              <BookOpen className="w-4 h-4 text-accent" />
               <span className="text-sm font-bold">
                 7-Page Executive Business Case PDF Studio — {project.customer_organization_name}
               </span>
@@ -1927,7 +1948,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 Print / Save 7-Page PDF
@@ -1935,14 +1956,14 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
               <button
                 type="button"
                 onClick={() => setShowPdfPreview(false)}
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-primary cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-6 bg-slate-200 print:p-0 print:bg-white">
+          <div className="flex-1 overflow-y-auto p-6 bg-bg-primary print:p-0 print:bg-white">
             <div className="max-w-[900px] mx-auto bg-white shadow-xl">
               <PagedjsPreview>
                 <div className="ve-7page-pdf-document text-slate-900 font-sans">
@@ -1980,7 +2001,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                       </div>
                       <div className="pt-4 space-y-2">
                         <h2 className="text-lg font-bold border-b border-slate-200 pb-1">1. Executive Summary (BC-01)</h2>
-                        <SafeRichText html={sectionsHtml['BC-01']} fallback={content.executive_summary?.strategic_conclusion} />
+                        <SafeRichText paper html={sectionsHtml['BC-01']} fallback={content.executive_summary?.strategic_conclusion} />
                       </div>
                     </div>
                     <div className="text-xs text-slate-400 flex justify-between border-t border-slate-200 pt-3">
@@ -2032,11 +2053,11 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                       </h2>
                       <div>
                         <h3 className="text-sm font-bold text-slate-900 mb-1">Business Need & Current State</h3>
-                        <SafeRichText html={sectionsHtml['BC-02']} fallback={content.current_state_narrative} />
+                        <SafeRichText paper html={sectionsHtml['BC-02']} fallback={content.current_state_narrative} />
                       </div>
                       <div>
                         <h3 className="text-sm font-bold text-slate-900 mb-1">Value Driver Tree Summary ({valueDrivers.length} Drivers)</h3>
-                        <SafeRichText html={sectionsHtml['BC-05']} fallback={content.value_driver_narrative} />
+                        <SafeRichText paper html={sectionsHtml['BC-05']} fallback={content.value_driver_narrative} />
                       </div>
                       <div>
                         <h3 className="text-sm font-bold text-slate-900 mb-1">Objectives & Baseline KPIs ({kpis.length})</h3>
@@ -2245,7 +2266,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
         <button
           type="button"
           onClick={() => onNavigateSection('step_14')}
-          className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+          className="px-4 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
         >
           Proceed to Step 14 · Value Realization & Exports →
         </button>

@@ -338,16 +338,16 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Step Header */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs flex flex-wrap items-start justify-between gap-4">
+      <div className="bg-bg-surface border border-border rounded-2xl p-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1 max-w-2xl">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-600">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent">
             <Gauge className="w-4 h-4" />
             Step 9 · Baselines, 3-Level KPIs & Assumptions
           </div>
-          <h2 className="text-xl font-bold text-slate-900">
+          <h2 className="text-xl font-bold text-text-primary">
             Operational KPI Model & Verification Baselines
           </h2>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-text-secondary">
             Establish current customer baselines vs target improvements across Activity, Operational,
             and Outcome KPIs, and document explicit assumptions ahead of financial modeling.
           </p>
@@ -358,16 +358,16 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
             type="button"
             onClick={handleRunAiKpiAdvisor}
             disabled={runningAi}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-bg-primary border border-border text-text-primary text-xs font-semibold hover:border-accent/60 disabled:opacity-50 transition-colors cursor-pointer"
           >
-            {runningAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+            {runningAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-300" />}
             Run VE-AI-09 KPI Advisor
           </button>
 
           <button
             type="button"
             onClick={() => resetKpiForm()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Add KPI Baseline
@@ -377,10 +377,10 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
             type="button"
             onClick={handleToggleStep9}
             disabled={updatingStep || kpis.length === 0}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
               step9?.workflow_status === 'completed'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50 disabled:opacity-40'
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                : 'bg-bg-primary text-text-primary border-border hover:border-accent/40 disabled:opacity-40'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -391,13 +391,13 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
 
       {/* VE-AI-09 Advisor Suggestions */}
       {effectiveAiOutput && (
-        <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-5 space-y-4">
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-5 space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
                 VE-AI-09 Proposal · Confirmation Required
               </span>
-              <p className="text-sm text-slate-800 mt-1">{effectiveAiOutput.analysis_summary}</p>
+              <p className="text-sm text-text-primary mt-1 leading-relaxed">{effectiveAiOutput.analysis_summary}</p>
             </div>
           </div>
 
@@ -406,16 +406,16 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
               {effectiveAiOutput.proposed_kpis.map((item: any, idx: number) => (
                 <div
                   key={idx}
-                  className="bg-white border border-amber-200/80 rounded-lg p-3.5 flex flex-col justify-between gap-3"
+                  className="bg-bg-surface border border-amber-500/30 rounded-xl p-4 flex flex-col justify-between gap-3"
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 font-medium">
+                    <div className="flex items-center justify-between gap-2 text-xs text-text-secondary font-medium">
                       <span>{item.kpi_code || 'KPI'} · {String(item.kpi_level || 'operational').replace(/_/g, ' ')}</span>
                       <span>{item.unit} / {item.measurement_period}</span>
                     </div>
-                    <h4 className="text-sm font-semibold text-slate-900 mt-0.5">{item.kpi_name}</h4>
-                    <p className="text-xs text-slate-600 mt-1">{item.definition}</p>
-                    <div className="flex items-center gap-4 mt-2 text-xs font-mono text-slate-700">
+                    <h4 className="text-sm font-semibold text-text-primary mt-0.5">{item.kpi_name}</h4>
+                    <p className="text-xs text-text-secondary mt-1">{item.definition}</p>
+                    <div className="flex items-center gap-4 mt-2 text-xs font-mono text-text-primary">
                       <span>Baseline: {item.suggested_baseline ?? 'TBD'}</span>
                       <span>Target: {item.suggested_target ?? 'TBD'}</span>
                     </div>
@@ -424,7 +424,7 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
                     type="button"
                     onClick={() => handleAdoptProposedKpi(item, idx)}
                     disabled={adoptingKey === `kpi-${idx}`}
-                    className="self-start inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-50"
+                    className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
                   >
                     {adoptingKey === `kpi-${idx}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
                     Adopt KPI
@@ -436,19 +436,19 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
 
           {Array.isArray(effectiveAiOutput.proposed_assumptions) && effectiveAiOutput.proposed_assumptions.length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-semibold text-amber-900">Proposed Planning Assumptions</div>
+              <div className="text-xs font-semibold text-amber-700 dark:text-amber-300">Proposed Planning Assumptions</div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {effectiveAiOutput.proposed_assumptions.map((a: any, idx: number) => (
-                  <div key={idx} className="bg-white border border-amber-200/80 rounded-lg p-3 flex items-start justify-between gap-3">
+                  <div key={idx} className="bg-bg-surface border border-amber-500/30 rounded-xl p-3 flex items-start justify-between gap-3">
                     <div>
-                      <div className="text-xs font-semibold text-slate-900">{a.assumption_name}</div>
-                      <div className="text-xs text-slate-600 mt-0.5">{a.assumption_description}</div>
+                      <div className="text-xs font-semibold text-text-primary">{a.assumption_name}</div>
+                      <div className="text-xs text-text-secondary mt-0.5">{a.assumption_description}</div>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleAdoptProposedAssump(a, idx)}
                       disabled={adoptingKey === `assump-${idx}`}
-                      className="shrink-0 px-2.5 py-1 rounded bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
+                      className="shrink-0 px-2.5 py-1 rounded-lg bg-bg-primary border border-border text-text-primary text-xs font-semibold hover:border-accent/60 cursor-pointer"
                     >
                       Adopt
                     </button>
@@ -461,47 +461,47 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
       )}
 
       {/* KPI Baseline Table */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+      <div className="bg-bg-surface border border-border rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">Baseline vs Target KPI Registry</h3>
-            <p className="text-xs text-slate-500">
+            <h3 className="text-base font-semibold text-text-primary">Baseline vs Target KPI Registry</h3>
+            <p className="text-xs text-text-secondary">
               Verified operational baselines and target metrics anchored to customer evidence
             </p>
           </div>
-          <span className="text-xs font-semibold text-slate-500 tabular-nums">{kpis.length} KPIs defined</span>
+          <span className="text-xs font-semibold text-text-secondary tabular-nums">{kpis.length} KPIs defined</span>
         </div>
 
         {kpiEditorOpen && (
-          <form onSubmit={handleSaveKpi} className="p-6 bg-slate-50 border-b border-slate-200 space-y-4">
+          <form onSubmit={handleSaveKpi} className="p-6 bg-bg-primary/60 border-b border-border space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">KPI Code</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">KPI Code</label>
                 <input
                   type="text"
                   value={kpiCode}
                   onChange={(e) => setKpiCode(e.target.value)}
                   placeholder="KPI-01"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary placeholder:text-text-secondary/60 focus:outline-none focus:border-accent"
                 />
               </div>
               <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">KPI Name *</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">KPI Name *</label>
                 <input
                   type="text"
                   value={kpiName}
                   onChange={(e) => setKpiName(e.target.value)}
                   placeholder="e.g., Cycle Time / On-Time Delivery Rate"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary placeholder:text-text-secondary/60 focus:outline-none focus:border-accent"
                   required
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Directionality</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Directionality</label>
                 <select
                   value={directionality}
                   onChange={(e) => setDirectionality(e.target.value as VEKPIDirectionality)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                 >
                   {VE_KPI_DIRECTIONALITY_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -512,43 +512,43 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Baseline Value</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Baseline Value</label>
                 <input
                   type="number"
                   step="any"
                   value={baselineVal}
                   onChange={(e) => setBaselineVal(e.target.value)}
                   placeholder="0.00"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-mono"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary font-mono focus:outline-none focus:border-accent"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Target Value</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Target Value</label>
                 <input
                   type="number"
                   step="any"
                   value={targetVal}
                   onChange={(e) => setTargetVal(e.target.value)}
                   placeholder="0.00"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-mono"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary font-mono focus:outline-none focus:border-accent"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Unit</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Unit</label>
                 <input
                   type="text"
                   value={unit}
                   onChange={(e) => setUnit(e.target.value)}
                   placeholder="months, %, USD, hours"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Cadence</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Cadence</label>
                 <select
                   value={period}
                   onChange={(e) => setPeriod(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                 >
                   <option value="monthly">Monthly</option>
                   <option value="quarterly">Quarterly</option>
@@ -556,11 +556,11 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Validation</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Validation</label>
                 <select
                   value={kpiValidation}
                   onChange={(e) => setKpiValidation(e.target.value as VEKPIValidationStatus)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                 >
                   <option value="unreviewed">Unreviewed</option>
                   <option value="requires_verification">Requires Verification</option>
@@ -571,13 +571,13 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Definition & Calculation Notes</label>
+              <label className="block text-xs font-semibold text-text-primary mb-1">Definition & Calculation Notes</label>
               <textarea
                 rows={2}
                 value={definition}
                 onChange={(e) => setDefinition(e.target.value)}
                 placeholder="How is this metric measured in current customer systems?"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary placeholder:text-text-secondary/60 focus:outline-none focus:border-accent"
               />
             </div>
 
@@ -585,14 +585,14 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setKpiEditorOpen(false)}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
+                className="px-3.5 py-2 text-xs font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingKpi}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
               >
                 {savingKpi && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 {editingKpiId ? 'Save KPI Changes' : 'Create KPI'}
@@ -602,15 +602,15 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
         )}
 
         {kpis.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
-            No KPIs defined yet. Click <strong>Add KPI Baseline</strong> or run{' '}
-            <strong>VE-AI-09 KPI Advisor</strong> to populate baseline metrics.
+          <div className="p-10 text-center text-sm text-text-secondary">
+            No KPIs defined yet. Click <strong className="text-text-primary">Add KPI Baseline</strong> or run{' '}
+            <strong className="text-text-primary">VE-AI-09 KPI Advisor</strong> to populate baseline metrics.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-border bg-bg-primary/60 text-[11px] font-bold uppercase tracking-wider text-text-secondary">
                   <th className="py-3 px-4">KPI</th>
                   <th className="py-3 px-4">Baseline</th>
                   <th className="py-3 px-4">Target</th>
@@ -619,7 +619,7 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-border">
                 {kpis.map((kpi) => {
                   const delta =
                     kpi.baseline_value != null && kpi.target_value != null
@@ -627,42 +627,42 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
                       : null;
                   const evCount = linkCountFor('kpi_baseline', kpi.id);
                   return (
-                    <tr key={kpi.id} className="hover:bg-slate-50/60">
+                    <tr key={kpi.id} className="hover:bg-bg-primary/40 transition-colors">
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-semibold text-slate-500">
+                          <span className="font-mono text-xs font-semibold text-text-secondary">
                             {kpi.kpi_code || 'KPI'}
                           </span>
-                          <span className="font-semibold text-slate-900">{kpi.kpi_name}</span>
+                          <span className="font-semibold text-text-primary">{kpi.kpi_name}</span>
                         </div>
                         {kpi.definition && (
-                          <div className="text-xs text-slate-500 mt-0.5 line-clamp-1">
+                          <div className="text-xs text-text-secondary mt-0.5 line-clamp-1">
                             {kpi.definition}
                           </div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-800">
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-text-primary">
                         {kpi.baseline_value != null ? `${kpi.baseline_value} ${kpi.unit}` : '—'}
                       </td>
-                      <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-indigo-700">
+                      <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-accent">
                         {kpi.target_value != null ? `${kpi.target_value} ${kpi.unit}` : '—'}
                       </td>
-                      <td className="py-3.5 px-4 text-xs text-slate-600">
-                        <div className="font-mono tabular-nums">
+                      <td className="py-3.5 px-4 text-xs text-text-secondary">
+                        <div className="font-mono tabular-nums text-text-primary">
                           {delta != null ? `${delta > 0 ? '+' : ''}${Number(delta.toFixed(2))} ${kpi.unit}` : '—'}
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] text-text-secondary/80">
                           {kpi.directionality.replace(/_/g, ' ')} · {kpi.measurement_period}
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
                         <span
-                          className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${
+                          className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold border ${
                             kpi.validation_status === 'validated'
-                              ? 'bg-emerald-50 text-emerald-700'
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
                               : kpi.validation_status === 'requires_verification'
-                              ? 'bg-amber-50 text-amber-700'
-                              : 'bg-slate-100 text-slate-600'
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                              : 'bg-bg-primary text-text-secondary border-border'
                           }`}
                         >
                           {kpi.validation_status.replace(/_/g, ' ')}
@@ -674,7 +674,7 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
                           onClick={() =>
                             setAttachTarget({ objectType: 'kpi_baseline', id: kpi.id, label: kpi.kpi_name })
                           }
-                          className="inline-flex items-center gap-1 px-2 py-1 text-xs text-slate-600 hover:text-indigo-700 rounded hover:bg-indigo-50"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-xs text-text-secondary hover:text-accent rounded hover:bg-bg-primary cursor-pointer"
                           title="Link supporting evidence"
                         >
                           <Paperclip className="w-3.5 h-3.5" />
@@ -683,7 +683,7 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => resetKpiForm(kpi)}
-                          className="p-1.5 text-slate-500 hover:text-indigo-600 rounded hover:bg-slate-100"
+                          className="p-1.5 text-text-secondary hover:text-accent rounded hover:bg-bg-primary cursor-pointer"
                           title="Edit KPI"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -691,7 +691,7 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteKpi(kpi.id)}
-                          className="p-1.5 text-slate-500 hover:text-rose-600 rounded hover:bg-rose-50"
+                          className="p-1.5 text-text-secondary hover:text-rose-500 rounded hover:bg-rose-500/10 cursor-pointer"
                           title="Delete KPI"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -707,18 +707,18 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
       </div>
 
       {/* Planning Assumptions Registry */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+      <div className="bg-bg-surface border border-border rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">Financial & Operational Assumptions Register</h3>
-            <p className="text-xs text-slate-500">
+            <h3 className="text-base font-semibold text-text-primary">Financial & Operational Assumptions Register</h3>
+            <p className="text-xs text-text-secondary">
               Transparent disclosure of modeling assumptions separating customer data from estimates
             </p>
           </div>
           <button
             type="button"
             onClick={() => resetAssumpForm()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/50 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Assumption
@@ -726,25 +726,25 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
         </div>
 
         {assumpEditorOpen && (
-          <form onSubmit={handleSaveAssump} className="p-6 bg-slate-50 border-b border-slate-200 space-y-4">
+          <form onSubmit={handleSaveAssump} className="p-6 bg-bg-primary/60 border-b border-border space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Assumption Title *</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Assumption Title *</label>
                 <input
                   type="text"
                   value={assumpName}
                   onChange={(e) => setAssumpName(e.target.value)}
                   placeholder="e.g., Downstream schedule compression factor"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary placeholder:text-text-secondary/60 focus:outline-none focus:border-accent"
                   required
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Category</label>
                 <select
                   value={assumpCat}
                   onChange={(e) => setAssumpCat(e.target.value as VEAssumptionCategory)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                 >
                   {VE_ASSUMPTION_CATEGORY_OPTIONS.map((c) => (
                     <option key={c.value} value={c.value}>{c.label}</option>
@@ -755,32 +755,32 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Numeric Value (optional)</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Numeric Value (optional)</label>
                 <input
                   type="number"
                   step="any"
                   value={assumpValueNum}
                   onChange={(e) => setAssumpValueNum(e.target.value)}
                   placeholder="e.g., 70"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-mono"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary font-mono focus:outline-none focus:border-accent"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Unit</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Unit</label>
                 <input
                   type="text"
                   value={assumpUnit}
                   onChange={(e) => setAssumpUnit(e.target.value)}
                   placeholder="%, USD, days"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Confidence</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Confidence</label>
                 <select
                   value={assumpConfidence}
                   onChange={(e) => setAssumpConfidence(e.target.value as VEConfidenceLevel)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                 >
                   <option value="high">High</option>
                   <option value="medium">Medium</option>
@@ -789,11 +789,11 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Sensitivity Importance</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Sensitivity Importance</label>
                 <select
                   value={assumpImportance}
                   onChange={(e) => setAssumpImportance(e.target.value as any)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                 >
                   <option value="high">High</option>
                   <option value="medium">Medium</option>
@@ -804,21 +804,21 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Description</label>
                 <textarea
                   rows={2}
                   value={assumpDesc}
                   onChange={(e) => setAssumpDesc(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Supporting Rationale</label>
+                <label className="block text-xs font-semibold text-text-primary mb-1">Supporting Rationale</label>
                 <textarea
                   rows={2}
                   value={assumpRationale}
                   onChange={(e) => setAssumpRationale(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                 />
               </div>
             </div>
@@ -827,14 +827,14 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setAssumpEditorOpen(false)}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-600"
+                className="px-3.5 py-2 text-xs font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingAssump}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
               >
                 {savingAssump && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 {editingAssumpId ? 'Save Assumption' : 'Create Assumption'}
@@ -844,57 +844,57 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
         )}
 
         {assumptions.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
+          <div className="p-8 text-center text-sm text-text-secondary">
             No formal assumptions recorded yet.
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-border">
             {assumptions.map((a) => (
-              <div key={a.id} className="p-4 px-6 flex items-start justify-between gap-4 hover:bg-slate-50/50">
+              <div key={a.id} className="p-4 px-6 flex items-start justify-between gap-4 hover:bg-bg-primary/40 transition-colors">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-accent">
                       {a.assumption_category}
                     </span>
-                    <span className="text-slate-300">·</span>
-                    <span className="text-sm font-semibold text-slate-900">{a.assumption_name}</span>
+                    <span className="text-text-secondary/50">·</span>
+                    <span className="text-sm font-semibold text-text-primary">{a.assumption_name}</span>
                     {a.assumption_value?.numeric_value != null && (
-                      <span className="font-mono text-xs px-1.5 py-0.5 bg-slate-100 rounded text-slate-800">
+                      <span className="font-mono text-xs px-1.5 py-0.5 bg-bg-primary border border-border rounded text-text-primary">
                         {String(a.assumption_value.numeric_value)} {a.unit || ''}
                       </span>
                     )}
                   </div>
                   {a.assumption_description && (
-                    <p className="text-xs text-slate-600">{a.assumption_description}</p>
+                    <p className="text-xs text-text-secondary">{a.assumption_description}</p>
                   )}
                   {a.rationale && (
-                    <p className="text-xs text-slate-500">
-                      <strong>Rationale:</strong> {a.rationale}
+                    <p className="text-xs text-text-secondary">
+                      <strong className="text-text-primary">Rationale:</strong> {a.rationale}
                     </p>
                   )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-xs text-slate-500 capitalize">{a.confidence_level} conf.</span>
+                  <span className="text-xs text-text-secondary capitalize">{a.confidence_level} conf.</span>
                   <button
                     type="button"
                     onClick={() =>
                       setAttachTarget({ objectType: 'assumption', id: a.id, label: a.assumption_name })
                     }
-                    className="p-1.5 text-slate-500 hover:text-indigo-600 rounded hover:bg-indigo-50"
+                    className="p-1.5 text-text-secondary hover:text-accent rounded hover:bg-bg-primary cursor-pointer"
                   >
                     <Paperclip className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => resetAssumpForm(a)}
-                    className="p-1.5 text-slate-500 hover:text-indigo-600 rounded hover:bg-slate-100"
+                    className="p-1.5 text-text-secondary hover:text-accent rounded hover:bg-bg-primary cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDeleteAssump(a.id)}
-                    className="p-1.5 text-slate-500 hover:text-rose-600 rounded hover:bg-rose-50"
+                    className="p-1.5 text-text-secondary hover:text-rose-500 rounded hover:bg-rose-500/10 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -907,14 +907,14 @@ export const VEBaselinesKPIsView: React.FC<VEBaselinesKPIsViewProps> = ({
 
       {/* Bottom Next Action Bar */}
       <div className="flex items-center justify-between pt-2">
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <AlertCircle className="w-4 h-4 text-slate-400" />
+        <div className="flex items-center gap-2 text-xs text-text-secondary">
+          <AlertCircle className="w-4 h-4 text-text-secondary" />
           Baselines anchor Step 10 Benefit Streams & Step 14 Target-vs-Actual Tracking.
         </div>
         <button
           type="button"
           onClick={() => onNavigateSection('step_10')}
-          className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+          className="px-4 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
         >
           Proceed to Step 10 · Economic Benefits →
         </button>
