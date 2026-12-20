@@ -949,6 +949,8 @@ export interface VEFinancialMetricResults {
   payback_period_months: number | null;
   standard_payback_months?: number | null;
   discounted_payback_months?: number | null;
+  standard_discounted_payback_months?: number | null;
+  launch_delay_months?: number;
   annual_discount_rate: number;
   periodic_discount_rate?: number;
   analysis_period_count: number;

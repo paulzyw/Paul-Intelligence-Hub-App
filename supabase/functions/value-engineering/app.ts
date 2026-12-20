@@ -1145,29 +1145,22 @@ function computeDeterministicFinancialModel(input: FinancialCalculationEngineInp
     if (cashFlowResults[t].cumulative_cash_flow >= 0) {
       const prevCum = cashFlowResults[t - 1].cumulative_cash_flow;
       const netT = cashFlowResults[t].net_cash_flow;
-      const fraction = netT > 0 ? Math.abs(prevCum) / netT : 0;
+      const fraction = prevCum < 0 && netT > 0 ? Math.abs(prevCum) / netT : 0;
       standardPaybackMonths = Number(((t - 1) * monthsPerPeriod + fraction * monthsPerPeriod).toFixed(1));
-
-      if (t === 1 && launchDelayMonths > 0) {
-        paybackMonths = Number((launchDelayMonths + fraction * (monthsPerPeriod + launchDelayMonths)).toFixed(1));
-      } else {
-        paybackMonths = standardPaybackMonths;
-      }
+      paybackMonths = Number((launchDelayMonths + standardPaybackMonths).toFixed(1));
       break;
     }
   }
 
   let discountedPaybackMonths: number | null = null;
+  let standardDiscountedPaybackMonths: number | null = null;
   for (let t = 1; t <= periodCount; t++) {
     if (cashFlowResults[t].cumulative_discounted_cash_flow >= 0) {
       const prevCumDisc = cashFlowResults[t - 1].cumulative_discounted_cash_flow;
       const dcfT = cashFlowResults[t].discounted_cash_flow;
-      const fraction = dcfT > 0 ? Math.abs(prevCumDisc) / dcfT : 0;
-      const baseMonths = Number(((t - 1) * monthsPerPeriod + fraction * monthsPerPeriod).toFixed(1));
-      discountedPaybackMonths =
-        t === 1 && launchDelayMonths > 0
-          ? Number((launchDelayMonths + fraction * (monthsPerPeriod + launchDelayMonths)).toFixed(1))
-          : baseMonths;
+      const fraction = prevCumDisc < 0 && dcfT > 0 ? Math.abs(prevCumDisc) / dcfT : 0;
+      standardDiscountedPaybackMonths = Number(((t - 1) * monthsPerPeriod + fraction * monthsPerPeriod).toFixed(1));
+      discountedPaybackMonths = Number((launchDelayMonths + standardDiscountedPaybackMonths).toFixed(1));
       break;
     }
   }
@@ -1367,6 +1360,8 @@ function computeDeterministicFinancialModel(input: FinancialCalculationEngineInp
       payback_period_months: paybackMonths,
       standard_payback_months: standardPaybackMonths,
       discounted_payback_months: discountedPaybackMonths,
+      standard_discounted_payback_months: standardDiscountedPaybackMonths,
+      launch_delay_months: launchDelayMonths,
       annual_discount_rate: discountRate,
       periodic_discount_rate: Number(periodicDiscountRate.toFixed(6)),
       analysis_period_count: periodCount,
@@ -8562,7 +8557,7 @@ const handleRunFinancialModelCalculation = async (
   }
 
   const runNumber = (Number(latestRunRow?.run_number) || 0) + 1;
-  const launchDelayMonths = Math.max(0, Number(payload?.launch_delay_months ?? 0));
+  const launchDelayMonths = Math.max(0, Math.min(60, Number(payload?.launch_delay_months || 0)));
 
   const calcResults = computeDeterministicFinancialModel({
     period_count: model.analysis_period_count || (model.analysis_period_unit === "month" ? 36 : 3),

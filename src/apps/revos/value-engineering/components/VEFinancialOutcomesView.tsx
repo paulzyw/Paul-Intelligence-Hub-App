@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calculator,
@@ -71,6 +71,15 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
     () => calculationRuns.find((r) => r.id === selectedRunId) || latestRun,
     [calculationRuns, selectedRunId, latestRun]
   );
+
+  useEffect(() => {
+    const savedDelay =
+      activeRun?.metric_results?.launch_delay_months ??
+      activeRun?.input_snapshot?.launch_delay_months;
+    if (savedDelay != null && Number.isFinite(Number(savedDelay))) {
+      setLaunchDelayMonths(String(Number(savedDelay)));
+    }
+  }, [activeRun?.id, activeRun?.metric_results?.launch_delay_months, activeRun?.input_snapshot?.launch_delay_months]);
 
   const latestAiRun = useMemo(() => {
     const runs = detail.latest_ai_financial_runs || [];
@@ -156,6 +165,9 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
   };
 
   const metrics = activeRun?.metric_results;
+  const appliedRampOffset = Number(
+    metrics?.launch_delay_months ?? activeRun?.input_snapshot?.launch_delay_months ?? 0
+  );
   const cashFlow = activeRun?.cash_flow_results || [];
   const scenarios = activeRun?.scenario_results;
   const sensitivities = activeRun?.sensitivity_results || [];
@@ -224,7 +236,10 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5 bg-bg-primary border border-border rounded-xl px-2.5 py-1.5 text-xs">
+          <div
+            className="flex items-center gap-1.5 bg-bg-primary border border-border rounded-xl px-2.5 py-1.5 text-xs"
+            title="Months before benefit realization starts (added to active cumulative payback across all periods; leave 0 if implementation lag is already factored into Step 10 Year 1 values)."
+          >
             <span className="text-text-secondary font-medium">Ramp Offset (mo):</span>
             <input
               type="number"
@@ -341,7 +356,7 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
 
             <div className="bg-bg-surface border border-border rounded-2xl p-5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">
-                Net Present Value (NPV @ {(metrics.annual_discount_rate * 100).toFixed(2)}%)
+                NPV (Rate @ {(metrics.annual_discount_rate * 100).toFixed(2)}%)
               </div>
               <div className="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums mt-1.5">
                 {fmtCurrency(metrics.npv, currency)}
@@ -364,6 +379,14 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
                   {metrics.discounted_payback_months != null ? `${metrics.discounted_payback_months} mo` : 'Not Achieved'}
                 </span>
               </div>
+              {appliedRampOffset > 0 && metrics.payback_period_months != null && (
+                <div className="text-[11px] text-text-secondary mt-1">
+                  {appliedRampOffset} mo ramp +{' '}
+                  {metrics.standard_payback_months ??
+                    Number(Math.max(0, metrics.payback_period_months - appliedRampOffset).toFixed(1))}{' '}
+                  mo active payback
+                </div>
+              )}
             </div>
 
             <div className="bg-bg-surface border border-border rounded-2xl p-5">
@@ -657,7 +680,7 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
                     <div className="text-xs font-bold uppercase tracking-wider text-text-secondary mb-2">
                       Input Validations (VAL-FIN-001..020)
                     </div>
-                    <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+                    <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1 custom-scrollbar-vertical">
                       {valChecks.map((c) => (
                         <div key={c.rule_id} className="flex items-start gap-2 bg-bg-surface border border-border rounded-lg px-3 py-2 text-xs">
                           {c.passed ? (
@@ -680,7 +703,7 @@ export const VEFinancialOutcomesView: React.FC<VEFinancialOutcomesViewProps> = (
                     <div className="text-xs font-bold uppercase tracking-wider text-text-secondary mb-2">
                       Schedule & Metric Reconciliations (REC-FIN-001..010)
                     </div>
-                    <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+                    <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1 custom-scrollbar-vertical">
                       {recChecks.map((c) => (
                         <div key={c.rule_id} className="flex items-start gap-2 bg-bg-surface border border-border rounded-lg px-3 py-2 text-xs">
                           {c.passed ? (

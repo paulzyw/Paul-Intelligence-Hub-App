@@ -693,16 +693,24 @@ test('Phase 7 strictly enforces unauthenticated (401), cross-tenant, and super_a
   assert.ok([403, 404].includes(superAdminAi12Res.status));
 });
 
-test('Phase 7 UI modules integrate TiptapEditor, PagedjsPreview, Tornado charts, BC-VAL, VE-AI-11 & VE-AI-12 without unsafe HTML injection or prohibited strings', () => {
+test('Phase 7 UI modules integrate TiptapEditor, portaled A4 print studio, Tornado charts, BC-VAL, VE-AI-11 & VE-AI-12 without unsafe HTML injection or prohibited strings', () => {
   const studioCode = fs.readFileSync(
     path.resolve(process.cwd(), 'src/apps/revos/value-engineering/components/VEBusinessCaseSynthesisView.tsx'),
     'utf8'
   );
   assert.ok(studioCode.includes('TiptapEditor'));
-  assert.ok(studioCode.includes('PagedjsPreview'));
+  assert.ok(studioCode.includes('createPortal'));
+  assert.ok(studioCode.includes('print-mode-active'));
+  assert.ok(studioCode.includes('ve-print-root'));
+  assert.ok(studioCode.includes('a4-page-canvas'));
+  assert.equal(studioCode.includes('PagedjsPreview'), false, 'Should use native A4 print canvases instead of PagedjsPreview');
   assert.ok(studioCode.includes('BC-VAL-001'));
   assert.ok(studioCode.includes('BC-13'));
   assert.ok(studioCode.includes('VE-AI-11'));
+  assert.ok(studioCode.includes('selectedRunId || activeCase?.selected_calculation_run_id || latestRun?.id'));
+  assert.ok(studioCode.includes('targetNewCaseRun'));
+  assert.ok(studioCode.includes('buildDeterministicCaseContent(targetNewCaseRun)'));
+  assert.ok(studioCode.includes('Newer Step 12 Calculation Available'));
   assert.equal(studioCode.includes('dangerouslySetInnerHTML'), false, 'Must use XSS-safe framework bindings, never dangerouslySetInnerHTML');
 
   const realizationCode = fs.readFileSync(

@@ -690,7 +690,9 @@ test('Phase 6 Deterministic Financial Engine produces exact ROI, NPV, IRR, Payba
   assert.equal(metrics.total_net_benefit, 16250000);
   assert.equal(metrics.roi_percentage, 833.33);
   assert.equal(metrics.npv, 13280665);
-  assert.equal(metrics.payback_period_months, 7.2);
+  assert.equal(metrics.payback_period_months, 6.8);
+  assert.equal(metrics.standard_payback_months, 0.8);
+  assert.equal(metrics.launch_delay_months, 6);
   assert.ok(metrics.irr_percentage && metrics.irr_percentage > 1300 && metrics.irr_percentage < 1450);
   assert.equal(metrics.is_viable, true);
 
@@ -699,7 +701,8 @@ test('Phase 6 Deterministic Financial Engine produces exact ROI, NPV, IRR, Payba
   assert.equal(calcRes.json.data.scenarios.upside.gross_benefits, 22750000);
   assert.equal(calcRes.json.data.sensitivities.length, 4);
   assert.equal(calcRes.json.data.calculation_run.run_number, 1);
-  assert.ok(metrics.discounted_payback_months && metrics.discounted_payback_months >= 7);
+  assert.equal(metrics.discounted_payback_months, 6.9);
+  assert.equal(metrics.standard_discounted_payback_months, 0.9);
   assert.equal(calcRes.json.data.calculation_run.validation_results.val_checks.length, 20);
   assert.equal(calcRes.json.data.calculation_run.validation_results.rec_checks.length, 10);
 
@@ -1165,6 +1168,70 @@ test('Configurable financial analysis horizon (1-20 years, default 3) seeds mode
   });
   assert.equal(previewClamped20.metrics.analysis_period_count, 20);
   assert.equal(previewClamped20.cashFlow.length, 21);
+});
+
+test('Additive Ramp Offset (launch_delay_months) applies cleanly across both Period 1 and Period 2+ break-even', async () => {
+  const { handler, projectA } = createPhase6Harness();
+
+  const modelRes = await callAction(handler, 'token-a', {
+    action: 'upsert_financial_model',
+    ve_project_id: projectA,
+    analysis_period_count: 4,
+    annual_discount_rate: 10,
+  });
+  assert.equal(modelRes.status, 200);
+  const modelId = modelRes.json.data.financial_model.id;
+
+  // Year 0 cost = -$1,000,000; Year 1 benefit = +$500,000; Year 2+ benefit = +$1,000,000
+  // CumCF_0 = -1,000,000; CumCF_1 = -500,000; CumCF_2 = +500,000 -> breaks even halfway through Year 2 (18.0 mo)
+  await callAction(handler, 'token-a', {
+    action: 'upsert_cost_stream',
+    ve_project_id: projectA,
+    financial_model_id: modelId,
+    cost_name: 'Upfront Deployment',
+    cost_category: 'initial_investment',
+    amount: 1000000,
+    start_period: 0,
+    recurrence_type: 'one_time',
+  });
+  await callAction(handler, 'token-a', {
+    action: 'upsert_benefit_stream',
+    ve_project_id: projectA,
+    financial_model_id: modelId,
+    benefit_name: 'Staged Efficiency Gains',
+    benefit_type: 'BT-01',
+    full_run_rate_value: 1000000,
+    start_period: 1,
+    duration_periods: 4,
+    recurrence_type: 'recurring',
+    ramp_profile: { 1: 500000, 2: 1000000, 3: 1000000, 4: 1000000 },
+  });
+
+  const runZeroDelay = await callAction(handler, 'token-a', {
+    action: 'run_financial_model_calculation',
+    ve_project_id: projectA,
+    financial_model_id: modelId,
+    launch_delay_months: 0,
+  });
+  assert.equal(runZeroDelay.status, 201);
+  assert.equal(runZeroDelay.json.data.metrics.standard_payback_months, 18);
+  assert.equal(runZeroDelay.json.data.metrics.payback_period_months, 18);
+  assert.equal(runZeroDelay.json.data.metrics.launch_delay_months, 0);
+
+  const runThreeMonthDelay = await callAction(handler, 'token-a', {
+    action: 'run_financial_model_calculation',
+    ve_project_id: projectA,
+    financial_model_id: modelId,
+    launch_delay_months: 3,
+  });
+  assert.equal(runThreeMonthDelay.status, 201);
+  assert.equal(runThreeMonthDelay.json.data.metrics.standard_payback_months, 18);
+  assert.equal(runThreeMonthDelay.json.data.metrics.payback_period_months, 21);
+  assert.equal(runThreeMonthDelay.json.data.metrics.launch_delay_months, 3);
+  assert.equal(
+    runThreeMonthDelay.json.data.metrics.discounted_payback_months,
+    Number((3 + runThreeMonthDelay.json.data.metrics.standard_discounted_payback_months).toFixed(1))
+  );
 });
 
 test('Phase 6 codebase contains zero prohibited sample fixture strings', () => {

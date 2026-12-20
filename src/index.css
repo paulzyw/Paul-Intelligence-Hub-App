@@ -537,8 +537,9 @@ html.dark .custom-scrollbar-horizontal-neutral::-webkit-scrollbar-thumb:hover,
     display: none !important;
   }
   
-    /* Prevent stacking contexts from explicit modal/overlay ancestors during print so position:fixed works for headers/footers */
-  #gtmos-print-root {
+  /* Prevent stacking contexts from explicit modal/overlay ancestors during print so position:fixed works for headers/footers */
+  #gtmos-print-root,
+  #ve-print-root {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     filter: none !important;

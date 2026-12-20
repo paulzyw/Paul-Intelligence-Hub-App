@@ -1,4 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { jsPDF } from 'jspdf';
+import { toPng } from 'html-to-image';
 import {
   AlertTriangle,
   ArrowRight,
@@ -21,7 +24,6 @@ import {
   X
 } from 'lucide-react';
 import { TiptapEditor } from '../../../../components/TiptapEditor';
-import { PagedjsPreview } from '../../gtmos/components/PagedjsPreview';
 import {
   VE_EXEC_AUDIENCE_OPTIONS,
   valueEngineeringService
@@ -33,6 +35,7 @@ import type {
   VEExecutiveAudience,
   VEExecutiveCommReviewStatus,
   VEExecutiveCommunicationRecord,
+  VEFinancialCalculationRunRecord,
   VEProjectDetailPayload,
   VEQuotaStatus,
   VEWorkspaceSection
@@ -226,7 +229,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
   const currency = financialModel?.reporting_currency || 'USD';
 
   const [selectedCaseId, setSelectedCaseId] = useState<string>(businessCases[0]?.id || '');
-  const [selectedRunId, setSelectedRunId] = useState<string>(latestRun?.id || '');
+  const [selectedRunId, setSelectedRunId] = useState<string>('');
   const [activeSectionFilter, setActiveSectionFilter] = useState<string>('ALL');
   const [creating, setCreating] = useState(false);
   const [generatingAi, setGeneratingAi] = useState(false);
@@ -242,6 +245,102 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
   const [showValidationPanel, setShowValidationPanel] = useState(false);
   const [showVersionDrawer, setShowVersionDrawer] = useState(false);
   const [showPdfPreview, setShowPdfPreview] = useState(false);
+  const [isInIframe, setIsInIframe] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportProgress, setExportProgress] = useState('');
+  const pdfDocRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      setIsInIframe(window.self !== window.top);
+    } catch {
+      setIsInIframe(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!showPdfPreview) return;
+    document.body.classList.add('print-mode-active');
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !exportingPdf) setShowPdfPreview(false);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.body.classList.remove('print-mode-active');
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [showPdfPreview, exportingPdf]);
+
+  const handleDownloadPdf = async () => {
+    const rootEl = pdfDocRef.current;
+    if (!rootEl) {
+      onError('PDF preview pages are not ready yet.');
+      return;
+    }
+    const pageElements = Array.from(rootEl.querySelectorAll<HTMLElement>('.a4-page-canvas'));
+    if (pageElements.length === 0) {
+      onError('No PDF pages found to export.');
+      return;
+    }
+
+    try {
+      setExportingPdf(true);
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+
+      for (let i = 0; i < pageElements.length; i += 1) {
+        setExportProgress(`${i + 1}/${pageElements.length}`);
+        const pageEl = pageElements[i];
+        const dataUrl = await toPng(pageEl, {
+          pixelRatio: 2,
+          backgroundColor: '#ffffff',
+          skipFonts: true,
+          style: {
+            margin: '0',
+            boxShadow: 'none'
+          }
+        });
+
+        const img = new Image();
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error(`Failed to load rendered image for page ${i + 1}`));
+          img.src = dataUrl;
+        });
+
+        const ratio = Math.min(pdfWidth / img.naturalWidth, pdfHeight / img.naturalHeight);
+        const renderWidth = img.naturalWidth * ratio;
+        const renderHeight = img.naturalHeight * ratio;
+        const offsetX = (pdfWidth - renderWidth) / 2;
+
+        if (i > 0) pdf.addPage('a4', 'portrait');
+        pdf.addImage(dataUrl, 'PNG', offsetX, 0, renderWidth, renderHeight, undefined, 'FAST');
+      }
+
+      const safeSlug = (project.project_name || 'business-case')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '') || 'business-case';
+      pdf.save(`${safeSlug}-v${activeCase?.current_version ?? 1}.pdf`);
+      onNotice(`Downloaded ${pageElements.length}-page Business Case PDF.`);
+    } catch (err: any) {
+      console.error('PDF export failed:', err);
+      onError(err?.message || 'Failed to generate PDF file.');
+    } finally {
+      setExportingPdf(false);
+      setExportProgress('');
+    }
+  };
+
+  const handlePrintPdfStudio = () => {
+    try {
+      window.print();
+    } catch (err) {
+      console.error('Print failed:', err);
+      onError('Unable to open browser print dialog in this window.');
+    }
+  };
 
   // VE-AI-11 Executive Communications state
   const [execAudience, setExecAudience] = useState<VEExecutiveAudience>('CFO');
@@ -257,9 +356,18 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
   );
 
   const linkedRun = useMemo(() => {
-    const runId = activeCase?.selected_calculation_run_id || selectedRunId || latestRun?.id;
+    const runId = selectedRunId || activeCase?.selected_calculation_run_id || latestRun?.id;
     return calculationRuns.find((r) => r.id === runId) || latestRun || null;
   }, [activeCase, selectedRunId, calculationRuns, latestRun]);
+
+  // New cases (Compile Case / VE-AI-10) always bind to the latest Step 12 calculation run
+  // unless the user explicitly overrides the run selector dropdown.
+  const targetNewCaseRun = useMemo(() => {
+    if (selectedRunId) {
+      return calculationRuns.find((r) => r.id === selectedRunId) || latestRun || null;
+    }
+    return latestRun || null;
+  }, [selectedRunId, calculationRuns, latestRun]);
 
   const caseVersions: VEBusinessCaseVersionRecord[] = useMemo(() => {
     if (!activeCase) return [];
@@ -273,6 +381,17 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
     financialModel?.model_status === 'stale' ||
     activeCase?.business_case_status === 'outdated';
 
+  const isTargetNewCaseRunStale =
+    targetNewCaseRun?.calculation_status === 'stale' ||
+    financialModel?.model_status === 'stale';
+
+  const isNewerRunAvailable = Boolean(
+    latestRun &&
+      linkedRun &&
+      latestRun.id !== linkedRun.id &&
+      latestRun.run_number > linkedRun.run_number
+  );
+
   const problems = detail.business_problems || [];
   const rootCauses = detail.root_causes || [];
   const capabilities = detail.solution_capabilities || [];
@@ -282,8 +401,8 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
   const benefitStreams = (detail.benefit_streams || []).filter((b) => b.is_active);
   const costStreams = (detail.cost_streams || []).filter((c) => c.is_active);
 
-  const buildDeterministicCaseContent = () => {
-    const metrics = linkedRun?.metric_results;
+  const buildDeterministicCaseContent = (run: VEFinancialCalculationRunRecord | null = linkedRun) => {
+    const metrics = run?.metric_results;
     const periodLabel = metrics?.analysis_period_unit === 'month' ? 'months' : 'years';
     return {
       business_case_title: `${project.project_name} Executive Business Case`,
@@ -644,31 +763,32 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
   };
 
   const handleCreateManualCase = async () => {
-    if (!linkedRun?.id) {
+    if (!targetNewCaseRun?.id) {
       onError('Execute a deterministic financial calculation run in Step 12 before compiling a Business Case.');
       return;
     }
-    if (isLinkedRunStale) {
+    if (isTargetNewCaseRunStale) {
       onError('Financial inputs changed since the last calculation run. Recalculate in Step 12 first.');
       return;
     }
     try {
       setCreating(true);
-      const assembled = buildDeterministicCaseContent();
+      const assembled = buildDeterministicCaseContent(targetNewCaseRun);
       const created = await valueEngineeringService.upsertBusinessCase(
         {
           ve_project_id: project.id,
           business_case_name: assembled.business_case_title,
           business_case_status: 'draft',
-          selected_calculation_run_id: linkedRun.id,
+          selected_calculation_run_id: targetNewCaseRun.id,
           executive_summary: assembled.executive_summary,
           business_case_content: assembled
         },
         { organizationId }
       );
+      setSelectedRunId('');
       setSelectedCaseId(created.id);
       await onRefreshProject();
-      onNotice(`Business Case '${created.business_case_name}' compiled (v${created.current_version}).`);
+      onNotice(`Business Case '${created.business_case_name}' compiled (v${created.current_version}) using Run #${targetNewCaseRun.run_number}.`);
     } catch (err: any) {
       onError(err?.message || 'Failed to create Business Case.');
     } finally {
@@ -677,11 +797,11 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
   };
 
   const handleGenerateAiBusinessCase = async () => {
-    if (!linkedRun?.id) {
+    if (!targetNewCaseRun?.id) {
       onError('Execute a deterministic financial calculation run in Step 12 first.');
       return;
     }
-    if (isLinkedRunStale) {
+    if (isTargetNewCaseRunStale) {
       onError('Financial model or calculation run is stale. Recalculate in Step 12 first.');
       return;
     }
@@ -690,16 +810,17 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
       const res = await valueEngineeringService.generateBusinessCase(
         {
           ve_project_id: project.id,
-          calculation_run_id: linkedRun.id,
+          calculation_run_id: targetNewCaseRun.id,
           save_as_new: true
         },
         { organizationId }
       );
+      setSelectedRunId('');
       if (res.saved_business_case) {
         setSelectedCaseId(res.saved_business_case.id);
       }
       await onRefreshProject();
-      onNotice('VE-AI-10 Executive Business Case synthesized & versioned.');
+      onNotice(`VE-AI-10 Executive Business Case synthesized & versioned using Run #${targetNewCaseRun.run_number}.`);
     } catch (err: any) {
       onError(err?.message || 'Failed to generate AI Business Case.');
     } finally {
@@ -895,7 +1016,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           </h2>
           <p className="text-sm text-text-secondary">
             Compiles the standardized 13-section executive deliverable (BC-01..BC-13) grounded in Run #
-            {linkedRun?.run_number ?? '—'}. Creating a new business case consumes 1 ENT-005 quota slot.
+            {/*{linkedRun?.run_number ?? '—'}. Creating a new business case consumes 1 ENT-005 quota slot.*/}
           </p>
         </div>
 
@@ -903,7 +1024,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           <button
             type="button"
             onClick={handleCreateManualCase}
-            disabled={creating || !linkedRun || isLinkedRunStale}
+            disabled={creating || !targetNewCaseRun || isTargetNewCaseRunStale}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
           >
             {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
@@ -913,7 +1034,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           <button
             type="button"
             onClick={handleGenerateAiBusinessCase}
-            disabled={generatingAi || !linkedRun || isLinkedRunStale}
+            disabled={generatingAi || !targetNewCaseRun || isTargetNewCaseRunStale}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bg-primary border border-border text-text-primary text-xs font-semibold hover:border-accent/60 disabled:opacity-50 cursor-pointer"
           >
             {generatingAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-300" />}
@@ -928,15 +1049,6 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           >
             <BookOpen className="w-3.5 h-3.5" />
             7-Page PDF Studio
-          </button>
-
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Print
           </button>
 
           {activeCase && (
@@ -965,6 +1077,28 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
           </button>
         </div>
       </div>
+
+      {/* Newer Step 12 Run Sync Banner */}
+      {isNewerRunAvailable && latestRun && (
+        <div className="bg-sky-500/10 border border-sky-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+            <div className="text-xs text-sky-900 dark:text-sky-200 space-y-0.5">
+              <div className="font-bold">Newer Step 12 Calculation Available (Run #{latestRun.run_number})</div>
+              <div>
+                You are currently viewing Run #{linkedRun?.run_number ?? '—'} (pinned to this saved case). Clicking <strong>Compile Case</strong> or <strong>VE-AI-10 Synthesize Case</strong> will automatically use Run #{latestRun.run_number}.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedRunId(latestRun.id)}
+            className="px-3.5 py-1.5 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
+          >
+            Switch View to Run #{latestRun.run_number} →
+          </button>
+        </div>
+      )}
 
       {/* Stale Run Guard Banner */}
       {isLinkedRunStale && (
@@ -1043,7 +1177,10 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             <>
               <select
                 value={activeCase?.id || ''}
-                onChange={(e) => setSelectedCaseId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedCaseId(e.target.value);
+                  setSelectedRunId('');
+                }}
                 className="bg-bg-primary border border-border rounded-lg px-2.5 py-1 text-xs font-medium text-text-primary focus:outline-none focus:border-accent"
               >
                 {businessCases.map((bc) => (
@@ -1934,41 +2071,61 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
         )}
       </div>
 
-      {/* 7-Page Executive PDF Preview Modal via PagedjsPreview */}
-      {showPdfPreview && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex flex-col">
-          <div className="bg-bg-surface text-text-primary px-6 py-3 flex items-center justify-between border-b border-border print:hidden">
-            <div className="flex items-center gap-3">
-              <BookOpen className="w-4 h-4 text-accent" />
-              <span className="text-sm font-bold">
-                7-Page Executive Business Case PDF Studio — {project.customer_organization_name}
-              </span>
+      {/* 7-Page Executive PDF Preview Modal (Portaled A4 Print Canvases) */}
+      {showPdfPreview &&
+        createPortal(
+          <div
+            id="ve-print-root"
+            className="fixed inset-0 z-50 bg-black/80 flex flex-col print:static print:block print:bg-white print:z-auto print:inset-auto print:w-full print:h-auto"
+          >
+            <div className="bg-bg-surface text-text-primary px-6 py-3 flex items-center justify-between border-b border-border print:hidden">
+              <div className="flex items-center gap-3">
+                <BookOpen className="w-4 h-4 text-accent" />
+                <span className="text-sm font-bold">
+                  7-Page Executive Business Case PDF Studio — {project.customer_organization_name}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={exportingPdf}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                >
+                  {exportingPdf ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  {exportingPdf ? `Generating PDF (${exportProgress})...` : 'Download 7-Page PDF'}
+                </button>
+                {!isInIframe && (
+                  <button
+                    type="button"
+                    onClick={handlePrintPdfStudio}
+                    disabled={exportingPdf}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-bg-primary text-text-primary text-xs font-semibold hover:border-accent/40 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Print
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowPdfPreview(false)}
+                  disabled={exportingPdf}
+                  aria-label="Close PDF Studio"
+                  className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-primary disabled:opacity-50 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-accent text-black text-xs font-bold hover:opacity-90 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Print / Save 7-Page PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowPdfPreview(false)}
-                className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-primary cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
 
-          <div className="flex-1 overflow-y-auto p-6 bg-bg-primary print:p-0 print:bg-white">
-            <div className="max-w-[900px] mx-auto bg-white shadow-xl">
-              <PagedjsPreview>
-                <div className="ve-7page-pdf-document text-slate-900 font-sans">
-                  {/* PAGE 1: Cover & Executive Snapshot (BC-01) */}
-                  <div className="ve-pdf-page p-10 min-h-[1020px] flex flex-col justify-between border-b border-slate-200" style={{ breakAfter: 'page' }}>
+            <div className="flex-1 overflow-y-auto p-6 bg-bg-primary custom-scrollbar-vertical print:p-0 print:bg-white print:block print:overflow-visible print:h-auto print:w-full">
+              <div ref={pdfDocRef} className="ve-7page-pdf-document text-slate-900 font-sans print:w-full">
+                {/* PAGE 1: Cover & Executive Snapshot (BC-01) */}
+                <div className="a4-page-canvas justify-between text-slate-900">
                     <div className="space-y-6">
                       <div className="text-xs font-bold uppercase tracking-widest text-indigo-600">
                         RevOS Value Engineering · Executive Business Case (v{activeCase?.current_version ?? 1})
@@ -2011,7 +2168,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   </div>
 
                   {/* PAGE 2: Executive Decision Page (BC-13) */}
-                  <div className="ve-pdf-page p-10 min-h-[1020px] flex flex-col justify-between border-b border-slate-200" style={{ breakAfter: 'page' }}>
+                  <div className="a4-page-canvas justify-between text-slate-900">
                     <div className="space-y-6">
                       <h2 className="text-2xl font-extrabold text-slate-900 border-b-2 border-slate-900 pb-2">
                         2. Executive Decision Brief (BC-13)
@@ -2046,7 +2203,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   </div>
 
                   {/* PAGE 3: Challenge, Process & Value Drivers (BC-02..BC-05) */}
-                  <div className="ve-pdf-page p-10 min-h-[1020px] flex flex-col justify-between border-b border-slate-200" style={{ breakAfter: 'page' }}>
+                  <div className="a4-page-canvas justify-between text-slate-900">
                     <div className="space-y-5">
                       <h2 className="text-2xl font-extrabold text-slate-900 border-b-2 border-slate-900 pb-2">
                         3. Business Need, Transformation & Value Architecture (BC-02 – BC-05)
@@ -2088,7 +2245,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   </div>
 
                   {/* PAGE 4: Benefits & TCO Schedules (BC-06..BC-08) */}
-                  <div className="ve-pdf-page p-10 min-h-[1020px] flex flex-col justify-between border-b border-slate-200" style={{ breakAfter: 'page' }}>
+                  <div className="a4-page-canvas justify-between text-slate-900">
                     <div className="space-y-5">
                       <h2 className="text-2xl font-extrabold text-slate-900 border-b-2 border-slate-900 pb-2">
                         4. Quantified Benefits & Total Cost of Ownership (BC-06 – BC-08)
@@ -2143,7 +2300,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   </div>
 
                   {/* PAGE 5: Cash Flow, Metrics & Scenarios (BC-09..BC-11) */}
-                  <div className="ve-pdf-page p-10 min-h-[1020px] flex flex-col justify-between border-b border-slate-200" style={{ breakAfter: 'page' }}>
+                  <div className="a4-page-canvas justify-between text-slate-900">
                     <div className="space-y-5">
                       <h2 className="text-2xl font-extrabold text-slate-900 border-b-2 border-slate-900 pb-2">
                         5. Cash Flow, Financial Outcome & Sensitivity (BC-09 – BC-11)
@@ -2200,7 +2357,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   </div>
 
                   {/* PAGE 6: 5-Phase Implementation & Realization Plan (BC-12) */}
-                  <div className="ve-pdf-page p-10 min-h-[1020px] flex flex-col justify-between border-b border-slate-200" style={{ breakAfter: 'page' }}>
+                  <div className="a4-page-canvas justify-between text-slate-900">
                     <div className="space-y-5">
                       <h2 className="text-2xl font-extrabold text-slate-900 border-b-2 border-slate-900 pb-2">
                         6. 5-Phase Implementation & Value Realization Plan (BC-12)
@@ -2227,7 +2384,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                   </div>
 
                   {/* PAGE 7: Governance, Assumptions & BC-VAL Appendix */}
-                  <div className="ve-pdf-page p-10 min-h-[1020px] flex flex-col justify-between">
+                  <div className="a4-page-canvas justify-between text-slate-900">
                     <div className="space-y-5">
                       <h2 className="text-2xl font-extrabold text-slate-900 border-b-2 border-slate-900 pb-2">
                         7. Governance, Assumptions & Traceability Appendix
@@ -2255,11 +2412,10 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                     </div>
                   </div>
                 </div>
-              </PagedjsPreview>
-            </div>
-          </div>
-        </div>
-      )}
+              </div>
+            </div>,
+          document.body
+        )}
 
       {/* Bottom Next Action */}
       <div className="flex items-center justify-end print:hidden">
