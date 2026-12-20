@@ -15,7 +15,7 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-import { getVEConfigurationService } from '../config';
+import { buildCategoryNameMap, buildSegmentNameMap } from '../config/taxonomyLookup';
 import type { VEAppViewMode, VEProjectRecord, VEQuotaStatus } from '../types';
 import { formatVEDate, formatVEPhaseLabel } from '../services/valueEngineeringService';
 import {
@@ -83,27 +83,8 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pendingDeleteProject, deletingProjectId]);
 
-  const veConfig = useMemo(() => getVEConfigurationService(), []);
-
-  const segmentNameMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const sector of veConfig.listBusinessSectors()) {
-      for (const seg of sector.segments) {
-        map.set(seg.id, seg.name);
-      }
-    }
-    return map;
-  }, [veConfig]);
-
-  const categoryNameMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const dom of veConfig.listSolutionDomains()) {
-      for (const cat of dom.categories) {
-        map.set(cat.id, cat.name);
-      }
-    }
-    return map;
-  }, [veConfig]);
+  const segmentNameMap = useMemo(() => buildSegmentNameMap(), []);
+  const categoryNameMap = useMemo(() => buildCategoryNameMap(), []);
 
   const nonTrashedProjects = useMemo(
     () => projects.filter((p) => !p.deleted_at),

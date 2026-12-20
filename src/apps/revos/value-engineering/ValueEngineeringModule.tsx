@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
@@ -9,7 +9,6 @@ import {
   X
 } from 'lucide-react';
 import { useRevOS } from '../context/RevOSContext';
-import { RecordAccessModal } from '../components/RecordAccessModal';
 import {
   getScopedOrgStorageItem,
   getScopedStorageItem,
@@ -37,23 +36,85 @@ import type {
 } from './types';
 import { VEWorkspaceHeader } from './components/VEWorkspaceHeader';
 import { VEProjectDashboard } from './components/VEProjectDashboard';
-import { VECreateProjectModal } from './components/VECreateProjectModal';
 import { VEWorkflowRail } from './components/VEWorkflowRail';
-import { VEProjectOverviewView } from './components/VEProjectOverviewView';
-import { VEInitialContextView } from './components/VEInitialContextView';
-import { VESolutionDefinitionView } from './components/VESolutionDefinitionView';
-import { VEEvidenceRepositoryView } from './components/VEEvidenceRepositoryView';
-import { VEDiscoveryWorkshopsView } from './components/VEDiscoveryWorkshopsView';
-import { VEBusinessProblemsRootCausesView } from './components/VEBusinessProblemsRootCausesView';
-import { VEBusinessImpactDimensionsView } from './components/VEBusinessImpactDimensionsView';
-import { VEValueDriverTreeView } from './components/VEValueDriverTreeView';
-import { VEValueHypothesesView } from './components/VEValueHypothesesView';
-import { VEBaselinesKPIsView } from './components/VEBaselinesKPIsView';
-import { VEEconomicBenefitsView } from './components/VEEconomicBenefitsView';
-import { VEInvestmentTCOView } from './components/VEInvestmentTCOView';
-import { VEFinancialOutcomesView } from './components/VEFinancialOutcomesView';
-import { VEBusinessCaseSynthesisView } from './components/VEBusinessCaseSynthesisView';
-import { VEValueRealizationView } from './components/VEValueRealizationView';
+
+function lazyVEComponent<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+  retries = 2
+) {
+  return lazy(async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await factory();
+      } catch (err) {
+        lastError = err;
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+        }
+      }
+    }
+    throw lastError;
+  });
+}
+
+const RecordAccessModal = lazyVEComponent(() =>
+  import('../components/RecordAccessModal').then((m) => ({ default: m.RecordAccessModal }))
+);
+const VECreateProjectModal = lazyVEComponent(() =>
+  import('./components/VECreateProjectModal').then((m) => ({ default: m.VECreateProjectModal }))
+);
+const VEProjectOverviewView = lazyVEComponent(() =>
+  import('./components/VEProjectOverviewView').then((m) => ({ default: m.VEProjectOverviewView }))
+);
+const VEInitialContextView = lazyVEComponent(() =>
+  import('./components/VEInitialContextView').then((m) => ({ default: m.VEInitialContextView }))
+);
+const VESolutionDefinitionView = lazyVEComponent(() =>
+  import('./components/VESolutionDefinitionView').then((m) => ({ default: m.VESolutionDefinitionView }))
+);
+const VEEvidenceRepositoryView = lazyVEComponent(() =>
+  import('./components/VEEvidenceRepositoryView').then((m) => ({ default: m.VEEvidenceRepositoryView }))
+);
+const VEDiscoveryWorkshopsView = lazyVEComponent(() =>
+  import('./components/VEDiscoveryWorkshopsView').then((m) => ({ default: m.VEDiscoveryWorkshopsView }))
+);
+const VEBusinessProblemsRootCausesView = lazyVEComponent(() =>
+  import('./components/VEBusinessProblemsRootCausesView').then((m) => ({
+    default: m.VEBusinessProblemsRootCausesView
+  }))
+);
+const VEBusinessImpactDimensionsView = lazyVEComponent(() =>
+  import('./components/VEBusinessImpactDimensionsView').then((m) => ({
+    default: m.VEBusinessImpactDimensionsView
+  }))
+);
+const VEValueDriverTreeView = lazyVEComponent(() =>
+  import('./components/VEValueDriverTreeView').then((m) => ({ default: m.VEValueDriverTreeView }))
+);
+const VEValueHypothesesView = lazyVEComponent(() =>
+  import('./components/VEValueHypothesesView').then((m) => ({ default: m.VEValueHypothesesView }))
+);
+const VEBaselinesKPIsView = lazyVEComponent(() =>
+  import('./components/VEBaselinesKPIsView').then((m) => ({ default: m.VEBaselinesKPIsView }))
+);
+const VEEconomicBenefitsView = lazyVEComponent(() =>
+  import('./components/VEEconomicBenefitsView').then((m) => ({ default: m.VEEconomicBenefitsView }))
+);
+const VEInvestmentTCOView = lazyVEComponent(() =>
+  import('./components/VEInvestmentTCOView').then((m) => ({ default: m.VEInvestmentTCOView }))
+);
+const VEFinancialOutcomesView = lazyVEComponent(() =>
+  import('./components/VEFinancialOutcomesView').then((m) => ({ default: m.VEFinancialOutcomesView }))
+);
+const VEBusinessCaseSynthesisView = lazyVEComponent(() =>
+  import('./components/VEBusinessCaseSynthesisView').then((m) => ({
+    default: m.VEBusinessCaseSynthesisView
+  }))
+);
+const VEValueRealizationView = lazyVEComponent(() =>
+  import('./components/VEValueRealizationView').then((m) => ({ default: m.VEValueRealizationView }))
+);
 
 const ALLOWED_VALUE_ENGINEERING_ROLES = new Set<string>([
   'free_user',
@@ -618,6 +679,14 @@ export const ValueEngineeringModule: React.FC = () => {
           />
 
           <div className="w-full min-w-0">
+            <Suspense
+              fallback={
+                <div className="rounded-2xl border border-border bg-bg-surface p-10 flex items-center justify-center gap-2.5 text-xs text-text-secondary">
+                  <RefreshCw className="h-4 w-4 animate-spin text-accent" />
+                  <span>Loading workspace section...</span>
+                </div>
+              }
+            >
             {activeSection === 'overview' && (
               <VEProjectOverviewView
                 detail={activeProjectDetail}
@@ -920,30 +989,37 @@ export const ValueEngineeringModule: React.FC = () => {
                 }}
               />
             )}
+            </Suspense>
           </div>
         </div>
       )}
 
-      <VECreateProjectModal
-        isOpen={createWizardOpen}
-        initialMode={createWizardMode}
-        organizationId={org?.id ?? null}
-        onClose={() => setCreateWizardOpen(false)}
-        onCreated={handleCreatedProject}
-      />
+      {createWizardOpen && (
+        <Suspense fallback={null}>
+          <VECreateProjectModal
+            isOpen={createWizardOpen}
+            initialMode={createWizardMode}
+            organizationId={org?.id ?? null}
+            onClose={() => setCreateWizardOpen(false)}
+            onCreated={handleCreatedProject}
+          />
+        </Suspense>
+      )}
 
-      {org?.id && activeProjectDetail && (
-        <RecordAccessModal
-          isOpen={shareModalOpen}
-          onClose={() => setShareModalOpen(false)}
-          organizationId={org.id}
-          resourceType="ve_project"
-          resourceId={activeProjectDetail.project.id}
-          recordTitle={activeProjectDetail.project.project_name}
-          onReassigned={() => {
-            refreshActiveProject().catch(() => {});
-          }}
-        />
+      {org?.id && activeProjectDetail && shareModalOpen && (
+        <Suspense fallback={null}>
+          <RecordAccessModal
+            isOpen={shareModalOpen}
+            onClose={() => setShareModalOpen(false)}
+            organizationId={org.id}
+            resourceType="ve_project"
+            resourceId={activeProjectDetail.project.id}
+            recordTitle={activeProjectDetail.project.project_name}
+            onReassigned={() => {
+              refreshActiveProject().catch(() => {});
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef, type ReactNode } from 'react';
 import { motion, AnimatePresence, useScroll, useTransform, useSpring } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { 
@@ -13,14 +13,78 @@ import {
   Users,
   Briefcase
 } from 'lucide-react';
-import RevosInAction from '../components/revosInAction';
-import { RevenueOutcomesSection } from '../components/RevenueOutcomesSection';
-import { FaqSection } from '../components/FaqSection';
-import { FinalCtaSection } from '../components/FinalCtaSection';
 import GradientWaves from '../components/GradientWaves';
-import { RevosMechanismSection } from '../components/RevosMechanismSection';
-import { RevosPlatformSection } from '../components/RevosPlatformSection';
 import { TrustBar } from '../components/TrustBar';
+
+const RevosMechanismSection = lazy(() =>
+  import('../components/RevosMechanismSection').then((m) => ({ default: m.RevosMechanismSection }))
+);
+const RevosPlatformSection = lazy(() =>
+  import('../components/RevosPlatformSection').then((m) => ({ default: m.RevosPlatformSection }))
+);
+const RevosInAction = lazy(() => import('../components/revosInAction'));
+const RevenueOutcomesSection = lazy(() =>
+  import('../components/RevenueOutcomesSection').then((m) => ({ default: m.RevenueOutcomesSection }))
+);
+const FaqSection = lazy(() =>
+  import('../components/FaqSection').then((m) => ({ default: m.FaqSection }))
+);
+const FinalCtaSection = lazy(() =>
+  import('../components/FinalCtaSection').then((m) => ({ default: m.FinalCtaSection }))
+);
+
+function DeferredSection({
+  children,
+  minHeightClass = 'min-h-[240px]',
+}: {
+  children: ReactNode;
+  minHeightClass?: string;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [shouldMount, setShouldMount] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(window.location.hash) || typeof IntersectionObserver === 'undefined';
+  });
+
+  useEffect(() => {
+    if (shouldMount) return;
+    let mounted = true;
+    const activate = () => {
+      if (mounted) setShouldMount(true);
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          activate();
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+
+    if (hostRef.current) {
+      observer.observe(hostRef.current);
+    }
+
+    const fallbackTimer = window.setTimeout(activate, 2200);
+    return () => {
+      mounted = false;
+      observer.disconnect();
+      window.clearTimeout(fallbackTimer);
+    };
+  }, [shouldMount]);
+
+  if (!shouldMount) {
+    return <div ref={hostRef} className={minHeightClass} aria-hidden="true" />;
+  }
+
+  return (
+    <Suspense fallback={<div className={minHeightClass} aria-hidden="true" />}>
+      {children}
+    </Suspense>
+  );
+}
 
 type AudienceKey = 'individual' | 'enterprise' | 'executive';
 
@@ -706,22 +770,34 @@ export function Home() {
       </section>
 
       {/* REVOS MECHANISM SECTION */}
-      <RevosMechanismSection />
+      <DeferredSection>
+        <RevosMechanismSection />
+      </DeferredSection>
 
       {/* REVOS PLATFORM SECTION */}
-      <RevosPlatformSection />
+      <DeferredSection>
+        <RevosPlatformSection />
+      </DeferredSection>
 
       {/* SEE REVOS IN ACTION SECTION */}
-      <RevosInAction />
+      <DeferredSection>
+        <RevosInAction />
+      </DeferredSection>
 
       {/* REVENUE OUTCOMES SECTION */}
-      <RevenueOutcomesSection />
+      <DeferredSection>
+        <RevenueOutcomesSection />
+      </DeferredSection>
 
       {/* FAQ SECTION */}
-      <FaqSection />
+      <DeferredSection>
+        <FaqSection />
+      </DeferredSection>
 
       {/* FINAL CTA SECTION */}
-      <FinalCtaSection />
+      <DeferredSection>
+        <FinalCtaSection />
+      </DeferredSection>
     </div>
   );
 }
