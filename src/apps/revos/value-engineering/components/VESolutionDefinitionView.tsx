@@ -406,7 +406,7 @@ export const VESolutionDefinitionView: React.FC<VESolutionDefinitionViewProps> =
 
                 <div>
                   <label className="block font-semibold text-text-primary mb-1">
-                    Expected Operational Improvements (One per line)
+                    Expected Operational Improvements
                   </label>
                   <textarea
                     rows={3}
@@ -419,7 +419,7 @@ export const VESolutionDefinitionView: React.FC<VESolutionDefinitionViewProps> =
 
                 <div>
                   <label className="block font-semibold text-text-primary mb-1">
-                    Expected Business Benefits (One per line)
+                    Expected Business Benefits
                   </label>
                   <textarea
                     rows={3}
