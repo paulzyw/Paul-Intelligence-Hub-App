@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -21,6 +21,24 @@ import {
   RevenueMotionSelector,
   SolutionCategorySelector
 } from './VEClassificationSelectors';
+import {
+  CanvasColumnKey,
+  loadCanonicalPipelinePortfolio,
+  resolveCanvasColumn
+} from '../../pipeline/services/pipelinePortfolioLoader';
+import { getActiveRevOSUserId, getScopedStorageItem } from '../../utils/userIsolation';
+
+type Step1CanvasOpportunity = VELinkableOpportunity & {
+  canvas_column: CanvasColumnKey;
+  pipeline_stage: string;
+};
+
+const CANVAS_COLUMN_ORDER: ReadonlyArray<CanvasColumnKey> = [
+  'Initial Pipeline',
+  'Proposal/Evaluation',
+  'Negotiation/Commit',
+  'Closed'
+];
 
 const WIZARD_STEPS = [
   { id: 1, label: 'Basics & Customer' },
@@ -53,7 +71,10 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
   const domains = useMemo(() => veConfig.listSolutionDomains(), [veConfig]);
 
   const [step, setStep] = useState<number>(1);
-  const [linkableOpps, setLinkableOpps] = useState<VELinkableOpportunity[]>([]);
+  const stepBarRef = useRef<HTMLDivElement>(null);
+  const stepButtonRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+  const [pipelineCanvasOpps, setPipelineCanvasOpps] = useState<Step1CanvasOpportunity[]>([]);
+  const [leadQualOpps, setLeadQualOpps] = useState<VELinkableOpportunity[]>([]);
   const [loadingOpps, setLoadingOpps] = useState(false);
   const [oppsError, setOppsError] = useState<string | null>(null);
   const [showOppPicker, setShowOppPicker] = useState(false);
@@ -124,21 +145,157 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
     let active = true;
     setLoadingOpps(true);
     setOppsError(null);
-    valueEngineeringService
-      .listLinkableOpportunities({ organizationId })
-      .then((list) => {
-        if (active) setLinkableOpps(list);
-      })
-      .catch((err: any) => {
-        if (active) setOppsError(err?.message || 'Unable to load RevOS opportunities.');
+
+    Promise.allSettled([
+      loadCanonicalPipelinePortfolio({ forceRefresh: true }),
+      valueEngineeringService.listLinkableOpportunities({ organizationId })
+    ])
+      .then(([canvasRes, engineRes]) => {
+        if (!active) return;
+
+        if (canvasRes.status === 'rejected' && engineRes.status === 'rejected') {
+          setPipelineCanvasOpps([]);
+          setLeadQualOpps([]);
+          setOppsError(
+            canvasRes.reason?.message ||
+              engineRes.reason?.message ||
+              'Unable to load RevOS opportunities.'
+          );
+          return;
+        }
+
+        const canvasItems = canvasRes.status === 'fulfilled' ? canvasRes.value : [];
+        const engineItems = engineRes.status === 'fulfilled' ? engineRes.value : [];
+
+        const realLeadOppById = new Map<string, VELinkableOpportunity>();
+        engineItems.forEach((o) => {
+          if (o.source === 'opportunities' && o.id) {
+            realLeadOppById.set(o.id, o);
+          }
+        });
+
+        let deletedLeadOppIds = new Set<string>();
+        try {
+          const uid = getActiveRevOSUserId();
+          const stored = getScopedStorageItem('sql_opportunity_table_deleted_ids', uid);
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed)) {
+              deletedLeadOppIds = new Set(parsed.filter(Boolean));
+            }
+          }
+        } catch {
+          // Ignore malformed local cache
+        }
+
+        // Build Step 1 Browse Opportunities strictly from Pipeline Canvas (1:1, deduplicated)
+        const nextCanvasOpps: Step1CanvasOpportunity[] = [];
+        const seenLinkKeys = new Set<string>();
+        const representedLeadOppIds = new Set<string>();
+
+        canvasItems.forEach((item) => {
+          const canvasCol = resolveCanvasColumn(item);
+          const pipeOpp = item.pipeline_opp;
+
+          if (pipeOpp?.id) {
+            const key = `pipeline_opportunities:${pipeOpp.id}`;
+            if (seenLinkKeys.has(key)) return;
+            seenLinkKeys.add(key);
+            if (pipeOpp.opportunity_id) representedLeadOppIds.add(pipeOpp.opportunity_id);
+            if (item.id) representedLeadOppIds.add(item.id);
+
+            nextCanvasOpps.push({
+              id: pipeOpp.id,
+              source: 'pipeline_opportunities',
+              pipeline_id: pipeOpp.pipeline_id || null,
+              opportunity_name: item.opportunity_name || pipeOpp.opportunity_name,
+              customer_name: item.company_name || pipeOpp.customer_name,
+              industry: item.industry || pipeOpp.industry_name || null,
+              revenue_motion: item.revenue_motion || pipeOpp.revenue_motion_name || null,
+              deal_value: item.estimated_value ?? pipeOpp.deal_value ?? null,
+              currency: pipeOpp.currency || 'USD',
+              sales_stage: item.pipeline_stage || pipeOpp.pipeline_stage || pipeOpp.sales_stage || null,
+              lifecycle_status: pipeOpp.lifecycle_status || null,
+              expected_close_date: item.expected_close_date || pipeOpp.expected_close_date || null,
+              updated_at: pipeOpp.updated_at || new Date().toISOString(),
+              canvas_column: canvasCol,
+              pipeline_stage: item.pipeline_stage || canvasCol
+            });
+            return;
+          }
+
+          // Column 1 card sourced from Lead Qualification `opportunities` table (no pipeline_opportunities row yet)
+          const matchedLeadOpp = realLeadOppById.get(item.id);
+          if (matchedLeadOpp && !deletedLeadOppIds.has(item.id)) {
+            const key = `opportunities:${matchedLeadOpp.id}`;
+            if (seenLinkKeys.has(key)) return;
+            seenLinkKeys.add(key);
+            representedLeadOppIds.add(matchedLeadOpp.id);
+
+            nextCanvasOpps.push({
+              ...matchedLeadOpp,
+              opportunity_name: item.opportunity_name || matchedLeadOpp.opportunity_name,
+              customer_name: item.company_name || matchedLeadOpp.customer_name,
+              industry: item.industry || matchedLeadOpp.industry || null,
+              revenue_motion: item.revenue_motion || matchedLeadOpp.revenue_motion || null,
+              deal_value: item.estimated_value ?? matchedLeadOpp.deal_value ?? null,
+              sales_stage: item.pipeline_stage || item.opportunity_stage || matchedLeadOpp.sales_stage,
+              expected_close_date: item.expected_close_date || matchedLeadOpp.expected_close_date || null,
+              canvas_column: canvasCol,
+              pipeline_stage: item.pipeline_stage || canvasCol
+            });
+          }
+        });
+
+        // Remaining Lead Qualification opportunities (not already represented on Pipeline Canvas)
+        const nextLeadQualOpps = engineItems.filter(
+          (o) =>
+            o.source === 'opportunities' &&
+            !deletedLeadOppIds.has(o.id) &&
+            !representedLeadOppIds.has(o.id)
+        );
+
+        setPipelineCanvasOpps(nextCanvasOpps);
+        setLeadQualOpps(nextLeadQualOpps);
+
+        if (canvasRes.status === 'rejected') {
+          setOppsError(
+            canvasRes.reason?.message ||
+              'Unable to load Pipeline Canvas opportunities from Pipeline Assessment.'
+          );
+        }
       })
       .finally(() => {
         if (active) setLoadingOpps(false);
       });
+
     return () => {
       active = false;
     };
   }, [isOpen, organizationId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const container = stepBarRef.current;
+    const activeBtn = stepButtonRefs.current[step];
+    if (!container || !activeBtn) return;
+
+    const maxScrollLeft = container.scrollWidth - container.clientWidth;
+    if (maxScrollLeft <= 0) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const btnRect = activeBtn.getBoundingClientRect();
+    const btnCenter = btnRect.left - containerRect.left + container.scrollLeft + btnRect.width / 2;
+    const targetScrollLeft = Math.max(
+      0,
+      Math.min(maxScrollLeft, btnCenter - container.clientWidth / 2)
+    );
+
+    container.scrollTo({
+      left: targetScrollLeft,
+      behavior: 'smooth'
+    });
+  }, [isOpen, step]);
 
   const resolvedPreview = useMemo(
     () =>
@@ -181,7 +338,8 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
     setShowOppPicker(false);
   };
 
-  const selectedOppRecord = linkableOpps.find(
+  const allSelectableOpps: VELinkableOpportunity[] = [...pipelineCanvasOpps, ...leadQualOpps];
+  const selectedOppRecord = allSelectableOpps.find(
     (o) => o.id === linkedOppId && o.source === linkedOppSource
   );
 
@@ -287,7 +445,10 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
         </div>
 
         {/* 7-Step Progress Bar */}
-        <div className="px-5 py-3 border-b border-border bg-bg-primary/40 overflow-x-auto">
+        <div
+          ref={stepBarRef}
+          className="px-5 py-3 border-b border-border bg-bg-primary/40 overflow-x-auto custom-scrollbar-horizontal-neutral"
+        >
           <div className="flex items-center gap-1.5 min-w-max">
             {WIZARD_STEPS.map((s) => {
               const active = step === s.id;
@@ -295,6 +456,9 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
               return (
                 <button
                   key={s.id}
+                  ref={(el) => {
+                    stepButtonRefs.current[s.id] = el;
+                  }}
                   type="button"
                   disabled={submitting || (s.id > 1 && !canProceedBasics)}
                   onClick={() => setStep(s.id)}
@@ -375,34 +539,41 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
                       <div className="text-xs text-amber-600 dark:text-amber-400">
                         {oppsError}
                       </div>
-                    ) : linkableOpps.length === 0 ? (
+                    ) : pipelineCanvasOpps.length === 0 ? (
                       <div className="text-xs text-text-secondary">
-                        No opportunities found in this organization. Create a standalone VE project below.
+                        No opportunities currently listed in the Pipeline Canvas. Create a standalone VE project below.
                       </div>
                     ) : (
-                      <div className="max-h-44 overflow-y-auto custom-scrollbar-vertical rounded-lg border border-border divide-y divide-border bg-bg-surface">
-                        {linkableOpps.map((opp) => (
-                          <button
-                            key={`${opp.source}-${opp.id}`}
-                            type="button"
-                            onClick={() => applyOpportunityPrefill(opp)}
-                            className="w-full text-left px-3 py-2 hover:bg-bg-primary/60 flex items-center justify-between gap-3 text-xs cursor-pointer"
-                          >
-                            <div className="min-w-0">
-                              <div className="font-semibold text-text-primary truncate">
-                                {opp.opportunity_name}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-text-secondary">
+                          <span>Source: Pipeline Canvas (Pipeline Assessment Engine)</span>
+                          <span className="font-mono tabular-nums">{pipelineCanvasOpps.length} listed</span>
+                        </div>
+                        <div className="max-h-48 overflow-y-auto custom-scrollbar-vertical rounded-lg border border-border divide-y divide-border bg-bg-surface">
+                          {pipelineCanvasOpps.map((opp) => (
+                            <button
+                              key={`${opp.source}-${opp.id}`}
+                              type="button"
+                              onClick={() => applyOpportunityPrefill(opp)}
+                              className="w-full text-left px-3 py-2 hover:bg-bg-primary/60 flex items-center justify-between gap-3 text-xs cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-text-primary truncate">
+                                  {opp.opportunity_name}
+                                </div>
+                                <div className="text-[11px] text-text-secondary truncate">
+                                  {opp.customer_name}
+                                  {` · ${opp.canvas_column}`}
+                                  {opp.sales_stage && opp.sales_stage !== opp.canvas_column ? ` (${opp.sales_stage})` : ''}
+                                  {opp.revenue_motion ? ` · ${opp.revenue_motion}` : ''}
+                                </div>
                               </div>
-                              <div className="text-[11px] text-text-secondary truncate">
-                                {opp.customer_name}
-                                {opp.sales_stage ? ` · ${opp.sales_stage}` : ''}
-                                {opp.revenue_motion ? ` · ${opp.revenue_motion}` : ''}
-                              </div>
-                            </div>
-                            <span className="text-[11px] font-mono text-accent shrink-0">
-                              Prefill
-                            </span>
-                          </button>
-                        ))}
+                              <span className="text-[11px] font-mono text-accent shrink-0">
+                                Prefill
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -643,12 +814,32 @@ export const VECreateProjectModal: React.FC<VECreateProjectModalProps> = ({
                   className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent"
                 >
                   <option value="">Standalone VE Project (No Linked Opportunity)</option>
-                  {linkableOpps.map((opp) => (
-                    <option key={`${opp.source}:${opp.id}`} value={`${opp.source}:${opp.id}`}>
-                      {opp.customer_name} — {opp.opportunity_name} ({opp.source === 'pipeline_opportunities' ? 'Pipeline' : 'Lead Opportunity'})
-                    </option>
-                  ))}
+                  {CANVAS_COLUMN_ORDER.map((colKey) => {
+                    const colOpps = pipelineCanvasOpps.filter((o) => o.canvas_column === colKey);
+                    if (colOpps.length === 0) return null;
+                    return (
+                      <optgroup key={colKey} label={`Pipeline Assessment — ${colKey}`}>
+                        {colOpps.map((opp) => (
+                          <option key={`${opp.source}:${opp.id}`} value={`${opp.source}:${opp.id}`}>
+                            {opp.customer_name} — {opp.opportunity_name} ({opp.sales_stage || colKey})
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
+                  {leadQualOpps.length > 0 && (
+                    <optgroup label="Lead Qualification — Opportunities">
+                      {leadQualOpps.map((opp) => (
+                        <option key={`${opp.source}:${opp.id}`} value={`${opp.source}:${opp.id}`}>
+                          {opp.customer_name} — {opp.opportunity_name} ({opp.sales_stage || 'Opportunity'})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
+                <p className="text-[11px] text-text-secondary">
+                  Grouped directly from Pipeline Canvas (Pipeline Assessment) and Lead Qualification opportunities with no duplicates.
+                </p>
               </div>
             </div>
           )}

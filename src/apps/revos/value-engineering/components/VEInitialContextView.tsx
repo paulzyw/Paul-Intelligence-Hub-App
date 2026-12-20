@@ -516,7 +516,7 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
                     value={projectObjective}
                     onChange={(e) => setProjectObjective(e.target.value)}
                     placeholder="Describe the executive investment goal and transformation objective..."
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent"
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent custom-scrollbar-vertical"
                   />
                 </div>
 

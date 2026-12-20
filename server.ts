@@ -56,16 +56,13 @@ app.use("/models", express.static(path.join(process.cwd(), "public/models"), {
 }));
 
 // Serve /public directory directly for absolute /public/... asset paths
-app.use("/public", express.static(path.join(process.cwd(), "public")));
+app.use("/public", express.static(path.join(process.cwd(), "public"), {
+  maxAge: process.env.NODE_ENV === "production" ? "1h" : "5m",
+}));
 
 // Explicitly serve /images directory from public/images
 app.use("/images", express.static(path.join(process.cwd(), "public/images"), {
-  maxAge: process.env.NODE_ENV === "production" ? "1h" : 0,
-  setHeaders: (res) => {
-    if (process.env.NODE_ENV !== "production") {
-      res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    }
-  }
+  maxAge: process.env.NODE_ENV === "production" ? "1h" : "5m",
 }));
 
 // ---------------------------------------------------------
@@ -101,14 +98,15 @@ app.get("/api/health", (req, res) => {
 // ---------------------------------------------------------
 
 async function startServer() {
+  let devVite: Awaited<ReturnType<typeof createViteServer>> | null = null;
   if (process.env.NODE_ENV !== "production") {
     // Development mode
     console.log("Starting server in DEVELOPMENT mode with Vite Middleware...");
-    const vite = await createViteServer({
+    devVite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa"
     });
-    app.use(vite.middlewares);
+    app.use(devVite.middlewares);
   } else {
     // Production mode
     console.log("Starting server in PRODUCTION mode...");
@@ -132,6 +130,14 @@ async function startServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`[RevOS Backend Active] Server running on http://localhost:${PORT}`);
+    if (devVite) {
+      setTimeout(() => {
+        const warmup = typeof devVite?.warmupRequest === "function"
+          ? devVite.warmupRequest("/src/main.tsx")
+          : devVite?.transformRequest("/src/main.tsx");
+        Promise.resolve(warmup).catch(() => {});
+      }, 0);
+    }
   });
 }
 

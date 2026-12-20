@@ -678,12 +678,14 @@ export const VEDiscoveryWorkshopsView: React.FC<VEDiscoveryWorkshopsViewProps> =
           <span>Loading workshop questions, responses, and AI synthesis...</span>
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* LEFT PANEL: Question Navigator */}
-          <aside className="xl:col-span-3 rounded-2xl border border-border bg-bg-surface overflow-hidden">
-            <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-text-primary">
-                Questions ({activeQuestions.length})
+        <div className="space-y-5">
+          {/* TOP ROW: Full-Width Questions Navigator + Expanded Question Workspace */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* LEFT PANEL: Question Navigator */}
+            <aside className="lg:col-span-4 xl:col-span-3 rounded-2xl border border-border bg-bg-surface overflow-hidden">
+              <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-text-primary">
+                  Questions ({activeQuestions.length})
               </span>
               <button
                 type="button"
@@ -775,8 +777,8 @@ export const VEDiscoveryWorkshopsView: React.FC<VEDiscoveryWorkshopsViewProps> =
             </div>
           </aside>
 
-          {/* CENTER PANEL: Question Response + Evidence Attachment */}
-          <section className="xl:col-span-5 rounded-2xl border border-border bg-bg-surface p-5 space-y-5">
+          {/* RIGHT PANEL: Expanded Question Response + Evidence Workspace */}
+          <section className="lg:col-span-8 xl:col-span-9 rounded-2xl border border-border bg-bg-surface p-5 sm:p-6 space-y-5">
             {!activeQuestion ? (
               <div className="py-12 text-center text-xs text-text-secondary">
                 Select a workshop question from the navigator to capture responses and attach evidence.
@@ -978,20 +980,32 @@ export const VEDiscoveryWorkshopsView: React.FC<VEDiscoveryWorkshopsViewProps> =
             )}
           </section>
 
-          {/* RIGHT PANEL: AI Assistance, Synthesis Reports & Business Problem Registry */}
-          <aside className="xl:col-span-4 rounded-2xl border border-border bg-bg-surface p-5 space-y-4">
-            <div className="space-y-2.5">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-accent">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>AI Workshop Copilot</span>
+          </div>
+
+          {/* BOTTOM SECTION: Full-Width AI Workshop Copilot */}
+          <section className="rounded-2xl border border-border bg-bg-surface overflow-hidden">
+            {/* Unified Command Header Bar */}
+            <div className="px-5 sm:px-6 py-4 border-b border-border bg-bg-primary/30 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-accent/10 border border-accent/25 flex items-center justify-center shrink-0 mt-0.5 lg:mt-0">
+                  <Sparkles className="h-4 w-4 text-accent" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-accent">
+                    AI Workshop Copilot
+                  </div>
+                  <p className="text-xs text-text-secondary mt-0.5">
+                    Generate follow-up discovery questions, synthesize workshop findings, and audit evidence gaps before human promotion.
+                  </p>
+                </div>
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   disabled={runningQuestionsAi}
                   onClick={handleRunFollowupAi}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
                 >
                   {runningQuestionsAi ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1005,7 +1019,7 @@ export const VEDiscoveryWorkshopsView: React.FC<VEDiscoveryWorkshopsViewProps> =
                   type="button"
                   disabled={runningAnalysisAi !== null}
                   onClick={() => handleRunAnalysisAi('VE-AI-03')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent disabled:opacity-50 cursor-pointer"
                 >
                   {runningAnalysisAi === 'VE-AI-03' && (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1017,7 +1031,7 @@ export const VEDiscoveryWorkshopsView: React.FC<VEDiscoveryWorkshopsViewProps> =
                   type="button"
                   disabled={runningAnalysisAi !== null}
                   onClick={() => handleRunAnalysisAi('VE-AI-04')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent disabled:opacity-50 cursor-pointer"
                 >
                   {runningAnalysisAi === 'VE-AI-04' && (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1027,180 +1041,238 @@ export const VEDiscoveryWorkshopsView: React.FC<VEDiscoveryWorkshopsViewProps> =
               </div>
             </div>
 
-            <div className="flex items-center gap-4 border-b border-border text-xs">
-              <button
-                type="button"
-                onClick={() => setAiTab('followups')}
-                className={`pb-2 font-semibold border-b-2 transition-colors cursor-pointer ${
-                  aiTab === 'followups'
-                    ? 'border-accent text-text-primary'
-                    : 'border-transparent text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                Follow-Ups
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiTab('reports')}
-                className={`pb-2 font-semibold border-b-2 transition-colors cursor-pointer tabular-nums ${
-                  aiTab === 'reports'
-                    ? 'border-accent text-text-primary'
-                    : 'border-transparent text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                Reports ({wsDetail.reports.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiTab('problems')}
-                className={`pb-2 font-semibold border-b-2 transition-colors cursor-pointer tabular-nums ${
-                  aiTab === 'problems'
-                    ? 'border-accent text-text-primary'
-                    : 'border-transparent text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                Problems ({wsDetail.business_problems.length})
-              </button>
-            </div>
+            {/* Integrated Tab Strip */}
+            <div className="px-5 sm:px-6 border-b border-border flex flex-wrap items-center justify-between gap-4 text-xs">
+              <div className="flex items-center gap-6">
+                <button
+                  type="button"
+                  onClick={() => setAiTab('followups')}
+                  className={`py-3 font-semibold border-b-2 transition-colors cursor-pointer ${
+                    aiTab === 'followups'
+                      ? 'border-accent text-text-primary'
+                      : 'border-transparent text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  Follow-Ups
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAiTab('reports')}
+                  className={`py-3 font-semibold border-b-2 transition-colors cursor-pointer tabular-nums ${
+                    aiTab === 'reports'
+                      ? 'border-accent text-text-primary'
+                      : 'border-transparent text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  Reports ({wsDetail.reports.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAiTab('problems')}
+                  className={`py-3 font-semibold border-b-2 transition-colors cursor-pointer tabular-nums ${
+                    aiTab === 'problems'
+                      ? 'border-accent text-text-primary'
+                      : 'border-transparent text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  Problems ({wsDetail.business_problems.length})
+                </button>
+              </div>
 
-            {aiTab === 'followups' && (
-              <div className="space-y-3 text-xs">
-                {!latestFollowupRun?.payload ? (
-                  <div className="py-8 text-center text-text-secondary space-y-1.5">
-                    <MessageSquare className="h-6 w-6 mx-auto text-text-secondary/60" />
-                    <p>Run VE-AI-02 to inspect gaps and propose Level-2 follow-up questions.</p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="p-3 rounded-xl border border-border bg-bg-primary/40 space-y-1">
-                      <div className="text-[11px] font-mono text-text-secondary">
-                        Gap Assessment · Confidence:{' '}
-                        <strong className="text-text-primary capitalize">
-                          {latestFollowupRun.payload.confidence}
-                        </strong>
-                      </div>
-                      <p className="text-text-primary leading-relaxed">
-                        {latestFollowupRun.payload.analysis_summary}
-                      </p>
-                    </div>
-
-                    {latestFollowupRun.payload.priority_evidence_gaps.length > 0 && (
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-500">
-                          Priority Evidence Gaps
-                        </div>
-                        <ul className="list-disc pl-4 text-text-secondary space-y-0.5">
-                          {latestFollowupRun.payload.priority_evidence_gaps.map((g, i) => (
-                            <li key={i}>{g}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    <div className="space-y-2">
-                      <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-accent">
-                        Proposed Follow-Up Questions (Human Curation)
-                      </div>
-                      {latestFollowupRun.payload.follow_up_questions.map((fq, idx) => {
-                        const alreadyAdded = existingQuestionTexts.has(
-                          fq.question_text.trim().toLowerCase()
-                        );
-                        return (
-                          <div
-                            key={idx}
-                            className="p-3 rounded-xl border border-border bg-bg-primary/50 space-y-1.5"
-                          >
-                            <div className="font-semibold text-text-primary">{fq.question_text}</div>
-                            {fq.target_gap && (
-                              <div className="text-[11px] text-text-secondary">
-                                Addresses: {fq.target_gap}
-                              </div>
-                            )}
-                            <div className="flex justify-end pt-1">
-                              {alreadyAdded ? (
-                                <span className="text-[11px] text-emerald-500 font-semibold inline-flex items-center gap-1">
-                                  <CheckCircle2 className="h-3 w-3" />
-                                  Added to Workshop
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={addingQuestionIdx === idx}
-                                  onClick={() =>
-                                    handleAddProposedFollowup(fq, idx, latestFollowupRun.runId)
-                                  }
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent text-black text-[11px] font-bold hover:opacity-90 cursor-pointer"
-                                >
-                                  {addingQuestionIdx === idx ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                  ) : (
-                                    <Plus className="h-3 w-3" />
-                                  )}
-                                  <span>Add to Workshop</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </>
+              <div className="text-[11px] font-mono text-text-secondary py-2">
+                {aiTab === 'followups' && latestFollowupRun?.payload && (
+                  <span>
+                    Confidence:{' '}
+                    <strong className="text-text-primary capitalize">
+                      {latestFollowupRun.payload.confidence}
+                    </strong>
+                    {' · '}
+                    <span className="tabular-nums">
+                      {latestFollowupRun.payload.follow_up_questions.length} proposed
+                    </span>
+                  </span>
+                )}
+                {aiTab === 'reports' && activeReport && (
+                  <span className="tabular-nums">
+                    Active: v{activeReport.report_version} · {activeReport.report_content?.component_id || 'VE-AI-03'}
+                  </span>
+                )}
+                {aiTab === 'problems' && (
+                  <span>Feeds Steps 5–8 Root Cause &amp; Value Driver Tree</span>
                 )}
               </div>
-            )}
+            </div>
 
-            {aiTab === 'reports' && (
-              <div className="space-y-3 text-xs">
-                {wsDetail.reports.length === 0 ? (
-                  <div className="py-8 text-center text-text-secondary space-y-1.5">
-                    <FileCheck2 className="h-6 w-6 mx-auto text-text-secondary/60" />
-                    <p>Run VE-AI-03 or VE-AI-04 to compile a versioned Workshop Analysis Report.</p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between gap-2">
-                      <select
-                        value={activeReport?.id || ''}
-                        onChange={(e) => setSelectedReportId(e.target.value)}
-                        aria-label="Select workshop report version"
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-border bg-bg-primary text-xs text-text-primary"
-                      >
-                        {wsDetail.reports.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            Report v{r.report_version} · {r.report_content?.component_id || 'VE-AI-03'} (
-                            {r.review_status.replace(/_/g, ' ')})
-                          </option>
-                        ))}
-                      </select>
+            {/* Full-Width Tab Content */}
+            <div className="p-5 sm:p-6">
+              {aiTab === 'followups' && (
+                <div className="text-xs">
+                  {!latestFollowupRun?.payload ? (
+                    <div className="py-10 rounded-xl border border-dashed border-border bg-bg-primary/20 text-center text-text-secondary space-y-1.5">
+                      <MessageSquare className="h-6 w-6 mx-auto text-text-secondary/60" />
+                      <p className="font-medium text-text-primary">No follow-up analysis generated yet</p>
+                      <p>Run VE-AI-02 to inspect gaps and propose Level-2 follow-up questions.</p>
                     </div>
-
-                    {activeReport && (
-                      <div className="space-y-3">
-                        <div className="p-3 rounded-xl border border-border bg-bg-primary/50 flex items-center justify-between gap-2">
-                          <div className="text-[11px]">
-                            <span className="text-text-secondary">Review Status: </span>
-                            <strong
-                              className={
-                                activeReport.review_status === 'accepted'
-                                  ? 'text-emerald-500'
-                                  : activeReport.review_status === 'rejected'
-                                    ? 'text-rose-500'
-                                    : 'text-amber-500'
-                              }
-                            >
-                              {activeReport.review_status.replace(/_/g, ' ')}
-                            </strong>
-                            <div className="text-text-secondary tabular-nums">
-                              {formatVEDateTime(activeReport.created_at)}
-                            </div>
+                  ) : (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                      {/* Left Column: Gap Assessment & Priority Gaps */}
+                      <div className="lg:col-span-4 space-y-4">
+                        <div className="p-4 rounded-xl border border-border bg-bg-primary/40 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-text-secondary">
+                            <span className="font-bold uppercase tracking-wider text-text-primary">
+                              Gap Assessment
+                            </span>
+                            <span>
+                              Confidence:{' '}
+                              <strong className="text-text-primary capitalize">
+                                {latestFollowupRun.payload.confidence}
+                              </strong>
+                            </span>
                           </div>
+                          <p className="text-text-primary leading-relaxed">
+                            {latestFollowupRun.payload.analysis_summary}
+                          </p>
+                        </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
+                        {latestFollowupRun.payload.priority_evidence_gaps.length > 0 && (
+                          <div className="p-4 rounded-xl border border-amber-500/25 bg-amber-500/5 space-y-2">
+                            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-500 inline-flex items-center gap-1.5">
+                              <AlertTriangle className="h-3.5 w-3.5" />
+                              <span>Priority Evidence Gaps</span>
+                            </div>
+                            <ul className="list-disc pl-4 text-text-secondary space-y-1 leading-relaxed">
+                              {latestFollowupRun.payload.priority_evidence_gaps.map((g, i) => (
+                                <li key={i}>{g}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Right Column: Proposed Follow-Up Questions Grid */}
+                      <div className="lg:col-span-8 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-accent">
+                            Proposed Follow-Up Questions (Human Curation)
+                          </div>
+                          <span className="text-[11px] font-mono text-text-secondary tabular-nums">
+                            {latestFollowupRun.payload.follow_up_questions.length} item
+                            {latestFollowupRun.payload.follow_up_questions.length === 1 ? '' : 's'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {latestFollowupRun.payload.follow_up_questions.map((fq, idx) => {
+                            const alreadyAdded = existingQuestionTexts.has(
+                              fq.question_text.trim().toLowerCase()
+                            );
+                            return (
+                              <div
+                                key={idx}
+                                className="p-4 rounded-xl border border-border bg-bg-primary/40 hover:border-accent/40 transition-colors flex flex-col justify-between gap-3 h-full"
+                              >
+                                <div className="space-y-1.5">
+                                  <div className="font-semibold text-text-primary leading-snug">
+                                    {fq.question_text}
+                                  </div>
+                                  {fq.target_gap && (
+                                    <div className="text-[11px] text-text-secondary leading-relaxed">
+                                      <strong className="text-text-primary/80">Addresses:</strong>{' '}
+                                      {fq.target_gap}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center justify-end pt-2 border-t border-border/60">
+                                  {alreadyAdded ? (
+                                    <span className="text-[11px] text-emerald-500 font-semibold inline-flex items-center gap-1">
+                                      <CheckCircle2 className="h-3.5 w-3.5" />
+                                      Added to Workshop
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={addingQuestionIdx === idx}
+                                      onClick={() =>
+                                        handleAddProposedFollowup(fq, idx, latestFollowupRun.runId)
+                                      }
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-accent text-black text-[11px] font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                    >
+                                      {addingQuestionIdx === idx ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        <Plus className="h-3 w-3" />
+                                      )}
+                                      <span>Add to Workshop</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {aiTab === 'reports' && (
+                <div className="space-y-4 text-xs">
+                  {wsDetail.reports.length === 0 ? (
+                    <div className="py-10 rounded-xl border border-dashed border-border bg-bg-primary/20 text-center text-text-secondary space-y-1.5">
+                      <FileCheck2 className="h-6 w-6 mx-auto text-text-secondary/60" />
+                      <p className="font-medium text-text-primary">No synthesis reports compiled yet</p>
+                      <p>Run VE-AI-03 or VE-AI-04 to compile a versioned Workshop Analysis Report.</p>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Report Selector & Review Toolbar */}
+                      <div className="p-3.5 rounded-xl border border-border bg-bg-primary/40 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
+                          <select
+                            value={activeReport?.id || ''}
+                            onChange={(e) => setSelectedReportId(e.target.value)}
+                            aria-label="Select workshop report version"
+                            className="w-full sm:max-w-md px-3 py-1.5 rounded-lg border border-border bg-bg-surface text-xs text-text-primary font-medium"
+                          >
+                            {wsDetail.reports.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                Report v{r.report_version} · {r.report_content?.component_id || 'VE-AI-03'} (
+                                {r.review_status.replace(/_/g, ' ')})
+                              </option>
+                            ))}
+                          </select>
+
+                          {activeReport && (
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                              <span className="text-text-secondary">Review Status:</span>
+                              <strong
+                                className={
+                                  activeReport.review_status === 'accepted'
+                                    ? 'text-emerald-500 capitalize'
+                                    : activeReport.review_status === 'rejected'
+                                      ? 'text-rose-500 capitalize'
+                                      : 'text-amber-500 capitalize'
+                                }
+                              >
+                                {activeReport.review_status.replace(/_/g, ' ')}
+                              </strong>
+                              <span className="text-text-secondary/60">·</span>
+                              <span className="text-text-secondary tabular-nums">
+                                {formatVEDateTime(activeReport.created_at)}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {activeReport && (
+                          <div className="flex items-center gap-2 shrink-0">
                             <button
                               type="button"
                               disabled={reviewingReportId === activeReport.id}
                               onClick={() => handleReviewReport(activeReport.id, 'accepted')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-500 text-[11px] font-bold hover:opacity-85 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-500 text-[11px] font-bold hover:opacity-85 disabled:opacity-50 cursor-pointer"
                             >
                               <ThumbsUp className="h-3 w-3" />
                               <span>Accept</span>
@@ -1209,148 +1281,186 @@ export const VEDiscoveryWorkshopsView: React.FC<VEDiscoveryWorkshopsViewProps> =
                               type="button"
                               disabled={reviewingReportId === activeReport.id}
                               onClick={() => handleReviewReport(activeReport.id, 'rejected')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-500 text-[11px] font-bold hover:opacity-85 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-500 text-[11px] font-bold hover:opacity-85 disabled:opacity-50 cursor-pointer"
                             >
                               <ThumbsDown className="h-3 w-3" />
                               <span>Reject</span>
                             </button>
                           </div>
-                        </div>
+                        )}
+                      </div>
 
-                        <div className="p-3 rounded-xl border border-border bg-bg-primary/40 space-y-1">
-                          <div className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
-                            Workshop Summary
-                          </div>
-                          <p className="text-text-primary leading-relaxed">
-                            {activeReport.report_content.workshop_summary}
-                          </p>
-                        </div>
-
-                        {activeReport.report_content.potential_business_problems.length > 0 && (
-                          <div className="space-y-2">
-                            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-accent">
-                              Candidate Business Problems (Human Promotion Required)
+                      {activeReport && (
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                          {/* Summary, Evidence Gaps & Root Cause Leads */}
+                          <div
+                            className={`space-y-4 ${
+                              activeReport.report_content.potential_business_problems.length > 0
+                                ? 'lg:col-span-5'
+                                : 'lg:col-span-12'
+                            }`}
+                          >
+                            <div className="p-4 rounded-xl border border-border bg-bg-primary/40 space-y-1.5">
+                              <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-text-secondary">
+                                Workshop Summary
+                              </div>
+                              <p className="text-text-primary leading-relaxed">
+                                {activeReport.report_content.workshop_summary}
+                              </p>
                             </div>
-                            {activeReport.report_content.potential_business_problems.map(
-                              (prob, idx) => (
-                                <div
-                                  key={idx}
-                                  className="p-3 rounded-xl border border-border bg-bg-primary/50 space-y-1.5"
-                                >
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="font-bold text-text-primary">
-                                      {prob.problem_name}
-                                    </div>
-                                    <span className="text-[10px] font-mono uppercase text-amber-500 shrink-0">
-                                      {prob.priority}
-                                    </span>
-                                  </div>
-                                  <p className="text-[11px] text-text-secondary leading-relaxed">
-                                    {prob.problem_description}
-                                  </p>
-                                  <div className="flex items-center justify-between gap-2 pt-1">
-                                    <span className="text-[10px] text-text-secondary truncate">
-                                      Process: {prob.affected_business_process || 'Unspecified'}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      disabled={promotingProblemIdx === idx}
-                                      onClick={() =>
-                                        handlePromoteProblem(
-                                          prob,
-                                          idx,
-                                          activeReport.reasoning_run_id
-                                        )
-                                      }
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent text-black text-[11px] font-bold hover:opacity-90 shrink-0 cursor-pointer"
-                                    >
-                                      {promotingProblemIdx === idx ? (
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                      ) : (
-                                        <ArrowUpRight className="h-3 w-3" />
-                                      )}
-                                      <span>Promote Problem</span>
-                                    </button>
-                                  </div>
+
+                            {activeReport.report_content.evidence_gaps.length > 0 && (
+                              <div className="p-4 rounded-xl border border-amber-500/25 bg-amber-500/5 space-y-2">
+                                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-500 inline-flex items-center gap-1.5">
+                                  <AlertTriangle className="h-3.5 w-3.5" />
+                                  <span>Documented Evidence Gaps</span>
                                 </div>
-                              )
+                                <ul className="list-disc pl-4 text-text-secondary space-y-1 leading-relaxed">
+                                  {activeReport.report_content.evidence_gaps.map((g, idx) => (
+                                    <li key={idx}>{g}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+
+                            {activeReport.report_content.potential_root_causes.length > 0 && (
+                              <div className="p-4 rounded-xl border border-border bg-bg-primary/30 space-y-2">
+                                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-text-secondary">
+                                  Root Cause Leads (Phase 5 Registry)
+                                </div>
+                                <ul className="list-disc pl-4 text-text-secondary space-y-1 leading-relaxed">
+                                  {activeReport.report_content.potential_root_causes.map((rc, idx) => (
+                                    <li key={idx}>{rc}</li>
+                                  ))}
+                                </ul>
+                              </div>
                             )}
                           </div>
-                        )}
 
-                        {activeReport.report_content.evidence_gaps.length > 0 && (
-                          <div className="space-y-1">
-                            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-500 inline-flex items-center gap-1">
-                              <AlertTriangle className="h-3 w-3" />
-                              <span>Documented Evidence Gaps</span>
+                          {/* Candidate Business Problems Grid */}
+                          {activeReport.report_content.potential_business_problems.length > 0 && (
+                            <div className="lg:col-span-7 space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-accent">
+                                  Candidate Business Problems (Human Promotion Required)
+                                </div>
+                                <span className="text-[11px] font-mono text-text-secondary tabular-nums">
+                                  {activeReport.report_content.potential_business_problems.length} candidate
+                                  {activeReport.report_content.potential_business_problems.length === 1 ? '' : 's'}
+                                </span>
+                              </div>
+
+                              <div
+                                className={`grid grid-cols-1 gap-3 ${
+                                  activeReport.report_content.potential_business_problems.length > 1
+                                    ? 'xl:grid-cols-2'
+                                    : ''
+                                }`}
+                              >
+                                {activeReport.report_content.potential_business_problems.map(
+                                  (prob, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="p-4 rounded-xl border border-border bg-bg-primary/40 hover:border-accent/40 transition-colors flex flex-col justify-between gap-3 h-full"
+                                    >
+                                      <div className="space-y-1.5">
+                                        <div className="flex items-start justify-between gap-2">
+                                          <div className="font-bold text-text-primary leading-snug">
+                                            {prob.problem_name}
+                                          </div>
+                                          <span className="text-[10px] font-mono font-semibold uppercase text-amber-500 shrink-0">
+                                            {prob.priority}
+                                          </span>
+                                        </div>
+                                        <p className="text-[11px] text-text-secondary leading-relaxed">
+                                          {prob.problem_description}
+                                        </p>
+                                      </div>
+
+                                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60">
+                                        <span className="text-[10px] text-text-secondary truncate">
+                                          Process: {prob.affected_business_process || 'Unspecified'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          disabled={promotingProblemIdx === idx}
+                                          onClick={() =>
+                                            handlePromoteProblem(
+                                              prob,
+                                              idx,
+                                              activeReport.reasoning_run_id
+                                            )
+                                          }
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent text-black text-[11px] font-bold hover:opacity-90 disabled:opacity-50 shrink-0 cursor-pointer"
+                                        >
+                                          {promotingProblemIdx === idx ? (
+                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                          ) : (
+                                            <ArrowUpRight className="h-3 w-3" />
+                                          )}
+                                          <span>Promote Problem</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )
+                                )}
+                              </div>
                             </div>
-                            <ul className="list-disc pl-4 text-text-secondary space-y-0.5">
-                              {activeReport.report_content.evidence_gaps.map((g, idx) => (
-                                <li key={idx}>{g}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-
-                        {activeReport.report_content.potential_root_causes.length > 0 && (
-                          <div className="space-y-1">
-                            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-text-secondary">
-                              Root Cause Leads (Phase 5 Registry)
-                            </div>
-                            <ul className="list-disc pl-4 text-text-secondary space-y-0.5">
-                              {activeReport.report_content.potential_root_causes.map((rc, idx) => (
-                                <li key={idx}>{rc}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-
-            {aiTab === 'problems' && (
-              <div className="space-y-2.5 text-xs">
-                <div className="p-2.5 rounded-xl border border-border bg-bg-primary/40 text-[11px] text-text-secondary flex items-start gap-2">
-                  <ShieldAlert className="h-3.5 w-3.5 text-amber-500 shrink-0 mt-0.5" />
-                  <span>
-                    Confirmed Business Problems here feed directly into Step 5–8 Root Cause &amp; Value Driver Tree architecture.
-                  </span>
-                </div>
-
-                {wsDetail.business_problems.length === 0 ? (
-                  <div className="py-8 text-center text-text-secondary">
-                    No business problems promoted yet. Synthesize WS-02 findings and promote verified problems from the Reports tab.
-                  </div>
-                ) : (
-                  wsDetail.business_problems.map((prob) => (
-                    <div
-                      key={prob.id}
-                      className="p-3 rounded-xl border border-border bg-bg-primary/50 space-y-1"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="font-bold text-text-primary">{prob.problem_name}</div>
-                        <span className="text-[10px] font-mono uppercase text-amber-500">
-                          {prob.priority}
-                        </span>
-                      </div>
-                      {prob.problem_description && (
-                        <p className="text-[11px] text-text-secondary leading-relaxed">
-                          {prob.problem_description}
-                        </p>
+                          )}
+                        </div>
                       )}
-                      <div className="text-[10px] font-mono text-text-secondary pt-0.5">
-                        Status: {prob.validation_status.replace(/_/g, ' ')} · Conf:{' '}
-                        {prob.confidence_level}
-                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {aiTab === 'problems' && (
+                <div className="space-y-4 text-xs">
+                  <div className="p-3 rounded-xl border border-border bg-bg-primary/40 text-[11px] text-text-secondary flex items-center gap-2">
+                    <ShieldAlert className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                    <span>
+                      Confirmed Business Problems here feed directly into Step 5–8 Root Cause &amp; Value Driver Tree architecture.
+                    </span>
+                  </div>
+
+                  {wsDetail.business_problems.length === 0 ? (
+                    <div className="py-10 rounded-xl border border-dashed border-border bg-bg-primary/20 text-center text-text-secondary">
+                      No business problems promoted yet. Synthesize WS-02 findings and promote verified problems from the Reports tab.
                     </div>
-                  ))
-                )}
-              </div>
-            )}
-          </aside>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                      {wsDetail.business_problems.map((prob) => (
+                        <div
+                          key={prob.id}
+                          className="p-4 rounded-xl border border-border bg-bg-primary/40 flex flex-col justify-between gap-3 h-full"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="font-bold text-text-primary leading-snug">
+                                {prob.problem_name}
+                              </div>
+                              <span className="text-[10px] font-mono font-semibold uppercase text-amber-500 shrink-0">
+                                {prob.priority}
+                              </span>
+                            </div>
+                            {prob.problem_description && (
+                              <p className="text-[11px] text-text-secondary leading-relaxed">
+                                {prob.problem_description}
+                              </p>
+                            )}
+                          </div>
+                          <div className="text-[10px] font-mono text-text-secondary pt-2 border-t border-border/60">
+                            Status: {prob.validation_status.replace(/_/g, ' ')} · Conf:{' '}
+                            {prob.confidence_level}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       )}
 

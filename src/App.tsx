@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { lazy, Suspense } from 'react';
+import { Component, lazy, Suspense, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider } from './context/AuthContext';
@@ -14,31 +14,100 @@ import { DynamicTitle } from './components/DynamicTitle';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { PageSkeleton } from './components/PageSkeleton';
 import { Home } from './pages/Home';
+
+function lazyWithRetry<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+  retries = 2
+) {
+  return lazy(async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await factory();
+      } catch (err) {
+        lastError = err;
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+        }
+      }
+    }
+    throw lastError;
+  });
+}
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return {
+      hasError: true,
+      message: error?.message || 'An unexpected display error occurred.'
+    };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Root application error boundary caught:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen w-full flex items-center justify-center p-6 bg-slate-950 text-slate-100">
+          <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900 p-6 sm:p-8 text-center space-y-4 shadow-xl">
+            <h1 className="text-lg font-bold text-white">Something went wrong</h1>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              The preview ran into a temporary loading or display issue. Reloading usually restores the page right away.
+            </p>
+            <p className="text-[11px] font-mono text-slate-400 break-words">
+              {this.state.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-xl bg-amber-500 text-black text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              Reload Page
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 // Route-level code-splitting: Lazy load secondary pages to eliminate monolithic bundle payload
-const AboutRevos = lazy(() => import('./pages/AboutRevos').then(m => ({ default: m.AboutRevos })));
-const FounderProfile = lazy(() => import('./pages/founderProfile').then(m => ({ default: m.FounderProfile })));
-const AboutFounder = lazy(() => import('./pages/aboutFounder').then(m => ({ default: m.AboutFounder })));
-const FounderInsights = lazy(() => import('./pages/founderInsights').then(m => ({ default: m.FounderInsights })));
-const Contact = lazy(() => import('./pages/Contact').then(m => ({ default: m.Contact })));
-const Admin = lazy(() => import('./pages/Admin').then(m => ({ default: m.Admin })));
-const PostDetail = lazy(() => import('./pages/PostDetail').then(m => ({ default: m.PostDetail })));
-const Insights = lazy(() => import('./pages/Insights').then(m => ({ default: m.Insights })));
-const InsightDetail = lazy(() => import('./pages/InsightDetail').then(m => ({ default: m.InsightDetail })));
-const FounderResearch = lazy(() => import('./pages/founderResearch').then(m => ({ default: m.FounderResearch })));
-const ResearchDetail = lazy(() => import('./pages/ResearchDetail').then(m => ({ default: m.ResearchDetail })));
-const FounderImpact = lazy(() => import('./pages/founderImpact').then(m => ({ default: m.FounderImpact })));
-const ProductOverviewRevos = lazy(() => import('./pages/ProductOverviewRevos').then(m => ({ default: m.ProductOverviewRevos })));
-const Auth = lazy(() => import('./pages/Auth').then(m => ({ default: m.Auth })));
-const RevOSApp = lazy(() => import('./apps/revos/RevOSApp').then(m => ({ default: m.RevOSApp })));
-const CookiePolicy = lazy(() => import('./pages/CookiePolicy').then(m => ({ default: m.CookiePolicy })));
-const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy').then(m => ({ default: m.PrivacyPolicy })));
-const TermsOfService = lazy(() => import('./pages/TermsOfService').then(m => ({ default: m.TermsOfService })));
-const AiDisclaimer = lazy(() => import('./pages/AiDisclaimer').then(m => ({ default: m.AiDisclaimer })));
+const AboutRevos = lazyWithRetry(() => import('./pages/AboutRevos').then(m => ({ default: m.AboutRevos })));
+const FounderProfile = lazyWithRetry(() => import('./pages/founderProfile').then(m => ({ default: m.FounderProfile })));
+const AboutFounder = lazyWithRetry(() => import('./pages/aboutFounder').then(m => ({ default: m.AboutFounder })));
+const FounderInsights = lazyWithRetry(() => import('./pages/founderInsights').then(m => ({ default: m.FounderInsights })));
+const Contact = lazyWithRetry(() => import('./pages/Contact').then(m => ({ default: m.Contact })));
+const Admin = lazyWithRetry(() => import('./pages/Admin').then(m => ({ default: m.Admin })));
+const PostDetail = lazyWithRetry(() => import('./pages/PostDetail').then(m => ({ default: m.PostDetail })));
+const Insights = lazyWithRetry(() => import('./pages/Insights').then(m => ({ default: m.Insights })));
+const InsightDetail = lazyWithRetry(() => import('./pages/InsightDetail').then(m => ({ default: m.InsightDetail })));
+const FounderResearch = lazyWithRetry(() => import('./pages/founderResearch').then(m => ({ default: m.FounderResearch })));
+const ResearchDetail = lazyWithRetry(() => import('./pages/ResearchDetail').then(m => ({ default: m.ResearchDetail })));
+const FounderImpact = lazyWithRetry(() => import('./pages/founderImpact').then(m => ({ default: m.FounderImpact })));
+const ProductOverviewRevos = lazyWithRetry(() => import('./pages/ProductOverviewRevos').then(m => ({ default: m.ProductOverviewRevos })));
+const Auth = lazyWithRetry(() => import('./pages/Auth').then(m => ({ default: m.Auth })));
+const RevOSApp = lazyWithRetry(() => import('./apps/revos/RevOSApp').then(m => ({ default: m.RevOSApp })));
+const CookiePolicy = lazyWithRetry(() => import('./pages/CookiePolicy').then(m => ({ default: m.CookiePolicy })));
+const PrivacyPolicy = lazyWithRetry(() => import('./pages/PrivacyPolicy').then(m => ({ default: m.PrivacyPolicy })));
+const TermsOfService = lazyWithRetry(() => import('./pages/TermsOfService').then(m => ({ default: m.TermsOfService })));
+const AiDisclaimer = lazyWithRetry(() => import('./pages/AiDisclaimer').then(m => ({ default: m.AiDisclaimer })));
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
+    <AppErrorBoundary>
+      <ThemeProvider>
+        <AuthProvider>
         <CookieConsentProvider>
           <BrowserRouter>
             <ScrollReset />
@@ -124,7 +193,8 @@ export default function App() {
             </Suspense>
           </BrowserRouter>
         </CookieConsentProvider>
-      </AuthProvider>
-    </ThemeProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </AppErrorBoundary>
   );
 }

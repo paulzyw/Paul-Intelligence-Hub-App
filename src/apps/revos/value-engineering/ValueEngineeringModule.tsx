@@ -86,7 +86,9 @@ export const ValueEngineeringModule: React.FC = () => {
   // Workspace UI & Portfolio State
   const [viewMode, setViewMode] = useState<VEAppViewMode>('dashboard');
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [includeTrashed, setIncludeTrashed] = useState(false);
   const [projects, setProjects] = useState<VEProjectRecord[]>([]);
+  const [trashCount, setTrashCount] = useState(0);
   const [quotaStatus, setQuotaStatus] = useState<VEQuotaStatus | null>(null);
   const [loadingPortfolio, setLoadingPortfolio] = useState(false);
 
@@ -96,6 +98,9 @@ export const ValueEngineeringModule: React.FC = () => {
   const [preferredWorkshopType, setPreferredWorkshopType] = useState<VEWorkshopType>('WS-01');
   const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
   const [archivingProject, setArchivingProject] = useState(false);
+  const [trashingProjectId, setTrashingProjectId] = useState<string | null>(null);
+  const [restoringProjectId, setRestoringProjectId] = useState<string | null>(null);
+  const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
 
   // Modals & Feedback Banners
   const [createWizardOpen, setCreateWizardOpen] = useState(false);
@@ -110,6 +115,9 @@ export const ValueEngineeringModule: React.FC = () => {
     setVisibilityCtx(null);
     setVisibilityScopeState('my');
     setProjects([]);
+    setTrashCount(0);
+    setIncludeArchived(false);
+    setIncludeTrashed(false);
     setQuotaStatus(null);
     setActiveProjectDetail(null);
     setViewMode('dashboard');
@@ -238,15 +246,17 @@ export const ValueEngineeringModule: React.FC = () => {
   );
 
   const loadPortfolio = useCallback(
-    async (archivedOverride?: boolean) => {
+    async (archivedOverride?: boolean, trashedOverride?: boolean) => {
       if (!isWorkspacePermitted || !authorizedUserId) return;
       const shouldIncludeArchived = archivedOverride ?? includeArchived;
+      const shouldIncludeTrashed = trashedOverride ?? includeTrashed;
       setLoadingPortfolio(true);
       setErrorMessage(null);
       try {
-        const [projectList, quota] = await Promise.all([
-          valueEngineeringService.listProjects({
+        const [portfolioRes, quota] = await Promise.all([
+          valueEngineeringService.listPortfolioProjects({
             includeArchived: shouldIncludeArchived,
+            includeTrashed: shouldIncludeTrashed,
             expectedUserId: authorizedUserId,
             organizationId: org?.id ?? null
           }),
@@ -255,7 +265,8 @@ export const ValueEngineeringModule: React.FC = () => {
             organizationId: org?.id ?? null
           })
         ]);
-        setProjects(projectList);
+        setProjects(portfolioRes.projects);
+        setTrashCount(portfolioRes.trash_count);
         setQuotaStatus(quota);
       } catch (err: any) {
         setErrorMessage(err?.message || 'Unable to load Value Engineering projects.');
@@ -263,7 +274,7 @@ export const ValueEngineeringModule: React.FC = () => {
         setLoadingPortfolio(false);
       }
     },
-    [isWorkspacePermitted, authorizedUserId, includeArchived, org?.id]
+    [isWorkspacePermitted, authorizedUserId, includeArchived, includeTrashed, org?.id]
   );
 
   useEffect(() => {
@@ -293,13 +304,14 @@ export const ValueEngineeringModule: React.FC = () => {
 
   const refreshActiveProject = async () => {
     if (!activeProjectDetail || !authorizedUserId) return;
-    const [detail, projectList, quota] = await Promise.all([
+    const [detail, portfolioRes, quota] = await Promise.all([
       valueEngineeringService.getProject(activeProjectDetail.project.id, {
         expectedUserId: authorizedUserId,
         organizationId: org?.id ?? null
       }),
-      valueEngineeringService.listProjects({
+      valueEngineeringService.listPortfolioProjects({
         includeArchived,
+        includeTrashed,
         expectedUserId: authorizedUserId,
         organizationId: org?.id ?? null
       }),
@@ -309,7 +321,8 @@ export const ValueEngineeringModule: React.FC = () => {
       })
     ]);
     setActiveProjectDetail(detail);
-    setProjects(projectList);
+    setProjects(portfolioRes.projects);
+    setTrashCount(portfolioRes.trash_count);
     setQuotaStatus(quota);
   };
 
@@ -341,6 +354,74 @@ export const ValueEngineeringModule: React.FC = () => {
       setErrorMessage(err?.message || 'Unable to update project archive state.');
     } finally {
       setArchivingProject(false);
+    }
+  };
+
+  const handleTrashProject = async (targetProject: VEProjectRecord) => {
+    if (!authorizedUserId) return;
+    setTrashingProjectId(targetProject.id);
+    setErrorMessage(null);
+    try {
+      await valueEngineeringService.trashProject(targetProject.id, {
+        expectedUserId: authorizedUserId,
+        organizationId: org?.id ?? null
+      });
+      setStatusNotice(`Moved "${targetProject.project_name}" to Trash.`);
+      if (activeProjectDetail?.project.id === targetProject.id) {
+        setActiveProjectDetail(null);
+        setViewMode('projects');
+      }
+      await loadPortfolio(includeArchived, includeTrashed);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to move Value Engineering project to Trash.');
+    } finally {
+      setTrashingProjectId(null);
+    }
+  };
+
+  const handleRestoreProject = async (targetProject: VEProjectRecord) => {
+    if (!authorizedUserId) return;
+    setRestoringProjectId(targetProject.id);
+    setErrorMessage(null);
+    try {
+      await valueEngineeringService.restoreProject(targetProject.id, {
+        expectedUserId: authorizedUserId,
+        organizationId: org?.id ?? null
+      });
+      const isArchived = Boolean(targetProject.archived_at) || targetProject.workflow_status === 'archived';
+      setStatusNotice(
+        isArchived
+          ? `Restored "${targetProject.project_name}" to Archived VE projects.`
+          : `Restored "${targetProject.project_name}" to Active VE projects.`
+      );
+      await loadPortfolio(includeArchived, includeTrashed);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to restore Value Engineering project from Trash.');
+    } finally {
+      setRestoringProjectId(null);
+    }
+  };
+
+  const handleDeleteProject = async (targetProject: VEProjectRecord) => {
+    if (!authorizedUserId) return;
+    setDeletingProjectId(targetProject.id);
+    setErrorMessage(null);
+    try {
+      await valueEngineeringService.deleteProject(targetProject.id, {
+        expectedUserId: authorizedUserId,
+        organizationId: org?.id ?? null
+      });
+      setStatusNotice(`Permanently deleted "${targetProject.project_name}".`);
+      if (activeProjectDetail?.project.id === targetProject.id) {
+        setActiveProjectDetail(null);
+        setViewMode('projects');
+      }
+      await loadPortfolio(includeArchived, includeTrashed);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to permanently delete Value Engineering project.');
+      throw err;
+    } finally {
+      setDeletingProjectId(null);
     }
   };
 
@@ -496,14 +577,18 @@ export const ValueEngineeringModule: React.FC = () => {
 
       {!activeProjectDetail ? (
         <VEProjectDashboard
+          key={`${authorizedUserId}:${org?.id || 'personal'}`}
           viewMode={viewMode}
           projects={projects}
           loading={loadingPortfolio}
           quotaStatus={quotaStatus}
+          trashCount={trashCount}
           includeArchived={includeArchived}
-          onToggleIncludeArchived={(next) => {
-            setIncludeArchived(next);
-            loadPortfolio(next);
+          includeTrashed={includeTrashed}
+          onChangePortfolioFilter={(nextArchived, nextTrashed) => {
+            setIncludeArchived(nextArchived);
+            setIncludeTrashed(nextTrashed);
+            loadPortfolio(nextArchived, nextTrashed);
           }}
           onOpenProject={(id) => openProject(id, 'overview')}
           onOpenCreateWizard={(mode) => {
@@ -511,6 +596,12 @@ export const ValueEngineeringModule: React.FC = () => {
             setCreateWizardOpen(true);
           }}
           onArchiveToggle={handleToggleArchiveProject}
+          onTrashProject={handleTrashProject}
+          onRestoreProject={handleRestoreProject}
+          onDeleteProject={handleDeleteProject}
+          trashingProjectId={trashingProjectId}
+          restoringProjectId={restoringProjectId}
+          deletingProjectId={deletingProjectId}
           openingProjectId={openingProjectId}
         />
       ) : (

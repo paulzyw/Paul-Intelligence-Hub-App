@@ -10,8 +10,8 @@ interface Message {
   content: string;
 }
 
-export function ChatAssistant() {
-  const [isOpen, setIsOpen] = useState(false);
+export function ChatAssistant({ defaultOpen = false }: { defaultOpen?: boolean } = {}) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<Message[]>([
     { role: 'assistant', content: 'Hello! I am Paul\'s Smart Assistant. How can I help you today?' }

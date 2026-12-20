@@ -345,7 +345,7 @@ export function computeClientFinancialPreview(params: {
   };
 }
 
-export const VE_EVIDENCE_MAX_BYTES = 20 * 1024 * 1024;
+export const VE_EVIDENCE_MAX_BYTES = 2 * 1024 * 1024;
 export const VE_EVIDENCE_ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
   'text/plain',
@@ -1007,17 +1007,39 @@ export const valueEngineeringService = {
     return invokeValueEngineering<VEQuotaStatus>('get_quota_status', {}, options);
   },
 
+  async listPortfolioProjects(options?: {
+    includeArchived?: boolean;
+    includeTrashed?: boolean;
+    expectedUserId?: string | null;
+    organizationId?: string | null;
+  }): Promise<{ projects: VEProjectRecord[]; trash_count: number }> {
+    const res = await invokeValueEngineering<{
+      projects: VEProjectRecord[];
+      trash_count?: number;
+    }>(
+      'list_projects',
+      {
+        include_archived: Boolean(options?.includeArchived),
+        include_trashed: Boolean(options?.includeTrashed)
+      },
+      options
+    );
+    const projects = res.projects || [];
+    const fallbackTrashCount = projects.filter((p) => Boolean(p.deleted_at)).length;
+    return {
+      projects,
+      trash_count: typeof res.trash_count === 'number' ? res.trash_count : fallbackTrashCount
+    };
+  },
+
   async listProjects(options?: {
     includeArchived?: boolean;
+    includeTrashed?: boolean;
     expectedUserId?: string | null;
     organizationId?: string | null;
   }): Promise<VEProjectRecord[]> {
-    const res = await invokeValueEngineering<{ projects: VEProjectRecord[] }>(
-      'list_projects',
-      { include_archived: Boolean(options?.includeArchived) },
-      options
-    );
-    return res.projects || [];
+    const res = await this.listPortfolioProjects(options);
+    return res.projects;
   },
 
   async getProject(
@@ -1119,6 +1141,41 @@ export const valueEngineeringService = {
       options
     );
     return res.project;
+  },
+
+  async trashProject(
+    projectId: string,
+    options?: { expectedUserId?: string | null; organizationId?: string | null }
+  ): Promise<VEProjectRecord> {
+    const res = await invokeValueEngineering<{ project: VEProjectRecord }>(
+      'trash_project',
+      { ve_project_id: projectId },
+      options
+    );
+    return res.project;
+  },
+
+  async restoreProject(
+    projectId: string,
+    options?: { expectedUserId?: string | null; organizationId?: string | null }
+  ): Promise<VEProjectRecord> {
+    const res = await invokeValueEngineering<{ project: VEProjectRecord }>(
+      'restore_project',
+      { ve_project_id: projectId },
+      options
+    );
+    return res.project;
+  },
+
+  async deleteProject(
+    projectId: string,
+    options?: { expectedUserId?: string | null; organizationId?: string | null }
+  ): Promise<{ deleted: boolean; ve_project_id: string }> {
+    return invokeValueEngineering<{ deleted: boolean; ve_project_id: string }>(
+      'delete_project',
+      { ve_project_id: projectId },
+      options
+    );
   },
 
   async linkOpportunity(
@@ -1297,7 +1354,7 @@ export const valueEngineeringService = {
     if (file.size <= 0 || file.size > VE_EVIDENCE_MAX_BYTES) {
       throw new VEClientError(
         'VE_VALIDATION_ERROR',
-        'File size must be between 1 byte and 20 MB.'
+        'File size must be between 1 byte and 2 MB.'
       );
     }
 

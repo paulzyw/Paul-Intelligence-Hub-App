@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FileText,
   Link2,
@@ -131,8 +132,9 @@ export const VEEvidenceAttachModal: React.FC<VEEvidenceAttachModalProps> = ({
       return;
     }
     if (file.size <= 0 || file.size > VE_EVIDENCE_MAX_BYTES) {
-      setLocalError('Evidence file must be 20 MB or smaller.');
+      setLocalError('Evidence file must be 2 MB or smaller.');
       setSelectedFile(null);
+      e.target.value = '';
       return;
     }
     setSelectedFile(file);
@@ -145,6 +147,12 @@ export const VEEvidenceAttachModal: React.FC<VEEvidenceAttachModalProps> = ({
     e.preventDefault();
     if (!evidenceName.trim()) {
       setLocalError('Evidence title is required.');
+      return;
+    }
+    if (!selectedFile && !evidenceDescription.trim()) {
+      setLocalError(
+        'Provide either a written note/description (with any relevant references) or upload a supporting file.'
+      );
       return;
     }
     setSubmitting(true);
@@ -238,18 +246,18 @@ export const VEEvidenceAttachModal: React.FC<VEEvidenceAttachModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+  const modalContent = (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="ve-attach-evidence-title"
-        className="w-full max-w-2xl rounded-2xl border border-border bg-bg-surface shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="w-full max-w-2xl rounded-2xl border border-border bg-bg-surface shadow-2xl overflow-hidden flex flex-col max-h-[90vh] my-auto"
       >
         <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h2 id="ve-attach-evidence-title" className="text-base font-bold text-text-primary">
-              Attach Project Evidence
+              Project Evidence
             </h2>
             <p className="text-xs text-text-secondary mt-0.5 truncate">
               Linking to: <span className="text-text-primary font-medium">{targetLabel}</span>
@@ -416,20 +424,23 @@ export const VEEvidenceAttachModal: React.FC<VEEvidenceAttachModalProps> = ({
 
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-text-primary mb-1">
-                    Summary / Notes
+                    Summary / Notes <span className="font-normal text-text-secondary">(alternative to file upload)</span>
                   </label>
                   <textarea
                     rows={3}
                     value={evidenceDescription}
                     onChange={(e) => setEvidenceDescription(e.target.value)}
-                    placeholder="Summarize the key observation, metric, or capability fact contained in this artifact."
+                    placeholder="Write your evidence note, key observation, metric, or capability fact, and include any references above or here."
                     className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs text-text-primary focus:outline-none focus:border-accent"
                   />
+                  <p className="mt-1 text-[11px] text-text-secondary">
+                    Provide either a written note with source references, an uploaded supporting file, or both.
+                  </p>
                 </div>
 
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-text-primary mb-1">
-                    Upload Supporting File (Private Encrypted Bucket · Max 20 MB)
+                    Upload Supporting File (Optional · Private Encrypted Bucket · Max 2 MB)
                   </label>
                   <label className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-dashed border-border bg-bg-primary/60 hover:border-accent/60 transition-colors cursor-pointer text-xs">
                     <span className="inline-flex items-center gap-2 text-text-secondary truncate">
@@ -528,10 +539,12 @@ export const VEEvidenceAttachModal: React.FC<VEEvidenceAttachModalProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
           >
             {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <span>{tab === 'create' ? 'Save & Attach Evidence' : 'Link Evidence'}</span>
+            <span>{tab === 'create' ? 'Save Evidence' : 'Link Evidence'}</span>
           </button>
         </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

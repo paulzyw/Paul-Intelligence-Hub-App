@@ -68,6 +68,7 @@ function createMockSupabaseClient(
     canViewProject?: (userId: string | null, projectId: string) => boolean;
     quotaLimitByOrg?: Record<string, number>;
     geminiCalls?: Array<Record<string, any>>;
+    simulateMissingDeletedColumns?: boolean;
   }
 ) {
   const ensureTable = (t: string) => {
@@ -118,6 +119,20 @@ function createMockSupabaseClient(
         return { data: items, error: null };
       }
       if (op === 'update') {
+        if (
+          options.simulateMissingDeletedColumns &&
+          table === 've_projects' &&
+          payload &&
+          ('deleted_at' in payload || 'deleted_by' in payload)
+        ) {
+          return {
+            data: null,
+            error: {
+              code: 'PGRST204',
+              message: "Could not find the 'deleted_at' column of 've_projects' in the schema cache",
+            },
+          };
+        }
         const matched = rows.filter((r) => filters.every((fn) => fn(r)));
         for (const row of matched) {
           Object.assign(row, payload);
@@ -258,6 +273,7 @@ function loadVeEdgeHandler(options: {
   canEditProject?: (userId: string | null, projectId: string) => boolean;
   quotaLimitByOrg?: Record<string, number>;
   geminiCalls?: Array<Record<string, any>>;
+  simulateMissingDeletedColumns?: boolean;
 }) {
   const buildResult = esbuild.buildSync({
     entryPoints: [EDGE_FN_PATH],
@@ -708,3 +724,510 @@ test('Edge Function Lifecycle: creates project (14 steps + 6 workshops + v1 snap
   assert.equal(geminiCalls[0].p_engine, 'value_engineering');
   assert.equal(geminiCalls[0].p_model, 'gemini-3.1-flash-lite');
 });
+
+test('Project updated_at sync: child mutations/AI runs refresh ve_projects.updated_at and list_projects/get_project surface latest child activity', async () => {
+  const orgA = crypto.randomUUID();
+  const userA = crypto.randomUUID();
+  const memberA = crypto.randomUUID();
+  const unitA = crypto.randomUUID();
+  const proj1 = crypto.randomUUID();
+  const proj2 = crypto.randomUUID();
+
+  const createdOld = '2026-01-10T00:00:00.000Z';
+  const createdMid = '2026-01-15T00:00:00.000Z';
+  const childNewer = '2026-06-20T12:34:56.000Z';
+
+  const db: Record<string, Row[]> = {
+    ve_projects: [
+      {
+        id: proj1,
+        org_id: orgA,
+        owner_membership_id: memberA,
+        organizational_unit_id: unitA,
+        project_name: 'Legacy Project With Newer Child',
+        customer_organization_name: 'Customer One',
+        customer_business_segment_id: 'not_yet_determined',
+        solution_engagement_motion_id: 'not_yet_determined',
+        customer_growth_motion_id: 'not_yet_determined',
+        primary_solution_category_id: 'not_yet_determined',
+        classification_status: 'complete',
+        workflow_status: 'in_progress',
+        current_phase: 'PHASE_1',
+        project_health: 'on_track',
+        archived_at: null,
+        created_by: userA,
+        updated_by: userA,
+        created_at: createdOld,
+        updated_at: createdOld,
+      },
+      {
+        id: proj2,
+        org_id: orgA,
+        owner_membership_id: memberA,
+        organizational_unit_id: unitA,
+        project_name: 'Newer Project With No Child Edits',
+        customer_organization_name: 'Customer Two',
+        customer_business_segment_id: 'not_yet_determined',
+        solution_engagement_motion_id: 'not_yet_determined',
+        customer_growth_motion_id: 'not_yet_determined',
+        primary_solution_category_id: 'not_yet_determined',
+        classification_status: 'complete',
+        workflow_status: 'in_progress',
+        current_phase: 'PHASE_1',
+        project_health: 'on_track',
+        archived_at: null,
+        created_by: userA,
+        updated_by: userA,
+        created_at: createdMid,
+        updated_at: createdMid,
+      },
+    ],
+    ve_business_problems: [
+      {
+        id: crypto.randomUUID(),
+        org_id: orgA,
+        ve_project_id: proj1,
+        problem_title: 'Manual triage delay',
+        created_at: childNewer,
+        updated_at: childNewer,
+      },
+    ],
+  };
+
+  const handler = loadVeEdgeHandler({
+    db,
+    authUsers: { 'tok-a': { id: userA, email: 'a@example.com' } },
+    authorizedByUser: {
+      [userA]: {
+        authorized: true,
+        org_id: orgA,
+        membership_id: memberA,
+        organizational_unit_id: unitA,
+        organization_type: 'Enterprise',
+      },
+    },
+    geminiResponseText: JSON.stringify({
+      analysis_summary: 'Customer operates regional operations under modernization pressure.',
+      customer_context: {
+        business_segment_id: 'not_yet_determined',
+        business_context: 'Customer context analysis.',
+        operating_characteristics: ['Regional ops'],
+        relevant_business_processes: ['Core ops'],
+      },
+      revenue_motion_context: {
+        solution_engagement_motion_id: 'not_yet_determined',
+        customer_growth_motion_id: 'not_yet_determined',
+        interpretation: 'Standard evaluation motion.',
+      },
+      solution_context: {
+        solution_category_id: 'not_yet_determined',
+        actual_proposed_solution: 'Proposed platform',
+        documented_capabilities: [],
+        unverified_capability_claims: [],
+        missing_solution_information: [],
+      },
+      discovery_priorities: ['Validate KPI baseline'],
+      classification_inconsistencies: [],
+      information_gaps: [],
+      evidence_references: [],
+      confidence: 'medium',
+      recommended_actions: ['Complete WS-01'],
+      user_confirmation_required: true,
+    }),
+    canEditProject: (uid, pid) => uid === userA && (pid === proj1 || pid === proj2),
+    canViewProject: (uid, pid) => uid === userA && (pid === proj1 || pid === proj2),
+  });
+
+  // 1. list_projects surfaces childNewer for proj1, sorts proj1 before proj2, and does NOT mutate ve_projects row
+  const listRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'list_projects' }),
+    })
+  );
+  assert.equal(listRes.status, 200);
+  const listJson = await listRes.json();
+  assert.equal(listJson.data.projects[0].id, proj1);
+  assert.equal(listJson.data.projects[0].updated_at, childNewer);
+  assert.equal(listJson.data.projects[1].id, proj2);
+  assert.equal(listJson.data.projects[1].updated_at, createdMid);
+  assert.equal(db.ve_projects.find((p) => p.id === proj2)!.updated_at, createdMid);
+
+  // 2. get_project surfaces childNewer for proj1 without mutating proj2
+  const getRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'get_project', ve_project_id: proj1 }),
+    })
+  );
+  const getJson = await getRes.json();
+  assert.equal(getRes.status, 200, JSON.stringify(getJson));
+  assert.equal(getJson.data.project.updated_at, childNewer);
+  assert.equal(db.ve_projects.find((p) => p.id === proj1)!.updated_at, createdOld);
+
+  // 3. Unauthorized mutation (401) does NOT bump ve_projects.updated_at
+  const unauthRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'upsert_solution_profile',
+        ve_project_id: proj2,
+        solution_name: 'Should Fail',
+      }),
+    })
+  );
+  assert.equal(unauthRes.status, 401);
+  assert.equal(db.ve_projects.find((p) => p.id === proj2)!.updated_at, createdMid);
+
+  // 4. Child mutation (upsert_solution_profile) DOES refresh ve_projects.updated_at on proj2
+  const mutateRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({
+        action: 'upsert_solution_profile',
+        ve_project_id: proj2,
+        solution_name: 'Updated Solution Name',
+      }),
+    })
+  );
+  assert.equal(mutateRes.status, 200);
+  const updatedProj2At = db.ve_projects.find((p) => p.id === proj2)!.updated_at;
+  assert.ok(Date.parse(updatedProj2At) > Date.parse(createdMid), 'expected proj2 updated_at to advance after child mutation');
+
+  // 5. AI run (run_ai_context_analysis) refreshes ve_projects.updated_at on proj1
+  const beforeAiMs = Date.parse(db.ve_projects.find((p) => p.id === proj1)!.updated_at);
+  const aiRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'run_ai_context_analysis', ve_project_id: proj1 }),
+    })
+  );
+  const aiJson = await aiRes.json();
+  assert.equal(aiRes.status, 200, JSON.stringify(aiJson));
+  const afterAiMs = Date.parse(db.ve_projects.find((p) => p.id === proj1)!.updated_at);
+  assert.ok(afterAiMs > beforeAiMs, 'expected proj1 updated_at to advance after AI run');
+});
+
+test('delete_project: rejects unauthenticated (401) and cross-org (404), deletes active and archived projects with RESTRICT children cleanly', async () => {
+  const orgA = crypto.randomUUID();
+  const orgB = crypto.randomUUID();
+  const userA = crypto.randomUUID();
+  const userB = crypto.randomUUID();
+  const activeProj = crypto.randomUUID();
+  const archivedProj = crypto.randomUUID();
+  const bcId = crypto.randomUUID();
+  const bcVerId = crypto.randomUUID();
+
+  const db: Record<string, Row[]> = {
+    ve_projects: [
+      {
+        id: activeProj,
+        org_id: orgA,
+        project_name: 'Active Delete Target',
+        customer_organization_name: 'Customer A',
+        workflow_status: 'in_progress',
+        archived_at: null,
+        current_context_version_id: null,
+        created_by: userA,
+        updated_by: userA,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: archivedProj,
+        org_id: orgA,
+        project_name: 'Archived Delete Target',
+        customer_organization_name: 'Customer B',
+        workflow_status: 'archived',
+        archived_at: new Date().toISOString(),
+        current_context_version_id: null,
+        created_by: userA,
+        updated_by: userA,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ],
+    ve_business_cases: [{ id: bcId, org_id: orgA, ve_project_id: archivedProj }],
+    ve_business_case_versions: [{ id: bcVerId, org_id: orgA, ve_project_id: archivedProj, business_case_id: bcId }],
+  };
+
+  const handler = loadVeEdgeHandler({
+    db,
+    authUsers: {
+      'tok-a': { id: userA, email: 'a@example.com' },
+      'tok-b': { id: userB, email: 'b@example.com' },
+    },
+    authorizedByUser: {
+      [userA]: { authorized: true, org_id: orgA, membership_id: 'm-a', organizational_unit_id: 'u-a', organization_type: 'Enterprise' },
+      [userB]: { authorized: true, org_id: orgB, membership_id: 'm-b', organizational_unit_id: 'u-b', organization_type: 'Enterprise' },
+    },
+    canEditProject: (uid, pid) => {
+      const p = (db.ve_projects || []).find((r) => r.id === pid);
+      if (!p) return false;
+      return (uid === userA && p.org_id === orgA) || (uid === userB && p.org_id === orgB);
+    },
+    canViewProject: (uid, pid) => {
+      const p = (db.ve_projects || []).find((r) => r.id === pid);
+      if (!p) return false;
+      return (uid === userA && p.org_id === orgA) || (uid === userB && p.org_id === orgB);
+    },
+  });
+
+  // Unauthenticated caller rejected
+  const unauthRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_project', ve_project_id: activeProj }),
+    })
+  );
+  assert.equal(unauthRes.status, 401);
+  assert.equal(db.ve_projects.length, 2);
+
+  // Cross-org caller rejected without deleting
+  const crossOrgRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-b' },
+      body: JSON.stringify({ action: 'delete_project', ve_project_id: activeProj }),
+    })
+  );
+  assert.equal(crossOrgRes.status, 404);
+  assert.equal(db.ve_projects.length, 2);
+
+  // Owner deletes active project
+  const delActiveRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'delete_project', ve_project_id: activeProj }),
+    })
+  );
+  assert.equal(delActiveRes.status, 200);
+  assert.equal(db.ve_projects.some((p) => p.id === activeProj), false);
+
+  // Owner deletes archived project along with RESTRICT-referenced business case + version
+  const delArchivedRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'delete_project', ve_project_id: archivedProj }),
+    })
+  );
+  assert.equal(delArchivedRes.status, 200);
+  assert.equal(db.ve_projects.length, 0);
+  assert.equal(db.ve_business_cases.length, 0);
+  assert.equal(db.ve_business_case_versions.length, 0);
+});
+
+test('trash_project and restore_project: enforces auth/org isolation, preserves active vs archived status, supports schema fallback, and allows permanent delete from Trash', async () => {
+  const orgA = crypto.randomUUID();
+  const orgB = crypto.randomUUID();
+  const userA = crypto.randomUUID();
+  const userB = crypto.randomUUID();
+  const activeProj = crypto.randomUUID();
+  const archivedProj = crypto.randomUUID();
+
+  const db: Record<string, Row[]> = {
+    ve_projects: [
+      {
+        id: activeProj,
+        org_id: orgA,
+        project_name: 'Active Trash Candidate',
+        customer_organization_name: 'Customer Alpha',
+        workflow_status: 'in_progress',
+        archived_at: null,
+        archived_by: null,
+        current_context_version_id: null,
+        opportunity_context: {},
+        created_by: userA,
+        updated_by: userA,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: archivedProj,
+        org_id: orgA,
+        project_name: 'Archived Trash Candidate',
+        customer_organization_name: 'Customer Beta',
+        workflow_status: 'archived',
+        archived_at: '2026-12-01T00:00:00.000Z',
+        archived_by: userA,
+        current_context_version_id: null,
+        opportunity_context: {},
+        created_by: userA,
+        updated_by: userA,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ],
+  };
+
+  const handler = loadVeEdgeHandler({
+    db,
+    simulateMissingDeletedColumns: true,
+    authUsers: {
+      'tok-a': { id: userA, email: 'a@example.com' },
+      'tok-b': { id: userB, email: 'b@example.com' },
+    },
+    authorizedByUser: {
+      [userA]: { authorized: true, org_id: orgA, membership_id: 'm-a', organizational_unit_id: 'u-a', organization_type: 'Enterprise' },
+      [userB]: { authorized: true, org_id: orgB, membership_id: 'm-b', organizational_unit_id: 'u-b', organization_type: 'Enterprise' },
+    },
+    canEditProject: (uid, pid) => {
+      const p = (db.ve_projects || []).find((r) => r.id === pid);
+      if (!p) return false;
+      return (uid === userA && p.org_id === orgA) || (uid === userB && p.org_id === orgB);
+    },
+    canViewProject: (uid, pid) => {
+      const p = (db.ve_projects || []).find((r) => r.id === pid);
+      if (!p) return false;
+      return (uid === userA && p.org_id === orgA) || (uid === userB && p.org_id === orgB);
+    },
+  });
+
+  // 1. Unauthenticated / cross-org trash & restore blocked
+  const unauthTrash = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'trash_project', ve_project_id: activeProj }),
+    })
+  );
+  assert.equal(unauthTrash.status, 401);
+
+  const crossOrgTrash = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-b' },
+      body: JSON.stringify({ action: 'trash_project', ve_project_id: activeProj }),
+    })
+  );
+  assert.equal(crossOrgTrash.status, 404);
+
+  // 2. Owner trashes both active and archived projects (exercising missing deleted_at fallback)
+  const trashActiveRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'trash_project', ve_project_id: activeProj }),
+    })
+  );
+  assert.equal(trashActiveRes.status, 200);
+  const trashActiveJson = await trashActiveRes.json();
+  assert.ok(trashActiveJson.data.project.deleted_at);
+  assert.equal(trashActiveJson.data.project.workflow_status, 'in_progress');
+
+  const trashArchivedRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'trash_project', ve_project_id: archivedProj }),
+    })
+  );
+  assert.equal(trashArchivedRes.status, 200);
+  const trashArchivedJson = await trashArchivedRes.json();
+  assert.ok(trashArchivedJson.data.project.deleted_at);
+  assert.equal(trashArchivedJson.data.project.workflow_status, 'archived');
+  assert.equal(trashArchivedJson.data.project.archived_at, '2026-12-01T00:00:00.000Z');
+
+  // 3. list_projects hides trashed rows by default while reporting accurate trash_count
+  const listDefaultRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'list_projects', include_archived: true, include_trashed: false }),
+    })
+  );
+  assert.equal(listDefaultRes.status, 200);
+  const listDefaultJson = await listDefaultRes.json();
+  assert.equal(listDefaultJson.data.projects.length, 0);
+  assert.equal(listDefaultJson.data.trash_count, 2);
+
+  // 4. list_projects with include_trashed: true returns both trashed projects
+  const listTrashRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'list_projects', include_archived: true, include_trashed: true }),
+    })
+  );
+  assert.equal(listTrashRes.status, 200);
+  const listTrashJson = await listTrashRes.json();
+  assert.equal(listTrashJson.data.projects.length, 2);
+  assert.equal(listTrashJson.data.trash_count, 2);
+
+  // 5. Cross-org restore blocked
+  const crossOrgRestore = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-b' },
+      body: JSON.stringify({ action: 'restore_project', ve_project_id: archivedProj }),
+    })
+  );
+  assert.equal(crossOrgRestore.status, 404);
+
+  // 6. Owner restores archived project -> retains archived status and leaves activeProj in Trash
+  const restoreArchivedRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'restore_project', ve_project_id: archivedProj }),
+    })
+  );
+  assert.equal(restoreArchivedRes.status, 200);
+  const restoreArchivedJson = await restoreArchivedRes.json();
+  assert.equal(restoreArchivedJson.data.project.deleted_at, null);
+  assert.equal(restoreArchivedJson.data.project.workflow_status, 'archived');
+  assert.equal(restoreArchivedJson.data.project.archived_at, '2026-12-01T00:00:00.000Z');
+
+  // 7. Restore active project -> returns cleanly with trash_count = 0
+  const restoreActiveRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'restore_project', ve_project_id: activeProj }),
+    })
+  );
+  assert.equal(restoreActiveRes.status, 200);
+  const restoreActiveJson = await restoreActiveRes.json();
+  assert.equal(restoreActiveJson.data.project.deleted_at, null);
+  assert.equal(restoreActiveJson.data.project.workflow_status, 'in_progress');
+
+  const listAfterRestoreRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'list_projects', include_archived: true, include_trashed: false }),
+    })
+  );
+  const listAfterRestoreJson = await listAfterRestoreRes.json();
+  assert.equal(listAfterRestoreJson.data.projects.length, 2);
+  assert.equal(listAfterRestoreJson.data.trash_count, 0);
+
+  // 8. Trash again then permanently delete from Trash
+  await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'trash_project', ve_project_id: activeProj }),
+    })
+  );
+  const permDeleteRes = await handler(
+    new Request('https://edge.local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-a' },
+      body: JSON.stringify({ action: 'delete_project', ve_project_id: activeProj }),
+    })
+  );
+  assert.equal(permDeleteRes.status, 200);
+  assert.equal(db.ve_projects.some((p) => p.id === activeProj), false);
+});
+
+
+

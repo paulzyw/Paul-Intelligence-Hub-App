@@ -56,6 +56,8 @@ export interface VEProjectRecord {
   project_health: VEProjectHealth;
   archived_at: string | null;
   archived_by: string | null;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
   created_at: string;
   updated_at: string;
   summary_counts?: VEProjectSummaryCounts;

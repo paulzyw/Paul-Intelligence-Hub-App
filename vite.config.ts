@@ -30,7 +30,6 @@ export default defineConfig(({ mode }) => {
         'react-dom/client',
         'react-router-dom',
         'motion/react',
-        'framer-motion',
         'lucide-react',
         '@supabase/supabase-js',
         'ogl',

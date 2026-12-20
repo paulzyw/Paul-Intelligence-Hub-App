@@ -400,7 +400,7 @@ export const VESolutionDefinitionView: React.FC<VESolutionDefinitionViewProps> =
                     value={solutionDescription}
                     onChange={(e) => setSolutionDescription(e.target.value)}
                     placeholder="Describe the concrete modules, data integrations, and operational boundary of the proposed solution."
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary focus:outline-none focus:border-accent custom-scrollbar-vertical"
                   />
                 </div>
 
@@ -413,7 +413,7 @@ export const VESolutionDefinitionView: React.FC<VESolutionDefinitionViewProps> =
                     value={operationalImprovementsText}
                     onChange={(e) => setOperationalImprovementsText(e.target.value)}
                     placeholder="e.g., Earlier anomaly identification&#10;Automated workflow routing"
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary focus:outline-none focus:border-accent custom-scrollbar-vertical"
                   />
                 </div>
 
@@ -426,7 +426,7 @@ export const VESolutionDefinitionView: React.FC<VESolutionDefinitionViewProps> =
                     value={businessBenefitsText}
                     onChange={(e) => setBusinessBenefitsText(e.target.value)}
                     placeholder="e.g., Cycle-time risk avoidance&#10;Manual coordination effort savings"
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-bg-primary text-text-primary focus:outline-none focus:border-accent custom-scrollbar-vertical"
                   />
                 </div>
 

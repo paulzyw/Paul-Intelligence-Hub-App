@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X, LogOut, Settings, Shield, Key, Eye, EyeOff, AlertCircle, CheckCircle2, Loader2, ChevronDown } from 'lucide-react';
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
 import { ThemeToggle } from './ThemeToggle';
@@ -8,12 +8,13 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../lib/supabase';
 import { getRevOSRoleDisplayLabel } from '../lib/roleLabels';
-import { AboutDropdown } from './AboutDropdown';
-import { ProductDropdown } from './ProductDropdown';
-import { SolutionsDropdown } from './SolutionsDropdown';
-import { ResourcesDropdown } from './ResourcesDropdown';
 import { FeatureGate, useFeatureAccess } from '../apps/revos/components/FeatureGate';
 import { BackendUserAvatar } from '../apps/revos/components/BackendUserAvatar';
+
+const AboutDropdown = lazy(() => import('./AboutDropdown').then((m) => ({ default: m.AboutDropdown })));
+const ProductDropdown = lazy(() => import('./ProductDropdown').then((m) => ({ default: m.ProductDropdown })));
+const SolutionsDropdown = lazy(() => import('./SolutionsDropdown').then((m) => ({ default: m.SolutionsDropdown })));
+const ResourcesDropdown = lazy(() => import('./ResourcesDropdown').then((m) => ({ default: m.ResourcesDropdown })));
 
 import apprevosLogoDark from '../../my_asset/apprevos_logo_dark.svg';
 import apprevosLogoLight from '../../my_asset/apprevos_logo_light.svg';
@@ -27,6 +28,31 @@ export function Navbar() {
   const [isProductDropdownOpen, setIsProductDropdownOpen] = useState(false);
   const [isSolutionsDropdownOpen, setIsSolutionsDropdownOpen] = useState(false);
   const [isResourcesDropdownOpen, setIsResourcesDropdownOpen] = useState(false);
+  const [loadedDropdowns, setLoadedDropdowns] = useState({
+    product: false,
+    solutions: false,
+    resources: false,
+    about: false,
+  });
+
+  useEffect(() => {
+    setLoadedDropdowns((prev) => {
+      if (
+        (!isProductDropdownOpen || prev.product) &&
+        (!isSolutionsDropdownOpen || prev.solutions) &&
+        (!isResourcesDropdownOpen || prev.resources) &&
+        (!isAboutDropdownOpen || prev.about)
+      ) {
+        return prev;
+      }
+      return {
+        product: prev.product || isProductDropdownOpen,
+        solutions: prev.solutions || isSolutionsDropdownOpen,
+        resources: prev.resources || isResourcesDropdownOpen,
+        about: prev.about || isAboutDropdownOpen,
+      };
+    });
+  }, [isProductDropdownOpen, isSolutionsDropdownOpen, isResourcesDropdownOpen, isAboutDropdownOpen]);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const mobileUserMenuRef = useRef<HTMLDivElement>(null);
   const mobileUserButtonRef = useRef<HTMLButtonElement>(null);
@@ -448,34 +474,50 @@ export function Navbar() {
 
       {/* PRODUCT DROPDOWN COMPONENT */}
       <div ref={productDropdownContainerRef}>
-        <ProductDropdown 
-          isOpen={isProductDropdownOpen} 
-          onClose={() => setIsProductDropdownOpen(false)} 
-        />
+        {(loadedDropdowns.product || isProductDropdownOpen) && (
+          <Suspense fallback={null}>
+            <ProductDropdown 
+              isOpen={isProductDropdownOpen} 
+              onClose={() => setIsProductDropdownOpen(false)} 
+            />
+          </Suspense>
+        )}
       </div>
 
       {/* SOLUTIONS DROPDOWN COMPONENT */}
       <div ref={solutionsDropdownContainerRef}>
-        <SolutionsDropdown 
-          isOpen={isSolutionsDropdownOpen} 
-          onClose={() => setIsSolutionsDropdownOpen(false)} 
-        />
+        {(loadedDropdowns.solutions || isSolutionsDropdownOpen) && (
+          <Suspense fallback={null}>
+            <SolutionsDropdown 
+              isOpen={isSolutionsDropdownOpen} 
+              onClose={() => setIsSolutionsDropdownOpen(false)} 
+            />
+          </Suspense>
+        )}
       </div>
 
       {/* RESOURCES DROPDOWN COMPONENT */}
       <div ref={resourcesDropdownContainerRef}>
-        <ResourcesDropdown 
-          isOpen={isResourcesDropdownOpen} 
-          onClose={() => setIsResourcesDropdownOpen(false)} 
-        />
+        {(loadedDropdowns.resources || isResourcesDropdownOpen) && (
+          <Suspense fallback={null}>
+            <ResourcesDropdown 
+              isOpen={isResourcesDropdownOpen} 
+              onClose={() => setIsResourcesDropdownOpen(false)} 
+            />
+          </Suspense>
+        )}
       </div>
 
       {/* ABOUT DROPDOWN COMPONENT */}
       <div ref={aboutDropdownContainerRef}>
-        <AboutDropdown 
-          isOpen={isAboutDropdownOpen} 
-          onClose={() => setIsAboutDropdownOpen(false)} 
-        />
+        {(loadedDropdowns.about || isAboutDropdownOpen) && (
+          <Suspense fallback={null}>
+            <AboutDropdown 
+              isOpen={isAboutDropdownOpen} 
+              onClose={() => setIsAboutDropdownOpen(false)} 
+            />
+          </Suspense>
+        )}
       </div>
 
       {/* Mobile menu */}

@@ -881,4 +881,23 @@ test('Phase 4 Frontend helpers & workspace roadmap checks stay clean and fixture
     const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
     assert.equal(/ABC Pharmaceutical|Clinical Trial/i.test(content), false, `Found PDF fixture text in ${rel}`);
   }
+
+  const attachModalCode = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/value-engineering/components/VEEvidenceAttachModal.tsx'),
+    'utf8'
+  );
+  assert.ok(attachModalCode.includes('createPortal(modalContent, document.body)'));
+  assert.ok(attachModalCode.includes('Project Evidence'));
+  assert.equal(attachModalCode.includes('Attach Project Evidence'), false);
+  assert.ok(attachModalCode.includes("'Save Evidence'"));
+  assert.equal(attachModalCode.includes('Save & Attach Evidence'), false);
+  assert.ok(attachModalCode.includes('Max 2 MB'));
+  assert.ok(attachModalCode.includes('!selectedFile && !evidenceDescription.trim()'));
+  assert.equal(attachModalCode.includes('20 MB'), false);
+
+  const veServiceCode = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/value-engineering/services/valueEngineeringService.ts'),
+    'utf8'
+  );
+  assert.ok(veServiceCode.includes('VE_EVIDENCE_MAX_BYTES = 2 * 1024 * 1024'));
 });

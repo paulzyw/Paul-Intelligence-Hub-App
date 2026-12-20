@@ -1,15 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
-  ArrowRight,
   Briefcase,
   Calculator,
   FolderOpen,
   Link2,
+  Loader2,
   Plus,
-  Search
+  RotateCcw,
+  Search,
+  Trash2,
+  X
 } from 'lucide-react';
 import { getVEConfigurationService } from '../config';
 import type { VEAppViewMode, VEProjectRecord, VEQuotaStatus } from '../types';
@@ -25,11 +29,19 @@ export interface VEProjectDashboardProps {
   projects: VEProjectRecord[];
   loading: boolean;
   quotaStatus: VEQuotaStatus | null;
+  trashCount?: number;
   includeArchived: boolean;
-  onToggleIncludeArchived: (include: boolean) => void;
+  includeTrashed?: boolean;
+  onChangePortfolioFilter: (includeArchived: boolean, includeTrashed: boolean) => void;
   onOpenProject: (projectId: string) => void;
   onOpenCreateWizard: (prefillMode: 'blank' | 'opportunity') => void;
   onArchiveToggle: (project: VEProjectRecord) => void;
+  onTrashProject: (project: VEProjectRecord) => Promise<void> | void;
+  onRestoreProject: (project: VEProjectRecord) => Promise<void> | void;
+  onDeleteProject: (project: VEProjectRecord) => Promise<void> | void;
+  trashingProjectId?: string | null;
+  restoringProjectId?: string | null;
+  deletingProjectId?: string | null;
   openingProjectId: string | null;
 }
 
@@ -38,18 +50,38 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
   projects,
   loading,
   quotaStatus,
+  trashCount = 0,
   includeArchived,
-  onToggleIncludeArchived,
+  includeTrashed = false,
+  onChangePortfolioFilter,
   onOpenProject,
   onOpenCreateWizard,
   onArchiveToggle,
+  onTrashProject,
+  onRestoreProject,
+  onDeleteProject,
+  trashingProjectId = null,
+  restoringProjectId = null,
+  deletingProjectId = null,
   openingProjectId
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [phaseFilter, setPhaseFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<'active' | 'archived' | 'all'>(
-    includeArchived ? 'all' : 'active'
+  const [statusFilter, setStatusFilter] = useState<'active' | 'archived' | 'all' | 'trash'>(
+    includeTrashed ? 'trash' : includeArchived ? 'all' : 'active'
   );
+  const [pendingDeleteProject, setPendingDeleteProject] = useState<VEProjectRecord | null>(null);
+
+  useEffect(() => {
+    if (!pendingDeleteProject) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deletingProjectId) {
+        setPendingDeleteProject(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingDeleteProject, deletingProjectId]);
 
   const veConfig = useMemo(() => getVEConfigurationService(), []);
 
@@ -73,8 +105,20 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
     return map;
   }, [veConfig]);
 
+  const nonTrashedProjects = useMemo(
+    () => projects.filter((p) => !p.deleted_at),
+    [projects]
+  );
+
+  const effectiveTrashCount = useMemo(() => {
+    const loadedTrashed = projects.filter((p) => Boolean(p.deleted_at)).length;
+    return includeTrashed ? loadedTrashed : Math.max(trashCount, loadedTrashed);
+  }, [projects, trashCount, includeTrashed]);
+
   const metrics = useMemo(() => {
-    const activeProjects = projects.filter((p) => !p.archived_at && p.workflow_status !== 'archived');
+    const activeProjects = nonTrashedProjects.filter(
+      (p) => !p.archived_at && p.workflow_status !== 'archived'
+    );
     const attentionProjects = activeProjects.filter(
       (p) =>
         p.project_health === 'attention_required' ||
@@ -84,23 +128,29 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
     );
     const totalCasesUsed =
       quotaStatus?.used ??
-      projects.reduce((sum, p) => sum + (p.summary_counts?.business_cases || 0), 0);
+      nonTrashedProjects.reduce((sum, p) => sum + (p.summary_counts?.business_cases || 0), 0);
 
     return {
-      totalCount: projects.length,
+      totalCount: nonTrashedProjects.length,
       activeCount: activeProjects.length,
       attentionCount: attentionProjects.length,
       totalCasesUsed,
       caseLimit: quotaStatus?.limit ?? null
     };
-  }, [projects, quotaStatus]);
+  }, [nonTrashedProjects, quotaStatus]);
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return projects.filter((project) => {
+      const isTrashed = Boolean(project.deleted_at);
       const isArchived = Boolean(project.archived_at) || project.workflow_status === 'archived';
-      if (statusFilter === 'active' && isArchived) return false;
-      if (statusFilter === 'archived' && !isArchived) return false;
+      if (statusFilter === 'trash') {
+        if (!isTrashed) return false;
+      } else {
+        if (isTrashed) return false;
+        if (statusFilter === 'active' && isArchived) return false;
+        if (statusFilter === 'archived' && !isArchived) return false;
+      }
       if (phaseFilter !== 'all' && project.current_phase !== phaseFilter) return false;
       if (!q) return true;
       return (
@@ -111,12 +161,18 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
     });
   }, [projects, searchQuery, phaseFilter, statusFilter]);
 
-  const handleStatusTab = (next: 'active' | 'archived' | 'all') => {
+  const handleStatusTab = (next: 'active' | 'archived' | 'all' | 'trash') => {
     setStatusFilter(next);
-    if ((next === 'archived' || next === 'all') && !includeArchived) {
-      onToggleIncludeArchived(true);
-    } else if (next === 'active' && includeArchived) {
-      onToggleIncludeArchived(false);
+    if (next === 'trash') {
+      if (!includeArchived || !includeTrashed) {
+        onChangePortfolioFilter(true, true);
+      }
+    } else if (next === 'archived' || next === 'all') {
+      if (!includeArchived || includeTrashed) {
+        onChangePortfolioFilter(true, false);
+      }
+    } else if (includeArchived || includeTrashed) {
+      onChangePortfolioFilter(false, false);
     }
   };
 
@@ -136,6 +192,9 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
     );
   }
 
+  const showOnboardingEmptyState =
+    nonTrashedProjects.length === 0 && effectiveTrashCount === 0 && statusFilter === 'active';
+
   return (
     <div className="space-y-6">
       {viewMode === 'dashboard' && (
@@ -148,7 +207,7 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
               {metrics.totalCount}
             </div>
             <p className="text-[11px] text-text-secondary">
-              Scoped to active workspace &amp; UOAMS visibility
+              Scoped to active workspace
             </p>
           </div>
 
@@ -160,13 +219,13 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
               {metrics.activeCount}
             </div>
             <p className="text-[11px] text-text-secondary">
-              Non-archived customer value assessments
+              Active value assessments
             </p>
           </div>
 
           <div className="p-4 rounded-2xl border border-border bg-bg-surface space-y-1">
             <div className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
-              Business Cases (ENT-005)
+              Business Cases
             </div>
             <div className="text-2xl font-bold text-text-primary tabular-nums">
               {metrics.caseLimit === null
@@ -174,7 +233,7 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
                 : `${metrics.totalCasesUsed} / ${metrics.caseLimit}`}
             </div>
             <p className="text-[11px] text-text-secondary">
-              Includes active &amp; archived cases under org
+              Includes active &amp; archived cases
             </p>
           </div>
 
@@ -186,13 +245,13 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
               {metrics.attentionCount}
             </div>
             <p className="text-[11px] text-text-secondary">
-              Incomplete classification or open impact flags
+              Incomplete classification
             </p>
           </div>
         </section>
       )}
 
-      {projects.length === 0 ? (
+      {showOnboardingEmptyState ? (
         <section className="rounded-2xl border border-border bg-bg-surface p-8 sm:p-10 text-center space-y-5">
           <Calculator className="h-10 w-10 text-accent mx-auto" />
           <div className="max-w-lg mx-auto space-y-2">
@@ -226,18 +285,29 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
         <section className="rounded-2xl border border-border bg-bg-surface overflow-hidden">
           <div className="p-4 border-b border-border flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex items-center gap-1.5 flex-wrap">
-              {(['active', 'archived', 'all'] as const).map((tab) => (
+              {(['active', 'archived', 'all', 'trash'] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
                   onClick={() => handleStatusTab(tab)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                     statusFilter === tab
                       ? 'bg-accent text-black font-bold'
                       : 'bg-bg-primary text-text-secondary hover:text-text-primary'
                   }`}
                 >
-                  {tab === 'active' ? 'Active' : tab === 'archived' ? 'Archived' : 'All Projects'}
+                  {tab === 'trash' && <Trash2 className="h-3.5 w-3.5" />}
+                  <span>
+                    {tab === 'active'
+                      ? 'Active'
+                      : tab === 'archived'
+                        ? 'Archived'
+                        : tab === 'all'
+                          ? 'All Projects'
+                          : effectiveTrashCount > 0
+                            ? `Trash (${effectiveTrashCount})`
+                            : 'Trash'}
+                  </span>
                 </button>
               ))}
             </div>
@@ -271,7 +341,9 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
 
           {filteredProjects.length === 0 ? (
             <div className="p-8 text-center text-xs text-text-secondary">
-              No Value Engineering projects match your current search or filter criteria.
+              {statusFilter === 'trash' && !searchQuery.trim() && phaseFilter === 'all'
+                ? 'Trash is empty. Deleted projects appear here where you can restore them or delete them permanently.'
+                : 'No Value Engineering projects match your current search or filter criteria.'}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -301,7 +373,12 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
                     const oppCtx = project.opportunity_context as Record<string, unknown> | undefined;
                     const oppName = typeof oppCtx?.opportunity_name === 'string' ? oppCtx.opportunity_name : null;
                     const isArchived = Boolean(project.archived_at) || project.workflow_status === 'archived';
+                    const isTrashed = Boolean(project.deleted_at);
                     const isOpening = openingProjectId === project.id;
+                    const isTrashing = trashingProjectId === project.id;
+                    const isRestoring = restoringProjectId === project.id;
+                    const isDeleting = deletingProjectId === project.id;
+                    const isBusy = isOpening || isTrashing || isRestoring || isDeleting;
 
                     return (
                       <tr
@@ -309,16 +386,27 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
                         className="hover:bg-bg-primary/40 transition-colors"
                       >
                         <td className="py-3.5 px-4 align-top">
-                          <button
-                            type="button"
-                            disabled={isOpening}
-                            onClick={() => onOpenProject(project.id)}
-                            className="text-left group cursor-pointer"
-                          >
-                            <div className="font-semibold text-text-primary group-hover:text-accent transition-colors">
-                              {project.project_name}
+                          {isTrashed ? (
+                            <div className="font-semibold text-text-primary flex items-center gap-2 flex-wrap">
+                              <span>{project.project_name}</span>
+                              {isArchived && (
+                                <span className="px-1.5 py-0.5 rounded bg-bg-primary border border-border text-[10px] font-medium text-text-secondary">
+                                  Archived
+                                </span>
+                              )}
                             </div>
-                          </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => onOpenProject(project.id)}
+                              className="text-left group cursor-pointer"
+                            >
+                              <div className="font-semibold text-text-primary group-hover:text-accent transition-colors">
+                                {project.project_name}
+                              </div>
+                            </button>
+                          )}
                           <div className="text-[11px] text-text-secondary mt-0.5 flex items-center gap-1.5 flex-wrap">
                             <Briefcase className="h-3 w-3 shrink-0" />
                             <span>{project.customer_organization_name}</span>
@@ -365,30 +453,85 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
                         </td>
 
                         <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => onArchiveToggle(project)}
-                              title={isArchived ? 'Restore Project' : 'Archive Project'}
-                              className="p-1.5 rounded-lg border border-border bg-bg-primary text-text-secondary hover:text-text-primary cursor-pointer"
-                            >
-                              {isArchived ? (
-                                <ArchiveRestore className="h-3.5 w-3.5" />
-                              ) : (
-                                <Archive className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isOpening}
-                              onClick={() => onOpenProject(project.id)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-accent text-black text-[11px] font-bold hover:opacity-90 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-                            >
-                              <FolderOpen className="h-3 w-3" />
-                              <span>{isOpening ? 'Opening...' : 'Open'}</span>
-                              <ArrowRight className="h-3 w-3" />
-                            </button>
-                          </div>
+                          {isTrashed ? (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onRestoreProject(project)}
+                                title="Restore Project"
+                                aria-label={`Restore ${project.project_name}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                              >
+                                {isRestoring ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                )}
+                                <span>Restore</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setPendingDeleteProject(project)}
+                                title="Delete Permanently"
+                                aria-label={`Permanently delete ${project.project_name}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                              >
+                                {isDeleting ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onArchiveToggle(project)}
+                                disabled={isBusy}
+                                title={isArchived ? 'Restore Project' : 'Archive Project'}
+                                aria-label={isArchived ? 'Restore Project' : 'Archive Project'}
+                                className="p-1.5 rounded-lg border border-border bg-bg-primary text-text-secondary hover:text-text-primary disabled:opacity-50 cursor-pointer"
+                              >
+                                {isArchived ? (
+                                  <ArchiveRestore className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Archive className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onTrashProject(project)}
+                                title="Move to Trash"
+                                aria-label={`Move ${project.project_name} to Trash`}
+                                className="p-1.5 rounded-lg border border-border bg-bg-primary text-text-secondary hover:text-rose-500 hover:border-rose-500/40 disabled:opacity-50 cursor-pointer"
+                              >
+                                {isTrashing ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-500" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onOpenProject(project.id)}
+                                title={isOpening ? 'Opening...' : 'Open Project'}
+                                aria-label={isOpening ? `Opening ${project.project_name}` : `Open ${project.project_name}`}
+                                className="inline-flex items-center justify-center p-1.5 rounded-lg bg-accent text-black hover:opacity-90 disabled:opacity-50 shrink-0 cursor-pointer"
+                              >
+                                {isOpening ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <FolderOpen className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -399,6 +542,105 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
           )}
         </section>
       )}
+
+      {pendingDeleteProject &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+            onClick={() => {
+              if (!deletingProjectId) setPendingDeleteProject(null);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ve-delete-project-title"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl border border-border bg-bg-surface shadow-2xl overflow-hidden"
+            >
+              <div className="p-5 border-b border-border flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 rounded-xl bg-rose-500/10 text-rose-500 shrink-0">
+                    <Trash2 className="h-4 w-4" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3
+                      id="ve-delete-project-title"
+                      className="text-sm font-bold text-text-primary"
+                    >
+                      Permanently Delete Value Engineering Project?
+                    </h3>
+                    <p className="text-xs text-text-secondary">
+                      This action permanently removes this project from Trash and cannot be undone.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(deletingProjectId)}
+                  onClick={() => setPendingDeleteProject(null)}
+                  className="p-1 rounded-lg text-text-secondary hover:text-text-primary disabled:opacity-50 cursor-pointer"
+                  aria-label="Close permanent delete confirmation"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3 text-xs text-text-secondary leading-relaxed">
+                <p>
+                  Confirm permanent deletion of{' '}
+                  <span className="font-semibold text-text-primary">
+                    {pendingDeleteProject.project_name}
+                  </span>
+                  ?
+                </p>
+                <p>
+                  All snapshots, workshops, evidence records, value drivers, financial runs, and business cases associated with this project will be permanently deleted and cannot be recovered.
+                </p>
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-border bg-bg-primary/40 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(deletingProjectId)}
+                  onClick={() => setPendingDeleteProject(null)}
+                  className="px-3.5 py-1.5 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:bg-bg-primary disabled:opacity-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(deletingProjectId)}
+                  onClick={async () => {
+                    const target = pendingDeleteProject;
+                    try {
+                      await onDeleteProject(target);
+                      setPendingDeleteProject(null);
+                    } catch {
+                      // Parent surfaces the error banner; keep dialog closable
+                      setPendingDeleteProject(null);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {deletingProjectId ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Deleting...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Confirm Permanent Delete</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

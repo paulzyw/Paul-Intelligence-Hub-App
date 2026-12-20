@@ -139,9 +139,7 @@ const IMPACT_CARDS = [
 // Distance (in pixels) the user must scroll for each card to transition from 0% to 100% opacity.
 export function Home() {
   const [activeAudience, setActiveAudience] = useState<AudienceKey>('individual');
-  const [heroImgSrc, setHeroImgSrc] = useState<string>(() =>
-    `/images/hero_image.webp?v=${import.meta.env.DEV ? Date.now() : '3'}`
-  );
+  const [heroImgSrc, setHeroImgSrc] = useState<string>('/images/hero_image.webp?v=3');
   const [heroImgHidden, setHeroImgHidden] = useState<boolean>(false);
   const [isDesktop, setIsDesktop] = useState(
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
@@ -307,11 +305,14 @@ export function Home() {
   const cardYs = [card1Y, 0, 0, card4Y, 0, 0];
 
   useEffect(() => {
-    // Preload both audience images for instantaneous blurred background transition
-    Object.values(AUDIENCE_DATA).forEach((item) => {
-      const img = new Image();
-      img.src = item.image;
-    });
+    // Stagger audience image preloads after initial page boot to avoid burst requests
+    const timer = window.setTimeout(() => {
+      Object.values(AUDIENCE_DATA).forEach((item) => {
+        const img = new Image();
+        img.src = item.image;
+      });
+    }, 2000);
+    return () => window.clearTimeout(timer);
   }, []);
 
   return (
@@ -328,7 +329,7 @@ export function Home() {
             decoding="async"
             onError={() => {
               if (!heroImgSrc.startsWith('/public/images/')) {
-                setHeroImgSrc(`/public/images/hero_image.webp?v=${import.meta.env.DEV ? Date.now() : '3'}`);
+                setHeroImgSrc('/public/images/hero_image.webp?v=3');
               } else {
                 setHeroImgHidden(true);
               }

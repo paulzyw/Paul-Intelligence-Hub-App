@@ -160,6 +160,117 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      (function () {
+        if (window.__REVOS_MOUNTED__) return;
+        var bootError = '';
+        var timer = null;
+        var failTimer = null;
+
+        function isViteWsNoise(msg) {
+          return typeof msg === 'string' && (
+            msg.indexOf('WebSocket closed without opened') !== -1 ||
+            msg.indexOf('failed to connect to websocket') !== -1 ||
+            msg.indexOf('vite-hmr') !== -1
+          );
+        }
+
+        function showFallback(reason) {
+          if (window.__REVOS_MOUNTED__) return;
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+
+          var isRateLimit = typeof reason === 'string' && (
+            reason.indexOf('429') !== -1 ||
+            reason.toLowerCase().indexOf('rate exceeded') !== -1 ||
+            reason.toLowerCase().indexOf('rate limit') !== -1
+          );
+
+          var wrap = document.createElement('div');
+          wrap.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#0f172a;color:#f1f5f9;font-family:Inter,system-ui,sans-serif;';
+
+          var card = document.createElement('div');
+          card.style.cssText = 'max-width:440px;width:100%;border-radius:16px;border:1px solid #1e293b;background:#1e293b;padding:28px;text-align:center;box-shadow:0 20px 40px rgba(0,0,0,0.4);';
+
+          var h1 = document.createElement('h1');
+          h1.textContent = isRateLimit ? 'Preview temporarily rate-limited' : 'Preview could not finish loading';
+          h1.style.cssText = 'margin:0 0 10px;font-size:18px;font-weight:700;color:#ffffff;';
+
+          var p = document.createElement('p');
+          p.textContent = isRateLimit
+            ? 'The preview proxy briefly limited startup module requests. Wait a few seconds and click Reload Page.'
+            : 'A startup module failed or timed out before the page could render. Waiting a moment and reloading usually resolves transient preview startup issues.';
+          p.style.cssText = 'margin:0 0 14px;font-size:13px;line-height:1.5;color:#cbd5e1;';
+
+          card.appendChild(h1);
+          card.appendChild(p);
+
+          if (reason) {
+            var detail = document.createElement('p');
+            detail.textContent = reason;
+            detail.style.cssText = 'margin:0 0 16px;padding:10px;border-radius:8px;background:#0f172a;font-family:monospace;font-size:11px;color:#94a3b8;word-break:break-word;';
+            card.appendChild(detail);
+          }
+
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = 'Reload Page';
+          btn.style.cssText = 'padding:9px 18px;border:none;border-radius:10px;background:#ed8936;color:#000000;font-size:12px;font-weight:700;cursor:pointer;';
+          btn.onclick = function () { window.location.reload(); };
+          card.appendChild(btn);
+
+          wrap.appendChild(card);
+          root.appendChild(wrap);
+        }
+
+        function onBootFailure(msg) {
+          if (window.__REVOS_MOUNTED__ || isViteWsNoise(msg)) return;
+          if (!bootError && msg) bootError = msg;
+          if (!failTimer) {
+            failTimer = setTimeout(function () {
+              showFallback(bootError || 'Initial app scripts did not finish loading.');
+            }, 1200);
+          }
+        }
+
+        window.addEventListener('error', function (ev) {
+          if (window.__REVOS_MOUNTED__) return;
+          var target = ev && ev.target;
+          if (target && target.tagName === 'SCRIPT') {
+            var src = target.getAttribute('src') || 'module script';
+            if (src.indexOf('@vite/client') !== -1) return;
+            onBootFailure('Failed to load ' + src);
+            return;
+          }
+          var msg = (ev && (ev.message || (ev.error && ev.error.message))) || '';
+          if (msg) onBootFailure(msg);
+        }, true);
+
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (window.__REVOS_MOUNTED__) return;
+          var reason = ev && ev.reason;
+          var msg = (reason && (reason.message || String(reason))) || '';
+          if (msg) onBootFailure(msg);
+        });
+
+        window.__REVOS_CLEAR_BOOT_WATCHDOG__ = function () {
+          if (timer) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          if (failTimer) {
+            clearTimeout(failTimer);
+            failTimer = null;
+          }
+        };
+
+        timer = setTimeout(function () {
+          if (!window.__REVOS_MOUNTED__) {
+            showFallback(bootError || 'Initial app scripts did not finish loading within 15 seconds.');
+          }
+        }, 15000);
+      })();
+    </script>
   </body>
 </html>
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Sparkles, 
@@ -10,9 +10,20 @@ import {
 } from 'lucide-react';
 import { ShaderBackground } from './ShaderBackground';
 import { RevosProductCard } from './RevosProductCard';
-import { GtmosProductCard } from './GtmosProductCard';
-import { LeadQualificationProductCard } from './LeadQualificationProductCard';
-import { PipelineAssessmentProductCard } from './PipelineAssessmentProductCard';
+
+const GtmosProductCard = lazy(() =>
+  import('./GtmosProductCard').then((m) => ({ default: m.GtmosProductCard }))
+);
+const LeadQualificationProductCard = lazy(() =>
+  import('./LeadQualificationProductCard').then((m) => ({
+    default: m.LeadQualificationProductCard,
+  }))
+);
+const PipelineAssessmentProductCard = lazy(() =>
+  import('./PipelineAssessmentProductCard').then((m) => ({
+    default: m.PipelineAssessmentProductCard,
+  }))
+);
 
 export type PlatformTabKey = 'revos' | 'gtmos' | 'lead-qualification' | 'pipeline-assessment';
 
@@ -179,7 +190,9 @@ export function RevosPlatformSection() {
                 transition={{ duration: 0.35, ease: 'easeOut' }}
                 className="w-full"
               >
-                <GtmosProductCard />
+                <Suspense fallback={null}>
+                  <GtmosProductCard />
+                </Suspense>
               </motion.div>
             ) : activeTab === 'lead-qualification' ? (
               <motion.div
@@ -190,7 +203,9 @@ export function RevosPlatformSection() {
                 transition={{ duration: 0.35, ease: 'easeOut' }}
                 className="w-full"
               >
-                <LeadQualificationProductCard />
+                <Suspense fallback={null}>
+                  <LeadQualificationProductCard />
+                </Suspense>
               </motion.div>
             ) : (
               <motion.div
@@ -201,7 +216,9 @@ export function RevosPlatformSection() {
                 transition={{ duration: 0.35, ease: 'easeOut' }}
                 className="w-full"
               >
-                <PipelineAssessmentProductCard />
+                <Suspense fallback={null}>
+                  <PipelineAssessmentProductCard />
+                </Suspense>
               </motion.div>
             )}
           </AnimatePresence>

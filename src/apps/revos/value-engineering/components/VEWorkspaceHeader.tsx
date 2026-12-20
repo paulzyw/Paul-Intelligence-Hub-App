@@ -53,30 +53,17 @@ export const VEWorkspaceHeader: React.FC<VEWorkspaceHeaderProps> = ({
   onRefresh,
   refreshing
 }) => {
-  const quotaText =
-    quotaStatus === null
-      ? '—'
-      : quotaStatus.limit === null
-        ? `${quotaStatus.used} / Unlimited`
-        : `${quotaStatus.used} / ${quotaStatus.limit} Business Cases`;
+  void organizationName;
+  void quotaStatus;
 
   return (
     <header className="space-y-4 border-b border-border pb-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1.5 min-w-0">
-          <div className="flex items-center gap-2 text-xs font-mono text-text-secondary flex-wrap">
+          <div className="flex items-center gap-2 text-xs font-mono text-text-secondary">
             <Calculator className="h-4 w-4 text-accent shrink-0" />
             <span className="font-bold uppercase tracking-wider text-accent">
               Value Engineering Engine
-            </span>
-            <span>·</span>
-            <span>{organizationName}</span>
-            <span>·</span>
-            <span
-              className="tabular-nums text-text-primary font-medium"
-              title={quotaStatus?.counting_rule || 'Business case entitlement across active and archived records'}
-            >
-              ENT-005: {quotaText}
             </span>
           </div>
 
@@ -90,10 +77,6 @@ export const VEWorkspaceHeader: React.FC<VEWorkspaceHeaderProps> = ({
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>VE Projects</span>
               </button>
-              <span className="text-text-secondary">/</span>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-text-primary truncate max-w-2xl">
-                {activeProject.project_name}
-              </h1>
             </div>
           ) : (
             <>
@@ -184,6 +167,14 @@ export const VEWorkspaceHeader: React.FC<VEWorkspaceHeaderProps> = ({
           )}
         </div>
       </div>
+
+      {activeProject && (
+        <div className="w-full">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-text-primary break-words">
+            {activeProject.project_name}
+          </h1>
+        </div>
+      )}
 
       {!activeProject && (
         <nav aria-label="Value Engineering Views" className="flex items-center gap-1.5">

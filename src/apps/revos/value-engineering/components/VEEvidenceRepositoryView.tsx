@@ -154,7 +154,7 @@ export const VEEvidenceRepositoryView: React.FC<VEEvidenceRepositoryViewProps> =
       return;
     }
     if (file.size <= 0 || file.size > VE_EVIDENCE_MAX_BYTES) {
-      onError('Evidence file size must be 20 MB or less.');
+      onError('Evidence file size must be 2 MB or less.');
       setNewFile(null);
       return;
     }
@@ -441,7 +441,7 @@ export const VEEvidenceRepositoryView: React.FC<VEEvidenceRepositoryViewProps> =
                       {newFile.name} ({formatFileSize(newFile.size)})
                     </span>
                   ) : (
-                    <span>Attach file to private ve-evidence bucket (Max 20 MB)</span>
+                    <span>Attach file to private ve-evidence bucket (Max 2 MB)</span>
                   )}
                 </span>
                 <input

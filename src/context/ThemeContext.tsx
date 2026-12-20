@@ -25,45 +25,69 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+const safeGetStorageItem = (key: string): string | null => {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+};
+
+const safeSetStorageItem = (key: string, value: string): void => {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage access errors in sandboxed iframes or strict privacy modes
+  }
+};
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem('theme');
-    return (saved as Theme) || 'dark';
+    const saved = safeGetStorageItem('theme');
+    return saved === 'light' || saved === 'dark' ? saved : 'dark';
   });
 
   const [heroBackground, setHeroBackgroundState] = useState<HeroBackgroundType>(() => {
-    const saved = localStorage.getItem('heroBackground');
-    return (saved as HeroBackgroundType) || 'galaxy';
+    const saved = safeGetStorageItem('heroBackground');
+    return saved === 'galaxy' || saved === 'meteor' ? saved : 'galaxy';
   });
 
   const [meteorDensity, setMeteorDensityState] = useState<number>(() => {
-    const saved = localStorage.getItem('meteorDensity');
-    return saved ? parseFloat(saved) : 6.0;
+    const saved = safeGetStorageItem('meteorDensity');
+    const parsed = saved ? parseFloat(saved) : NaN;
+    return Number.isFinite(parsed) ? parsed : 6.0;
   });
 
   const [meteorSpeed, setMeteorSpeedState] = useState<number>(() => {
-    const saved = localStorage.getItem('meteorSpeed');
-    return saved ? parseFloat(saved) : 0.5;
+    const saved = safeGetStorageItem('meteorSpeed');
+    const parsed = saved ? parseFloat(saved) : NaN;
+    return Number.isFinite(parsed) ? parsed : 0.5;
   });
 
   const [galaxyStarSpeed, setGalaxyStarSpeedState] = useState<number>(() => {
-    const saved = localStorage.getItem('galaxyStarSpeed');
-    return saved ? parseFloat(saved) : 0.95;
+    const saved = safeGetStorageItem('galaxyStarSpeed');
+    const parsed = saved ? parseFloat(saved) : NaN;
+    return Number.isFinite(parsed) ? parsed : 0.95;
   });
 
   const [galaxyDensity, setGalaxyDensityState] = useState<number>(() => {
-    const saved = localStorage.getItem('galaxyDensity');
-    return saved ? parseFloat(saved) : 0.9;
+    const saved = safeGetStorageItem('galaxyDensity');
+    const parsed = saved ? parseFloat(saved) : NaN;
+    return Number.isFinite(parsed) ? parsed : 0.9;
   });
 
   const [galaxyGlowIntensity, setGalaxyGlowIntensityState] = useState<number>(() => {
-    const saved = localStorage.getItem('galaxyGlowIntensity');
-    return saved ? parseFloat(saved) : 0.15;
+    const saved = safeGetStorageItem('galaxyGlowIntensity');
+    const parsed = saved ? parseFloat(saved) : NaN;
+    return Number.isFinite(parsed) ? parsed : 0.15;
   });
 
   const [galaxySaturation, setGalaxySaturationState] = useState<number>(() => {
-    const saved = localStorage.getItem('galaxySaturation');
-    return saved ? parseFloat(saved) : 0.0;
+    const saved = safeGetStorageItem('galaxySaturation');
+    const parsed = saved ? parseFloat(saved) : NaN;
+    return Number.isFinite(parsed) ? parsed : 0.0;
   });
 
   const pendingUpdatesRef = useRef<any>({});
@@ -99,7 +123,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const root = window.document.documentElement;
     root.classList.remove('light', 'dark');
     root.classList.add(theme);
-    localStorage.setItem('theme', theme);
+    safeSetStorageItem('theme', theme);
   }, [theme]);
 
   useEffect(() => {
@@ -169,43 +193,43 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setHeroBackground = (bg: HeroBackgroundType) => {
     setHeroBackgroundState(bg);
-    localStorage.setItem('heroBackground', bg);
+    safeSetStorageItem('heroBackground', bg);
     queueDbUpdate({ hero_background: bg });
   };
 
   const setMeteorDensity = (val: number) => {
     setMeteorDensityState(val);
-    localStorage.setItem('meteorDensity', val.toString());
+    safeSetStorageItem('meteorDensity', val.toString());
     queueDbUpdate({ meteor_density: val });
   };
 
   const setMeteorSpeed = (val: number) => {
     setMeteorSpeedState(val);
-    localStorage.setItem('meteorSpeed', val.toString());
+    safeSetStorageItem('meteorSpeed', val.toString());
     queueDbUpdate({ meteor_speed: val });
   };
 
   const setGalaxyStarSpeed = (val: number) => {
     setGalaxyStarSpeedState(val);
-    localStorage.setItem('galaxyStarSpeed', val.toString());
+    safeSetStorageItem('galaxyStarSpeed', val.toString());
     queueDbUpdate({ galaxy_star_speed: val });
   };
 
   const setGalaxyDensity = (val: number) => {
     setGalaxyDensityState(val);
-    localStorage.setItem('galaxyDensity', val.toString());
+    safeSetStorageItem('galaxyDensity', val.toString());
     queueDbUpdate({ galaxy_density: val });
   };
 
   const setGalaxyGlowIntensity = (val: number) => {
     setGalaxyGlowIntensityState(val);
-    localStorage.setItem('galaxyGlowIntensity', val.toString());
+    safeSetStorageItem('galaxyGlowIntensity', val.toString());
     queueDbUpdate({ galaxy_glow_intensity: val });
   };
 
   const setGalaxySaturation = (val: number) => {
     setGalaxySaturationState(val);
-    localStorage.setItem('galaxySaturation', val.toString());
+    safeSetStorageItem('galaxySaturation', val.toString());
     queueDbUpdate({ galaxy_saturation: val });
   };
 

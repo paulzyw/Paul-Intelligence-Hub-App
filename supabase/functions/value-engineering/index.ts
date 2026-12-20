@@ -3252,7 +3252,7 @@ var handleGetQuotaStatus = async (adminClient, authCtx, requestId) => {
 var handleListLinkableOpportunities = async (userClient, authCtx, requestId) => {
   let oppQuery = userClient.from("opportunities").select("id, org_id, company_name, industry, revenue_motion, opportunity_name, description, updated_at").order("updated_at", { ascending: false }).limit(100);
   if (authCtx.orgId) oppQuery = oppQuery.eq("org_id", authCtx.orgId);
-  let pipeQuery = userClient.from("pipeline_opportunities").select("id, org_id, pipeline_id, customer_name, opportunity_name, industry_id, industry_name, revenue_motion_id, revenue_motion_name, deal_value, currency, sales_stage, pipeline_stage, expected_close_date, lifecycle_status, updated_at").order("updated_at", { ascending: false }).limit(100);
+  let pipeQuery = userClient.from("pipeline_opportunities").select("id, org_id, pipeline_id, opportunity_id, lead_id, source, source_system, metadata, customer_name, opportunity_name, industry_id, industry_name, revenue_motion_id, revenue_motion_name, deal_value, currency, sales_stage, pipeline_stage, expected_close_date, lifecycle_status, updated_at").order("updated_at", { ascending: false }).limit(100);
   if (authCtx.orgId) pipeQuery = pipeQuery.eq("org_id", authCtx.orgId);
   const [{ data: opps, error: oppErr }, { data: pipeOpps, error: pipeErr }] = await Promise.all([
     oppQuery,
@@ -3261,8 +3261,26 @@ var handleListLinkableOpportunities = async (userClient, authCtx, requestId) => 
   if (oppErr && pipeErr) {
     throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to list linkable opportunities: ${oppErr.message}`);
   }
+  const isShadowPipeRow = (row) => {
+    const meta = row?.metadata && typeof row.metadata === "object" ? row.metadata : {};
+    const isCreated = row?.source_system === "RevOS_Pipeline_Direct_Creation" || meta?.creation_origin === "RevOS_Pipeline_Direct_Creation" || String(row?.source || "").trim().toLowerCase() === "created";
+    if (isCreated) return false;
+    const oppId = String(row?.opportunity_id || "").trim();
+    const leadId = String(row?.lead_id || "").trim();
+    const pipeId = String(row?.pipeline_id || "").trim();
+    if (!oppId.startsWith("PIPE_") && !leadId.startsWith("PIPE_") && !pipeId.startsWith("PIPE_PIPEDIRE_")) {
+      return false;
+    }
+    const isDirectPtr = oppId.startsWith("PIPE_DIRECT_") || leadId.startsWith("PIPE_DIRECT_") || pipeId.startsWith("PIPE_PIPEDIRE_");
+    const isFallbackCopy = String(row?.customer_name || "").trim() === "Enterprise Customer" && String(row?.opportunity_name || "").trim() === "Enterprise Customer Opportunity" && row?.source_system === "RevOS_Opportunity_Qualification";
+    return isDirectPtr || isFallbackCopy;
+  };
+  const validPipeOpps = (Array.isArray(pipeOpps) ? pipeOpps : []).filter((row) => !isShadowPipeRow(row));
+  const linkedOppIdSet = new Set(
+    validPipeOpps.map((row) => String(row?.opportunity_id || "").trim()).filter(Boolean)
+  );
   const normalized = [
-    ...(Array.isArray(pipeOpps) ? pipeOpps : []).map((row) => ({
+    ...validPipeOpps.map((row) => ({
       id: row.id,
       source: "pipeline_opportunities",
       pipeline_id: row.pipeline_id,
@@ -3277,7 +3295,7 @@ var handleListLinkableOpportunities = async (userClient, authCtx, requestId) => 
       expected_close_date: row.expected_close_date || null,
       updated_at: row.updated_at
     })),
-    ...(Array.isArray(opps) ? opps : []).map((row) => ({
+    ...(Array.isArray(opps) ? opps : []).filter((row) => !linkedOppIdSet.has(String(row?.id || "").trim())).map((row) => ({
       id: row.id,
       source: "opportunities",
       pipeline_id: null,
@@ -3295,31 +3313,228 @@ var handleListLinkableOpportunities = async (userClient, authCtx, requestId) => 
   ];
   return okResponse({ opportunities: normalized }, requestId);
 };
+var VE_CHILD_ACTIVITY_SOURCES = [
+  { table: "ve_project_context_snapshots", columns: ["created_at"] },
+  { table: "ve_solution_profiles", columns: ["updated_at", "created_at"] },
+  { table: "ve_solution_capabilities", columns: ["updated_at", "created_at"] },
+  { table: "ve_evidence", columns: ["updated_at", "validated_at", "created_at"] },
+  { table: "ve_evidence_links", columns: ["created_at"] },
+  { table: "ve_workflow_steps", columns: ["updated_at", "last_reviewed_at", "created_at"] },
+  { table: "ve_workshops", columns: ["updated_at", "completed_at", "started_at", "created_at"] },
+  { table: "ve_workshop_questions", columns: ["created_at"] },
+  { table: "ve_workshop_responses", columns: ["updated_at", "created_at"] },
+  { table: "ve_workshop_reports", columns: ["reviewed_at", "created_at"] },
+  { table: "ve_business_problems", columns: ["updated_at", "created_at"] },
+  { table: "ve_root_causes", columns: ["updated_at", "created_at"] },
+  { table: "ve_business_impacts", columns: ["updated_at", "created_at"] },
+  { table: "ve_dimension_assessments", columns: ["updated_at", "created_at"] },
+  { table: "ve_value_drivers", columns: ["updated_at", "created_at"] },
+  { table: "ve_solution_mappings", columns: ["updated_at", "confirmed_at", "created_at"] },
+  { table: "ve_value_driver_relationships", columns: ["created_at"] },
+  { table: "ve_value_hypotheses", columns: ["updated_at", "reviewed_at", "created_at"] },
+  { table: "ve_baselines_kpis", columns: ["updated_at", "created_at"] },
+  { table: "ve_assumptions", columns: ["updated_at", "created_at"] },
+  { table: "ve_financial_models", columns: ["updated_at", "created_at"] },
+  { table: "ve_benefit_streams", columns: ["updated_at", "created_at"] },
+  { table: "ve_cost_streams", columns: ["updated_at", "created_at"] },
+  { table: "ve_financial_scenarios", columns: ["updated_at", "created_at"] },
+  { table: "ve_financial_calculation_runs", columns: ["calculated_at"] },
+  { table: "ve_financial_sensitivities", columns: ["created_at"] },
+  { table: "ve_business_cases", columns: ["updated_at", "approved_at", "archived_at", "created_at"] },
+  { table: "ve_business_case_versions", columns: ["created_at"] },
+  { table: "ve_executive_communications", columns: ["updated_at", "created_at"] },
+  { table: "ve_realization_plans", columns: ["updated_at", "created_at"] },
+  { table: "ve_realization_activities", columns: ["updated_at", "created_at"] },
+  { table: "ve_realization_measurements", columns: ["created_at"] },
+  { table: "ve_ai_reasoning_runs", columns: ["completed_at", "reviewed_at", "started_at"] },
+  { table: "ve_impact_flags", columns: ["resolved_at", "created_at"] }
+];
+var VE_PROJECT_TOUCH_ACTIONS = /* @__PURE__ */ new Set([
+  "rebuild_context_snapshot",
+  "run_ai_context_analysis",
+  "upsert_solution_profile",
+  "upsert_solution_capability",
+  "delete_solution_capability",
+  "run_ai_solution_analysis",
+  "create_evidence",
+  "update_evidence",
+  "validate_evidence",
+  "link_evidence",
+  "unlink_evidence",
+  "save_workshop_response",
+  "add_workshop_followup_question",
+  "update_workshop_question_status",
+  "complete_workshop",
+  "reopen_workshop",
+  "run_ai_workshop_questions",
+  "run_ai_workshop_analysis",
+  "review_workshop_report",
+  "promote_workshop_finding",
+  "upsert_business_problem",
+  "delete_business_problem",
+  "upsert_root_cause",
+  "delete_root_cause",
+  "run_ai_root_cause_analysis",
+  "upsert_business_impact",
+  "delete_business_impact",
+  "upsert_dimension_assessment",
+  "run_ai_impact_and_dimension_analysis",
+  "upsert_value_driver",
+  "delete_value_driver",
+  "upsert_solution_mapping",
+  "delete_solution_mapping",
+  "upsert_value_driver_relationship",
+  "delete_value_driver_relationship",
+  "run_ai_value_driver_tree_analysis",
+  "upsert_value_hypothesis",
+  "review_value_hypothesis",
+  "delete_value_hypothesis",
+  "run_ai_value_hypothesis_analysis",
+  "update_workflow_step_status",
+  "resolve_impact_flag",
+  "upsert_baseline_kpi",
+  "delete_baseline_kpi",
+  "upsert_assumption",
+  "delete_assumption",
+  "run_ai_kpi_baseline_analysis",
+  "upsert_financial_model",
+  "upsert_benefit_stream",
+  "delete_benefit_stream",
+  "upsert_cost_stream",
+  "delete_cost_stream",
+  "run_financial_model_calculation",
+  "run_ai_financial_interpretation",
+  "upsert_business_case",
+  "generate_business_case",
+  "review_business_case",
+  "delete_business_case",
+  "generate_executive_communication",
+  "upsert_executive_communication",
+  "review_executive_communication",
+  "delete_executive_communication",
+  "upsert_realization_plan",
+  "upsert_realization_activity",
+  "delete_realization_activity",
+  "record_realization_measurement",
+  "delete_realization_measurement",
+  "generate_value_realization_insights"
+]);
+var pickLatestIsoTimestamp = (currentIso, candidateIso) => {
+  const currentStr = typeof currentIso === "string" && currentIso ? currentIso : null;
+  const candidateStr = typeof candidateIso === "string" && candidateIso ? candidateIso : null;
+  if (!candidateStr) return currentStr;
+  const candidateMs = Date.parse(candidateStr);
+  if (Number.isNaN(candidateMs)) return currentStr;
+  if (!currentStr) return candidateStr;
+  const currentMs = Date.parse(currentStr);
+  if (Number.isNaN(currentMs) || candidateMs > currentMs) return candidateStr;
+  return currentStr;
+};
+var touchProjectUpdatedAt = async (adminClient, authCtx, projectId, touchedAtIso = (/* @__PURE__ */ new Date()).toISOString()) => {
+  if (!isUuid(projectId)) return;
+  try {
+    let query = adminClient.from("ve_projects").update({
+      updated_by: authCtx.user.id,
+      updated_at: touchedAtIso
+    }).eq("id", projectId);
+    if (authCtx.orgId) {
+      query = query.eq("org_id", authCtx.orgId);
+    }
+    await query;
+  } catch (err) {
+    console.warn("[value-engineering] Failed to refresh ve_projects.updated_at:", err);
+  }
+};
+var fetchLatestChildActivityByProject = async (userClient, projectIds) => {
+  const latestByProject = {};
+  if (projectIds.length === 0) return latestByProject;
+  const results = await Promise.all(
+    VE_CHILD_ACTIVITY_SOURCES.map(async (source) => {
+      try {
+        let query = userClient.from(source.table).select(["ve_project_id", ...source.columns].join(", ")).in("ve_project_id", projectIds);
+        if (typeof query.order === "function") {
+          query = query.order(source.columns[0], { ascending: false });
+        }
+        const res = await query;
+        if (!res || res.error || !Array.isArray(res.data)) {
+          return { source, rows: [] };
+        }
+        return { source, rows: res.data };
+      } catch {
+        return { source, rows: [] };
+      }
+    })
+  );
+  for (const { source, rows } of results) {
+    for (const row of rows) {
+      const pid = typeof row?.ve_project_id === "string" ? row.ve_project_id : "";
+      if (!pid) continue;
+      let latest = latestByProject[pid] || null;
+      for (const col of source.columns) {
+        latest = pickLatestIsoTimestamp(latest, row?.[col]);
+      }
+      if (latest) {
+        latestByProject[pid] = latest;
+      }
+    }
+  }
+  return latestByProject;
+};
+var getTrashMetadata = (projectRow) => {
+  const oppCtx = projectRow?.opportunity_context && typeof projectRow.opportunity_context === "object" ? projectRow.opportunity_context : {};
+  const rawTrash = oppCtx.__ve_trash && typeof oppCtx.__ve_trash === "object" ? oppCtx.__ve_trash : null;
+  const deletedAt = typeof projectRow?.deleted_at === "string" && projectRow.deleted_at || typeof rawTrash?.deleted_at === "string" && rawTrash.deleted_at || null;
+  const deletedBy = typeof projectRow?.deleted_by === "string" && projectRow.deleted_by || typeof rawTrash?.deleted_by === "string" && rawTrash.deleted_by || null;
+  return { deletedAt, deletedBy };
+};
+var isProjectTrashed = (projectRow) => Boolean(getTrashMetadata(projectRow).deletedAt);
+var normalizeProjectRecord = (projectRow) => {
+  const { deletedAt, deletedBy } = getTrashMetadata(projectRow);
+  return {
+    ...projectRow,
+    deleted_at: deletedAt,
+    deleted_by: deletedBy
+  };
+};
+var isMissingDeletedColumnError = (err) => {
+  const code = String(err?.code || "");
+  const msg = String(err?.message || "").toLowerCase();
+  return code === "42703" || code === "PGRST204" || msg.includes("deleted_at") || msg.includes("deleted_by");
+};
 var handleListProjects = async (userClient, authCtx, payload, requestId) => {
   const includeArchived = Boolean(payload?.include_archived);
+  const includeTrashed = Boolean(payload?.include_trashed);
   let query = userClient.from("ve_projects").select("*").order("updated_at", { ascending: false });
   if (authCtx.orgId) {
     query = query.eq("org_id", authCtx.orgId);
-  }
-  if (!includeArchived) {
-    query = query.is("archived_at", null).neq("workflow_status", "archived");
   }
   const { data: projects, error } = await query;
   if (error) {
     throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to list Value Engineering projects: ${error.message}`);
   }
-  const projectList = projects || [];
+  const normalizedList = (projects || []).map(normalizeProjectRecord);
+  const trashCount = normalizedList.filter((p) => isProjectTrashed(p)).length;
+  const projectList = normalizedList.filter((p) => {
+    const trashed = isProjectTrashed(p);
+    const archived = Boolean(p.archived_at) || p.workflow_status === "archived";
+    if (trashed) return includeTrashed;
+    if (!includeArchived && archived) return false;
+    return true;
+  });
   const projectIds = projectList.map((p) => p.id);
   const countsByProject = {};
   for (const id of projectIds) {
     countsByProject[id] = { business_cases: 0, open_flags: 0, completed_steps: 0 };
   }
+  let latestActivityByProject = {};
   if (projectIds.length > 0) {
-    const [{ data: bcRows }, { data: flagRows }, { data: stepRows }] = await Promise.all([
+    const [{ data: bcRows }, { data: flagRows }, { data: stepRows }, childLatest] = await Promise.all([
       userClient.from("ve_business_cases").select("ve_project_id").in("ve_project_id", projectIds),
       userClient.from("ve_impact_flags").select("ve_project_id").in("ve_project_id", projectIds).eq("flag_status", "open"),
-      userClient.from("ve_workflow_steps").select("ve_project_id, workflow_status").in("ve_project_id", projectIds)
+      userClient.from("ve_workflow_steps").select("ve_project_id, workflow_status").in("ve_project_id", projectIds),
+      fetchLatestChildActivityByProject(userClient, projectIds)
     ]);
+    latestActivityByProject = childLatest;
     for (const r of bcRows || []) {
       if (countsByProject[r.ve_project_id]) countsByProject[r.ve_project_id].business_cases += 1;
     }
@@ -3332,12 +3547,22 @@ var handleListProjects = async (userClient, authCtx, payload, requestId) => {
       }
     }
   }
+  const enrichedProjects = projectList.map((p) => {
+    const effectiveUpdatedAt = pickLatestIsoTimestamp(p.updated_at, latestActivityByProject[p.id]) || p.updated_at;
+    return {
+      ...p,
+      updated_at: effectiveUpdatedAt,
+      summary_counts: countsByProject[p.id] || { business_cases: 0, open_flags: 0, completed_steps: 0 }
+    };
+  }).sort((a, b) => {
+    const aMs = Date.parse(a.updated_at || "") || 0;
+    const bMs = Date.parse(b.updated_at || "") || 0;
+    return bMs - aMs;
+  });
   return okResponse(
     {
-      projects: projectList.map((p) => ({
-        ...p,
-        summary_counts: countsByProject[p.id] || { business_cases: 0, open_flags: 0, completed_steps: 0 }
-      }))
+      projects: enrichedProjects,
+      trash_count: trashCount
     },
     requestId
   );
@@ -3426,9 +3651,67 @@ var handleGetProject = async (userClient, veConfig, payload, requestId) => {
     solution_category_id: project.primary_solution_category_id,
     secondary_solution_category_ids: project.secondary_solution_category_ids || []
   });
+  let effectiveProjectUpdatedAt = project.updated_at || null;
+  const childGroups = [
+    ...snapshots || [],
+    solutionProfile,
+    ...capabilities || [],
+    ...workflowSteps || [],
+    ...workshops || [],
+    ...impactFlags || [],
+    ...latestContextAiRuns || [],
+    ...latestSolutionAiRuns || [],
+    ...businessProblems || [],
+    ...rootCauses || [],
+    ...businessImpacts || [],
+    ...dimensionAssessments || [],
+    ...valueDrivers || [],
+    ...solutionMappings || [],
+    ...valueDriverRelationships || [],
+    ...valueHypotheses || [],
+    ...evidenceLinks || [],
+    ...analyticalAiRuns || [],
+    ...baselinesKPIs || [],
+    ...assumptions || [],
+    financialModels,
+    ...benefitStreams || [],
+    ...costStreams || [],
+    ...financialScenarios || [],
+    ...calculationRuns || [],
+    ...financialSensitivities || [],
+    ...businessCases || [],
+    ...businessCaseVersions || [],
+    ...executiveCommunications || [],
+    ...realizationPlans || [],
+    ...realizationActivities || [],
+    ...realizationMeasurements || [],
+    ...financialAiRuns || []
+  ];
+  for (const row of childGroups) {
+    if (!row) continue;
+    for (const col of [
+      "updated_at",
+      "calculated_at",
+      "completed_at",
+      "reviewed_at",
+      "resolved_at",
+      "confirmed_at",
+      "approved_at",
+      "archived_at",
+      "last_reviewed_at",
+      "started_at",
+      "created_at"
+    ]) {
+      effectiveProjectUpdatedAt = pickLatestIsoTimestamp(effectiveProjectUpdatedAt, row[col]);
+    }
+  }
+  const projectWithEffectiveUpdatedAt = normalizeProjectRecord({
+    ...project,
+    updated_at: effectiveProjectUpdatedAt || project.updated_at
+  });
   return okResponse(
     {
-      project,
+      project: projectWithEffectiveUpdatedAt,
       latest_snapshot: (snapshots || [])[0] || null,
       snapshots: snapshots || [],
       solution_profile: solutionProfile || null,
@@ -3802,7 +4085,89 @@ var handleArchiveToggle = async (adminClient, userClient, authCtx, payload, arch
   if (error || !updated) {
     throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to update archive state: ${error?.message || "unknown error"}`);
   }
-  return okResponse({ project: updated }, requestId);
+  return okResponse({ project: normalizeProjectRecord(updated) }, requestId);
+};
+var handleTrashToggle = async (adminClient, userClient, authCtx, payload, trash, requestId) => {
+  const projectId = cleanString(payload?.ve_project_id);
+  const existing = await requireProjectEditAccess(userClient, projectId);
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const baseOppCtx = existing?.opportunity_context && typeof existing.opportunity_context === "object" ? { ...existing.opportunity_context } : {};
+  if (trash) {
+    baseOppCtx.__ve_trash = {
+      deleted_at: nowIso,
+      deleted_by: authCtx.user.id
+    };
+  } else {
+    delete baseOppCtx.__ve_trash;
+  }
+  let { data: updated, error } = await adminClient.from("ve_projects").update({
+    deleted_at: trash ? nowIso : null,
+    deleted_by: trash ? authCtx.user.id : null,
+    opportunity_context: baseOppCtx,
+    updated_by: authCtx.user.id,
+    updated_at: nowIso
+  }).eq("id", projectId).select("*").single();
+  if (error && isMissingDeletedColumnError(error)) {
+    const fallbackRes = await adminClient.from("ve_projects").update({
+      opportunity_context: baseOppCtx,
+      updated_by: authCtx.user.id,
+      updated_at: nowIso
+    }).eq("id", projectId).select("*").single();
+    updated = fallbackRes.data;
+    error = fallbackRes.error;
+  }
+  if (error || !updated) {
+    throw new VEAppError(
+      "VE_INTERNAL_ERROR",
+      500,
+      `Failed to update project trash state: ${error?.message || "unknown error"}`
+    );
+  }
+  return okResponse({ project: normalizeProjectRecord(updated) }, requestId);
+};
+var handleDeleteProject = async (adminClient, userClient, authCtx, payload, requestId) => {
+  const projectId = cleanString(payload?.ve_project_id);
+  const existing = await requireProjectEditAccess(userClient, projectId);
+  const expectedPrefix = `${existing.org_id}/${projectId}/`;
+  let evidenceStoragePaths = [];
+  try {
+    const { data: evidenceRows } = await adminClient.from("ve_evidence").select("storage_path").eq("ve_project_id", projectId);
+    evidenceStoragePaths = (evidenceRows || []).map((row) => typeof row?.storage_path === "string" ? row.storage_path : "").filter((p) => p.length > 0 && p.startsWith(expectedPrefix) && !p.includes(".."));
+  } catch (err) {
+    console.warn("[value-engineering] Could not list evidence paths before project delete:", err);
+  }
+  const { error: clearSnapErr } = await adminClient.from("ve_projects").update({
+    current_context_version_id: null,
+    updated_by: authCtx.user.id,
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  }).eq("id", projectId).eq("org_id", existing.org_id);
+  if (clearSnapErr) {
+    throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to prepare VE project for deletion: ${clearSnapErr.message}`);
+  }
+  const { error: delVersionsErr } = await adminClient.from("ve_business_case_versions").delete().eq("ve_project_id", projectId);
+  if (delVersionsErr) {
+    throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to delete business case versions: ${delVersionsErr.message}`);
+  }
+  const { error: delCasesErr } = await adminClient.from("ve_business_cases").delete().eq("ve_project_id", projectId);
+  if (delCasesErr) {
+    throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to delete business cases: ${delCasesErr.message}`);
+  }
+  const { error: clearRunRefErr } = await adminClient.from("ve_financial_models").update({ latest_calculation_run_id: null }).eq("ve_project_id", projectId);
+  if (clearRunRefErr) {
+    throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to clear financial run reference: ${clearRunRefErr.message}`);
+  }
+  const { error: delProjectErr } = await adminClient.from("ve_projects").delete().eq("id", projectId).eq("org_id", existing.org_id);
+  if (delProjectErr) {
+    throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to delete VE project: ${delProjectErr.message}`);
+  }
+  if (evidenceStoragePaths.length > 0 && adminClient?.storage?.from) {
+    try {
+      await adminClient.storage.from("ve-evidence").remove(evidenceStoragePaths);
+    } catch (storageErr) {
+      console.warn("[value-engineering] Failed to remove evidence files for deleted project:", storageErr);
+    }
+  }
+  return okResponse({ deleted: true, ve_project_id: projectId }, requestId);
 };
 var handleLinkOpportunity = async (adminClient, userClient, veConfig, authCtx, payload, requestId) => {
   const projectId = cleanString(payload?.ve_project_id);
@@ -3812,7 +4177,9 @@ var handleLinkOpportunity = async (adminClient, userClient, veConfig, authCtx, p
   if (src !== "opportunities" && src !== "pipeline_opportunities") {
     throw new VEAppError("VE_VALIDATION_ERROR", 400, "primary_opportunity_source must be 'opportunities' or 'pipeline_opportunities'.");
   }
-  const oppContext = await fetchAuthorizedOpportunityContext(userClient, existing.org_id, oppId, src);
+  const fetchedOppContext = await fetchAuthorizedOpportunityContext(userClient, existing.org_id, oppId, src);
+  const existingOppCtx = existing?.opportunity_context && typeof existing.opportunity_context === "object" ? existing.opportunity_context : {};
+  const oppContext = existingOppCtx.__ve_trash ? { ...fetchedOppContext, __ve_trash: existingOppCtx.__ve_trash } : fetchedOppContext;
   const { data: updated, error } = await adminClient.from("ve_projects").update({
     primary_opportunity_id: oppId,
     primary_opportunity_source: src,
@@ -4687,8 +5054,8 @@ var handleCreateEvidenceUploadUrl = async (adminClient, userClient, payload, req
       "Unsupported file MIME type. Allowed: PDF, PNG, JPEG, WEBP, TXT, CSV, JSON, XLSX, DOCX."
     );
   }
-  if (!Number.isFinite(fileSizeBytes) || fileSizeBytes <= 0 || fileSizeBytes > 20971520) {
-    throw new VEAppError("VE_VALIDATION_ERROR", 400, "Evidence file size must be between 1 byte and 20 MB.");
+  if (!Number.isFinite(fileSizeBytes) || fileSizeBytes <= 0 || fileSizeBytes > 2097152) {
+    throw new VEAppError("VE_VALIDATION_ERROR", 400, "Evidence file size must be between 1 byte and 2 MB.");
   }
   const evidenceId = isUuid(payload?.evidence_id) ? cleanString(payload.evidence_id) : crypto.randomUUID();
   const objectPath = `${project.org_id}/${project.id}/${evidenceId}/${fileName}`;
@@ -8932,178 +9299,193 @@ serve(async (req) => {
     const { adminClient, userClient } = getServiceAndUserClients(authHeader);
     const requestedOrgId = cleanString(body?.organization_id || body?.org_id) || null;
     const authCtx = await verifyUserAndAuthorization(adminClient, authHeader, requestedOrgId);
-    switch (action) {
-      case "get_configurations":
-        return handleGetConfigurations(veConfig, requestId);
-      case "get_quota_status":
-        return await handleGetQuotaStatus(adminClient, authCtx, requestId);
-      case "list_linkable_opportunities":
-        return await handleListLinkableOpportunities(userClient, authCtx, requestId);
-      case "list_projects":
-        return await handleListProjects(userClient, authCtx, body, requestId);
-      case "get_project":
-        return await handleGetProject(userClient, veConfig, body, requestId);
-      case "create_project":
-        return await handleCreateProject(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "update_project":
-        return await handleUpdateProject(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "archive_project":
-        return await handleArchiveToggle(adminClient, userClient, authCtx, body, true, requestId);
-      case "unarchive_project":
-        return await handleArchiveToggle(adminClient, userClient, authCtx, body, false, requestId);
-      case "link_opportunity":
-        return await handleLinkOpportunity(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "get_context_snapshots":
-        return await handleGetOrRebuildSnapshots(adminClient, userClient, veConfig, authCtx, body, false, requestId);
-      case "rebuild_context_snapshot":
-        return await handleGetOrRebuildSnapshots(adminClient, userClient, veConfig, authCtx, body, true, requestId);
-      case "run_ai_context_analysis":
-        return await handleRunAiContextAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-      // Phase 4 — Solution Profile, Evidence Repository & Discovery Workshops
-      case "upsert_solution_profile":
-        return await handleUpsertSolutionProfile(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "upsert_solution_capability":
-        return await handleUpsertSolutionCapability(adminClient, userClient, authCtx, body, requestId);
-      case "delete_solution_capability":
-        return await handleDeleteSolutionCapability(adminClient, userClient, body, requestId);
-      case "run_ai_solution_analysis":
-        return await handleRunAiSolutionAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "list_evidence":
-        return await handleListEvidence(adminClient, userClient, body, requestId);
-      case "create_evidence_upload_url":
-        return await handleCreateEvidenceUploadUrl(adminClient, userClient, body, requestId);
-      case "get_evidence_download_url":
-        return await handleGetEvidenceDownloadUrl(adminClient, userClient, body, requestId);
-      case "create_evidence":
-        return await handleCreateOrUpdateEvidence(adminClient, userClient, authCtx, body, false, requestId);
-      case "update_evidence":
-      case "validate_evidence":
-        return await handleCreateOrUpdateEvidence(adminClient, userClient, authCtx, body, true, requestId);
-      case "link_evidence":
-        return await handleLinkOrUnlinkEvidence(adminClient, userClient, authCtx, body, false, requestId);
-      case "unlink_evidence":
-        return await handleLinkOrUnlinkEvidence(adminClient, userClient, authCtx, body, true, requestId);
-      case "get_workshop_detail":
-        return await handleGetWorkshopDetail(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "save_workshop_response":
-        return await handleSaveWorkshopResponse(adminClient, userClient, authCtx, body, requestId);
-      case "add_workshop_followup_question":
-        return await handleAddWorkshopFollowupQuestion(adminClient, userClient, authCtx, body, requestId);
-      case "update_workshop_question_status":
-        return await handleUpdateWorkshopQuestionStatus(adminClient, userClient, authCtx, body, requestId);
-      case "complete_workshop":
-        return await handleSetWorkshopStatus(adminClient, userClient, authCtx, body, true, requestId);
-      case "reopen_workshop":
-        return await handleSetWorkshopStatus(adminClient, userClient, authCtx, body, false, requestId);
-      case "run_ai_workshop_questions":
-        return await handleRunAiWorkshopQuestions(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "run_ai_workshop_analysis":
-        return await handleRunAiWorkshopAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "review_workshop_report":
-        return await handleReviewWorkshopReport(adminClient, userClient, authCtx, body, requestId);
-      case "promote_workshop_finding":
-        return await handlePromoteWorkshopFinding(adminClient, userClient, authCtx, body, requestId);
-      // Phase 5 — Root Causes, Business Impacts, VE Dimensions, Value Driver Tree & Value Hypotheses
-      case "upsert_business_problem":
-        return await handleUpsertBusinessProblem(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "delete_business_problem":
-        return await handleDeleteBusinessProblem(adminClient, userClient, body, requestId);
-      case "upsert_root_cause":
-        return await handleUpsertRootCause(adminClient, userClient, authCtx, body, requestId);
-      case "delete_root_cause":
-        return await handleDeleteRootCause(adminClient, userClient, body, requestId);
-      case "run_ai_root_cause_analysis":
-        return await handleRunAiRootCauseAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "upsert_business_impact":
-        return await handleUpsertBusinessImpact(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "delete_business_impact":
-        return await handleDeleteBusinessImpact(adminClient, userClient, body, requestId);
-      case "upsert_dimension_assessment":
-        return await handleUpsertDimensionAssessment(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "run_ai_impact_and_dimension_analysis":
-        return await handleRunAiImpactAndDimensionAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "upsert_value_driver":
-        return await handleUpsertValueDriver(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "delete_value_driver":
-        return await handleDeleteValueDriver(adminClient, userClient, body, requestId);
-      case "upsert_solution_mapping":
-        return await handleUpsertSolutionMapping(adminClient, userClient, authCtx, body, requestId);
-      case "delete_solution_mapping":
-        return await handleDeleteSolutionMapping(adminClient, userClient, body, requestId);
-      case "upsert_value_driver_relationship":
-        return await handleUpsertValueDriverRelationship(adminClient, userClient, authCtx, body, requestId);
-      case "delete_value_driver_relationship":
-        return await handleDeleteValueDriverRelationship(adminClient, userClient, body, requestId);
-      case "run_ai_value_driver_tree_analysis":
-        return await handleRunAiValueDriverTreeAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "upsert_value_hypothesis":
-        return await handleUpsertValueHypothesis(adminClient, userClient, authCtx, body, requestId);
-      case "review_value_hypothesis":
-        return await handleReviewValueHypothesis(adminClient, userClient, authCtx, body, requestId);
-      case "delete_value_hypothesis":
-        return await handleDeleteValueHypothesis(adminClient, userClient, body, requestId);
-      case "run_ai_value_hypothesis_analysis":
-        return await handleRunAiValueHypothesisAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "update_workflow_step_status":
-        return await handleUpdateWorkflowStepStatus(adminClient, userClient, authCtx, body, requestId);
-      case "resolve_impact_flag":
-        return await handleResolveImpactFlag(adminClient, userClient, authCtx, body, requestId);
-      // Phase 6 — KPIs, Financial Model, Business Case & Value Realization
-      case "upsert_baseline_kpi":
-        return await handleUpsertBaselineKPI(adminClient, userClient, authCtx, body, requestId);
-      case "delete_baseline_kpi":
-        return await handleDeleteBaselineKPI(adminClient, userClient, body, requestId);
-      case "upsert_assumption":
-        return await handleUpsertAssumption(adminClient, userClient, authCtx, body, requestId);
-      case "delete_assumption":
-        return await handleDeleteAssumption(adminClient, userClient, body, requestId);
-      case "run_ai_kpi_baseline_analysis":
-        return await handleRunAiKpiBaselineAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-      case "upsert_financial_model":
-        return await handleUpsertFinancialModel(adminClient, userClient, authCtx, body, requestId);
-      case "upsert_benefit_stream":
-        return await handleUpsertBenefitStream(adminClient, userClient, authCtx, body, requestId);
-      case "delete_benefit_stream":
-        return await handleDeleteBenefitStream(adminClient, userClient, authCtx, body, requestId);
-      case "upsert_cost_stream":
-        return await handleUpsertCostStream(adminClient, userClient, authCtx, body, requestId);
-      case "delete_cost_stream":
-        return await handleDeleteCostStream(adminClient, userClient, authCtx, body, requestId);
-      case "run_financial_model_calculation":
-        return await handleRunFinancialModelCalculation(adminClient, userClient, authCtx, body, requestId);
-      case "run_ai_financial_interpretation":
-        return await handleRunAiFinancialInterpretation(adminClient, userClient, authCtx, body, requestId);
-      case "upsert_business_case":
-        return await handleUpsertBusinessCase(adminClient, userClient, authCtx, body, requestId);
-      case "generate_business_case":
-        return await handleGenerateBusinessCase(adminClient, userClient, authCtx, body, requestId);
-      case "review_business_case":
-        return await handleReviewBusinessCase(adminClient, userClient, authCtx, body, requestId);
-      case "delete_business_case":
-        return await handleDeleteBusinessCase(adminClient, userClient, body, requestId);
-      case "generate_executive_communication":
-        return await handleGenerateExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
-      case "upsert_executive_communication":
-        return await handleUpsertExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
-      case "review_executive_communication":
-        return await handleReviewExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
-      case "delete_executive_communication":
-        return await handleDeleteExecutiveCommunication(adminClient, userClient, body, requestId);
-      case "upsert_realization_plan":
-        return await handleUpsertRealizationPlan(adminClient, userClient, authCtx, body, requestId);
-      case "upsert_realization_activity":
-        return await handleUpsertRealizationActivity(adminClient, userClient, authCtx, body, requestId);
-      case "delete_realization_activity":
-        return await handleDeleteRealizationActivity(adminClient, userClient, body, requestId);
-      case "record_realization_measurement":
-        return await handleRecordRealizationMeasurement(adminClient, userClient, authCtx, body, requestId);
-      case "delete_realization_measurement":
-        return await handleDeleteRealizationMeasurement(adminClient, userClient, body, requestId);
-      case "generate_value_realization_insights":
-        return await handleGenerateValueRealizationInsights(adminClient, userClient, authCtx, body, requestId);
-      default:
-        return errResponse("VE_VALIDATION_ERROR", 400, `Unsupported Value Engineering action: '${action}'.`, requestId);
+    const response = await (async () => {
+      switch (action) {
+        case "get_configurations":
+          return handleGetConfigurations(veConfig, requestId);
+        case "get_quota_status":
+          return await handleGetQuotaStatus(adminClient, authCtx, requestId);
+        case "list_linkable_opportunities":
+          return await handleListLinkableOpportunities(userClient, authCtx, requestId);
+        case "list_projects":
+          return await handleListProjects(userClient, authCtx, body, requestId);
+        case "get_project":
+          return await handleGetProject(userClient, veConfig, body, requestId);
+        case "create_project":
+          return await handleCreateProject(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "update_project":
+          return await handleUpdateProject(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "archive_project":
+          return await handleArchiveToggle(adminClient, userClient, authCtx, body, true, requestId);
+        case "unarchive_project":
+          return await handleArchiveToggle(adminClient, userClient, authCtx, body, false, requestId);
+        case "trash_project":
+          return await handleTrashToggle(adminClient, userClient, authCtx, body, true, requestId);
+        case "restore_project":
+          return await handleTrashToggle(adminClient, userClient, authCtx, body, false, requestId);
+        case "delete_project":
+          return await handleDeleteProject(adminClient, userClient, authCtx, body, requestId);
+        case "link_opportunity":
+          return await handleLinkOpportunity(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "get_context_snapshots":
+          return await handleGetOrRebuildSnapshots(adminClient, userClient, veConfig, authCtx, body, false, requestId);
+        case "rebuild_context_snapshot":
+          return await handleGetOrRebuildSnapshots(adminClient, userClient, veConfig, authCtx, body, true, requestId);
+        case "run_ai_context_analysis":
+          return await handleRunAiContextAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+        // Phase 4 — Solution Profile, Evidence Repository & Discovery Workshops
+        case "upsert_solution_profile":
+          return await handleUpsertSolutionProfile(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "upsert_solution_capability":
+          return await handleUpsertSolutionCapability(adminClient, userClient, authCtx, body, requestId);
+        case "delete_solution_capability":
+          return await handleDeleteSolutionCapability(adminClient, userClient, body, requestId);
+        case "run_ai_solution_analysis":
+          return await handleRunAiSolutionAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "list_evidence":
+          return await handleListEvidence(adminClient, userClient, body, requestId);
+        case "create_evidence_upload_url":
+          return await handleCreateEvidenceUploadUrl(adminClient, userClient, body, requestId);
+        case "get_evidence_download_url":
+          return await handleGetEvidenceDownloadUrl(adminClient, userClient, body, requestId);
+        case "create_evidence":
+          return await handleCreateOrUpdateEvidence(adminClient, userClient, authCtx, body, false, requestId);
+        case "update_evidence":
+        case "validate_evidence":
+          return await handleCreateOrUpdateEvidence(adminClient, userClient, authCtx, body, true, requestId);
+        case "link_evidence":
+          return await handleLinkOrUnlinkEvidence(adminClient, userClient, authCtx, body, false, requestId);
+        case "unlink_evidence":
+          return await handleLinkOrUnlinkEvidence(adminClient, userClient, authCtx, body, true, requestId);
+        case "get_workshop_detail":
+          return await handleGetWorkshopDetail(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "save_workshop_response":
+          return await handleSaveWorkshopResponse(adminClient, userClient, authCtx, body, requestId);
+        case "add_workshop_followup_question":
+          return await handleAddWorkshopFollowupQuestion(adminClient, userClient, authCtx, body, requestId);
+        case "update_workshop_question_status":
+          return await handleUpdateWorkshopQuestionStatus(adminClient, userClient, authCtx, body, requestId);
+        case "complete_workshop":
+          return await handleSetWorkshopStatus(adminClient, userClient, authCtx, body, true, requestId);
+        case "reopen_workshop":
+          return await handleSetWorkshopStatus(adminClient, userClient, authCtx, body, false, requestId);
+        case "run_ai_workshop_questions":
+          return await handleRunAiWorkshopQuestions(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "run_ai_workshop_analysis":
+          return await handleRunAiWorkshopAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "review_workshop_report":
+          return await handleReviewWorkshopReport(adminClient, userClient, authCtx, body, requestId);
+        case "promote_workshop_finding":
+          return await handlePromoteWorkshopFinding(adminClient, userClient, authCtx, body, requestId);
+        // Phase 5 — Root Causes, Business Impacts, VE Dimensions, Value Driver Tree & Value Hypotheses
+        case "upsert_business_problem":
+          return await handleUpsertBusinessProblem(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "delete_business_problem":
+          return await handleDeleteBusinessProblem(adminClient, userClient, body, requestId);
+        case "upsert_root_cause":
+          return await handleUpsertRootCause(adminClient, userClient, authCtx, body, requestId);
+        case "delete_root_cause":
+          return await handleDeleteRootCause(adminClient, userClient, body, requestId);
+        case "run_ai_root_cause_analysis":
+          return await handleRunAiRootCauseAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "upsert_business_impact":
+          return await handleUpsertBusinessImpact(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "delete_business_impact":
+          return await handleDeleteBusinessImpact(adminClient, userClient, body, requestId);
+        case "upsert_dimension_assessment":
+          return await handleUpsertDimensionAssessment(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "run_ai_impact_and_dimension_analysis":
+          return await handleRunAiImpactAndDimensionAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "upsert_value_driver":
+          return await handleUpsertValueDriver(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "delete_value_driver":
+          return await handleDeleteValueDriver(adminClient, userClient, body, requestId);
+        case "upsert_solution_mapping":
+          return await handleUpsertSolutionMapping(adminClient, userClient, authCtx, body, requestId);
+        case "delete_solution_mapping":
+          return await handleDeleteSolutionMapping(adminClient, userClient, body, requestId);
+        case "upsert_value_driver_relationship":
+          return await handleUpsertValueDriverRelationship(adminClient, userClient, authCtx, body, requestId);
+        case "delete_value_driver_relationship":
+          return await handleDeleteValueDriverRelationship(adminClient, userClient, body, requestId);
+        case "run_ai_value_driver_tree_analysis":
+          return await handleRunAiValueDriverTreeAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "upsert_value_hypothesis":
+          return await handleUpsertValueHypothesis(adminClient, userClient, authCtx, body, requestId);
+        case "review_value_hypothesis":
+          return await handleReviewValueHypothesis(adminClient, userClient, authCtx, body, requestId);
+        case "delete_value_hypothesis":
+          return await handleDeleteValueHypothesis(adminClient, userClient, body, requestId);
+        case "run_ai_value_hypothesis_analysis":
+          return await handleRunAiValueHypothesisAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "update_workflow_step_status":
+          return await handleUpdateWorkflowStepStatus(adminClient, userClient, authCtx, body, requestId);
+        case "resolve_impact_flag":
+          return await handleResolveImpactFlag(adminClient, userClient, authCtx, body, requestId);
+        // Phase 6 — KPIs, Financial Model, Business Case & Value Realization
+        case "upsert_baseline_kpi":
+          return await handleUpsertBaselineKPI(adminClient, userClient, authCtx, body, requestId);
+        case "delete_baseline_kpi":
+          return await handleDeleteBaselineKPI(adminClient, userClient, body, requestId);
+        case "upsert_assumption":
+          return await handleUpsertAssumption(adminClient, userClient, authCtx, body, requestId);
+        case "delete_assumption":
+          return await handleDeleteAssumption(adminClient, userClient, body, requestId);
+        case "run_ai_kpi_baseline_analysis":
+          return await handleRunAiKpiBaselineAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+        case "upsert_financial_model":
+          return await handleUpsertFinancialModel(adminClient, userClient, authCtx, body, requestId);
+        case "upsert_benefit_stream":
+          return await handleUpsertBenefitStream(adminClient, userClient, authCtx, body, requestId);
+        case "delete_benefit_stream":
+          return await handleDeleteBenefitStream(adminClient, userClient, authCtx, body, requestId);
+        case "upsert_cost_stream":
+          return await handleUpsertCostStream(adminClient, userClient, authCtx, body, requestId);
+        case "delete_cost_stream":
+          return await handleDeleteCostStream(adminClient, userClient, authCtx, body, requestId);
+        case "run_financial_model_calculation":
+          return await handleRunFinancialModelCalculation(adminClient, userClient, authCtx, body, requestId);
+        case "run_ai_financial_interpretation":
+          return await handleRunAiFinancialInterpretation(adminClient, userClient, authCtx, body, requestId);
+        case "upsert_business_case":
+          return await handleUpsertBusinessCase(adminClient, userClient, authCtx, body, requestId);
+        case "generate_business_case":
+          return await handleGenerateBusinessCase(adminClient, userClient, authCtx, body, requestId);
+        case "review_business_case":
+          return await handleReviewBusinessCase(adminClient, userClient, authCtx, body, requestId);
+        case "delete_business_case":
+          return await handleDeleteBusinessCase(adminClient, userClient, body, requestId);
+        case "generate_executive_communication":
+          return await handleGenerateExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
+        case "upsert_executive_communication":
+          return await handleUpsertExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
+        case "review_executive_communication":
+          return await handleReviewExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
+        case "delete_executive_communication":
+          return await handleDeleteExecutiveCommunication(adminClient, userClient, body, requestId);
+        case "upsert_realization_plan":
+          return await handleUpsertRealizationPlan(adminClient, userClient, authCtx, body, requestId);
+        case "upsert_realization_activity":
+          return await handleUpsertRealizationActivity(adminClient, userClient, authCtx, body, requestId);
+        case "delete_realization_activity":
+          return await handleDeleteRealizationActivity(adminClient, userClient, body, requestId);
+        case "record_realization_measurement":
+          return await handleRecordRealizationMeasurement(adminClient, userClient, authCtx, body, requestId);
+        case "delete_realization_measurement":
+          return await handleDeleteRealizationMeasurement(adminClient, userClient, body, requestId);
+        case "generate_value_realization_insights":
+          return await handleGenerateValueRealizationInsights(adminClient, userClient, authCtx, body, requestId);
+        default:
+          return errResponse("VE_VALIDATION_ERROR", 400, `Unsupported Value Engineering action: '${action}'.`, requestId);
+      }
+    })();
+    if (response.status >= 200 && response.status < 300 && VE_PROJECT_TOUCH_ACTIONS.has(action)) {
+      const targetProjectId = cleanString(body?.ve_project_id);
+      if (targetProjectId) {
+        await touchProjectUpdatedAt(adminClient, authCtx, targetProjectId);
+      }
     }
+    return response;
   } catch (err) {
     if (err instanceof VEAppError) {
       return errResponse(err.code, err.httpStatus, err.message, requestId, err.details, err.topLevelFields);
