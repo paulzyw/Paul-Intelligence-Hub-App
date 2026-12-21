@@ -2549,5 +2549,120 @@ export const valueEngineeringService = {
       { ve_project_id: projectId },
       options
     );
+  },
+
+  async exportProjectsArchive(
+    projectIds: string[],
+    options?: { expectedUserId?: string | null; organizationId?: string | null }
+  ): Promise<{
+    entries: Array<{ summary: Record<string, any>; data: Record<string, any> }>;
+  }> {
+    return invokeValueEngineering(
+      'export_projects_archive',
+      { ve_project_ids: projectIds },
+      options
+    );
+  },
+
+  async importProjectsArchive(
+    entries: Array<{ title_override?: string; data: Record<string, any> }>,
+    options?: { expectedUserId?: string | null; organizationId?: string | null }
+  ): Promise<{
+    imported_count: number;
+    imported_business_cases_count: number;
+    projects: VEProjectRecord[];
+  }> {
+    return invokeValueEngineering(
+      'import_projects_archive',
+      { entries },
+      options
+    );
   }
 };
+
+export const VE_REALIZATION_GENERAL_KPI_FILTER = '__general__';
+
+export function computeRealizationVariance(
+  targetValue?: number | null,
+  actualValue?: number | null
+): number | null {
+  if (targetValue == null || actualValue == null) return null;
+  const target = Number(targetValue);
+  const actual = Number(actualValue);
+  if (!Number.isFinite(target) || !Number.isFinite(actual)) return null;
+  return Number((actual - target).toFixed(4));
+}
+
+export function isRealizationVarianceFavorable(
+  variance: number | null,
+  directionality?: VEKPIDirectionality | null
+): boolean | null {
+  if (variance == null) return null;
+  if (directionality === 'decrease_is_better') {
+    return variance <= 0;
+  }
+  if (directionality === 'target_range') {
+    return variance === 0;
+  }
+  if (directionality === 'context_dependent') {
+    return null;
+  }
+  return variance >= 0;
+}
+
+export function resolveKpiAutoFillTarget(
+  kpi?: Pick<VEBaselineKPIRecord, 'target_value'> | null
+): string {
+  if (!kpi || kpi.target_value == null) return '';
+  const num = Number(kpi.target_value);
+  return Number.isFinite(num) ? String(num) : '';
+}
+
+export interface VERealizationChartPoint {
+  period: string;
+  Target: number;
+  Actual: number;
+  Variance: number;
+  kpiId: string | null;
+  kpiName: string;
+  unit: string | null;
+  directionality: VEKPIDirectionality | null;
+  favorable: boolean | null;
+}
+
+export function buildRealizationVarianceChartData(
+  measurements: VERealizationMeasurementRecord[],
+  kpis: VEBaselineKPIRecord[],
+  chartKpiFilter: string = 'all'
+): VERealizationChartPoint[] {
+  const kpiById = new Map(kpis.map((k) => [k.id, k]));
+  return measurements
+    .filter((m) => m.target_value != null || m.actual_value != null)
+    .filter((m) => {
+      if (!chartKpiFilter || chartKpiFilter === 'all') return true;
+      if (chartKpiFilter === VE_REALIZATION_GENERAL_KPI_FILTER) {
+        return !m.kpi_baseline_id;
+      }
+      return m.kpi_baseline_id === chartKpiFilter;
+    })
+    .map((m) => {
+      const kpi = m.kpi_baseline_id ? kpiById.get(m.kpi_baseline_id) : undefined;
+      const target = Number(m.target_value ?? 0);
+      const actual = Number(m.actual_value ?? 0);
+      const computedVariance = computeRealizationVariance(m.target_value, m.actual_value);
+      const variance = computedVariance ?? 0;
+      const favorable = isRealizationVarianceFavorable(computedVariance, kpi?.directionality);
+      return {
+        period: m.measurement_period,
+        Target: target,
+        Actual: actual,
+        Variance: variance,
+        kpiId: m.kpi_baseline_id || null,
+        kpiName: kpi?.kpi_name || 'General',
+        unit: kpi?.unit || null,
+        directionality: kpi?.directionality || null,
+        favorable
+      };
+    });
+}
+

@@ -4,11 +4,13 @@ import {
   ArchiveRestore,
   ArrowLeft,
   Calculator,
+  Download,
   FolderKanban,
   LayoutDashboard,
   Plus,
   RefreshCw,
-  Share2
+  Share2,
+  Upload
 } from 'lucide-react';
 import type { VEAppViewMode, VEProjectRecord, VEQuotaStatus } from '../types';
 import type { RevOSVisibilityScope } from '../../utils/visibilityScope';
@@ -30,6 +32,9 @@ export interface VEWorkspaceHeaderProps {
   onToggleArchiveProject: () => void;
   archivingProject: boolean;
   onOpenCreateWizard: () => void;
+  onOpenExportModal?: () => void;
+  onOpenImportModal?: () => void;
+  exportDisabled?: boolean;
   onRefresh: () => void;
   refreshing: boolean;
 }
@@ -50,6 +55,9 @@ export const VEWorkspaceHeader: React.FC<VEWorkspaceHeaderProps> = ({
   onToggleArchiveProject,
   archivingProject,
   onOpenCreateWizard,
+  onOpenExportModal,
+  onOpenImportModal,
+  exportDisabled = false,
   onRefresh,
   refreshing
 }) => {
@@ -125,6 +133,17 @@ export const VEWorkspaceHeader: React.FC<VEWorkspaceHeaderProps> = ({
 
           {activeProject ? (
             <>
+              {onOpenExportModal && !activeProject.deleted_at && (
+                <button
+                  type="button"
+                  onClick={onOpenExportModal}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent/40 hover:text-accent transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export (.revos-value)</span>
+                </button>
+              )}
+
               {canShareProject && (
                 <button
                   type="button"
@@ -156,14 +175,39 @@ export const VEWorkspaceHeader: React.FC<VEWorkspaceHeaderProps> = ({
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={onOpenCreateWizard}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Create VE Project</span>
-            </button>
+            <>
+              {onOpenImportModal && (
+                <button
+                  type="button"
+                  onClick={onOpenImportModal}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent/40 hover:text-accent transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Import (.revos-value)</span>
+                </button>
+              )}
+
+              {onOpenExportModal && (
+                <button
+                  type="button"
+                  disabled={exportDisabled}
+                  onClick={onOpenExportModal}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent/40 hover:text-accent disabled:opacity-45 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export (.revos-value)</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onOpenCreateWizard}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-black text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Create VE Project</span>
+              </button>
+            </>
           )}
         </div>
       </div>

@@ -6,6 +6,7 @@ import {
   ArchiveRestore,
   Briefcase,
   Calculator,
+  Download,
   FolderOpen,
   Link2,
   Loader2,
@@ -13,6 +14,7 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Upload,
   X
 } from 'lucide-react';
 import { buildCategoryNameMap, buildSegmentNameMap } from '../config/taxonomyLookup';
@@ -35,6 +37,8 @@ export interface VEProjectDashboardProps {
   onChangePortfolioFilter: (includeArchived: boolean, includeTrashed: boolean) => void;
   onOpenProject: (projectId: string) => void;
   onOpenCreateWizard: (prefillMode: 'blank' | 'opportunity') => void;
+  onOpenImportModal?: () => void;
+  onExportProject?: (project: VEProjectRecord) => void;
   onArchiveToggle: (project: VEProjectRecord) => void;
   onTrashProject: (project: VEProjectRecord) => Promise<void> | void;
   onRestoreProject: (project: VEProjectRecord) => Promise<void> | void;
@@ -56,6 +60,8 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
   onChangePortfolioFilter,
   onOpenProject,
   onOpenCreateWizard,
+  onOpenImportModal,
+  onExportProject,
   onArchiveToggle,
   onTrashProject,
   onRestoreProject,
@@ -260,6 +266,16 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
               <Link2 className="h-3.5 w-3.5" />
               <span>Import from RevOS Opportunity</span>
             </button>
+            {onOpenImportModal && (
+              <button
+                type="button"
+                onClick={onOpenImportModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 hover:text-accent transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>Import Project (.revos-value)</span>
+              </button>
+            )}
           </div>
         </section>
       ) : (
@@ -469,6 +485,18 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
                             </div>
                           ) : (
                             <div className="inline-flex items-center justify-end gap-1.5">
+                              {onExportProject && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => onExportProject(project)}
+                                  title="Export Project (.revos-value)"
+                                  aria-label={`Export ${project.project_name} (.revos-value)`}
+                                  className="p-1.5 rounded-lg border border-border bg-bg-primary text-text-secondary hover:text-accent hover:border-accent/40 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => onArchiveToggle(project)}

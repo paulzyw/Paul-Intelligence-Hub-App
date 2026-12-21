@@ -6,6 +6,13 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import * as esbuild from 'esbuild';
 import { getVEConfigurationService } from '../src/apps/revos/value-engineering/config';
+import {
+  VE_REALIZATION_GENERAL_KPI_FILTER,
+  buildRealizationVarianceChartData,
+  computeRealizationVariance,
+  isRealizationVarianceFavorable,
+  resolveKpiAutoFillTarget,
+} from '../src/apps/revos/value-engineering/services/valueEngineeringService';
 
 type Row = Record<string, any>;
 
@@ -453,13 +460,49 @@ function createPhase7Harness() {
           variance_assessment: 'Current Q1 telemetry runs +8.3% above baseline target compliance.',
           recommended_activities: [
             {
-              phase: 'Phase 1: Baseline',
-              activity_name: 'Lock historical PO exception baseline export',
+              phase: 'Phase 1 — Baseline',
+              activity_name: 'Establish Telemetry Data Feed',
               activity_description: 'Verify 90-day trailing spend exception rate prior to cutover.',
               suggested_owner_role: 'Procurement Operations Lead',
               milestone: true,
               measurement_frequency: 'monthly',
               risks: ['Incomplete ERP vendor categorization']
+            },
+            {
+              phase: 'Phase 2 — Deploy',
+              activity_name: 'Site Performance Dashboard Rollout',
+              activity_description: 'Deploy automated PO compliance connectors and reporting views.',
+              suggested_owner_role: 'IT Integration Lead',
+              milestone: true,
+              measurement_frequency: 'weekly',
+              risks: ['Connector API throttling']
+            },
+            {
+              phase: 'Phase 3 — Adopt',
+              activity_name: 'Corrective Action Workflow Training',
+              activity_description: 'Enable regional procurement teams on exception triage workflows.',
+              suggested_owner_role: 'Change Enablement Lead',
+              milestone: true,
+              measurement_frequency: 'monthly',
+              risks: ['Low buyer adoption']
+            },
+            {
+              phase: 'Phase 4 — Realize',
+              activity_name: 'Benefit Realization Review',
+              activity_description: 'Audit captured compliance savings against Year 1 baseline.',
+              suggested_owner_role: 'Value Realization Lead',
+              milestone: true,
+              measurement_frequency: 'quarterly',
+              risks: ['Delayed invoice reconciliation']
+            },
+            {
+              phase: 'Phase 5 — Optimize',
+              activity_name: 'Continuous Improvement Cycle',
+              activity_description: 'Tune automated approval rules and expand indirect services coverage.',
+              suggested_owner_role: 'Continuous Improvement Lead',
+              milestone: true,
+              measurement_frequency: 'quarterly',
+              risks: ['Rule drift over time']
             }
           ],
           telemetry_alerts: ['Monitor catalog compliance weekly during first 60 days'],
@@ -641,7 +684,16 @@ test('Phase 7 enforces 409 stale-run guard, approves/supersedes Business Case ve
   });
   assert.equal(ai12Res.status, 200);
   assert.equal(ai12Res.json.data.user_confirmation_required, true);
-  assert.equal(ai12Res.json.data.insights.recommended_activities.length, 1);
+  assert.deepEqual(
+    ai12Res.json.data.insights.recommended_activities.map((a: any) => a.phase),
+    [
+      'Phase 1 — Baseline',
+      'Phase 2 — Deploy',
+      'Phase 3 — Adopt',
+      'Phase 4 — Realize',
+      'Phase 5 — Optimize',
+    ]
+  );
 
   // 7. get_project hydrates Phase 7 artifacts
   const detailRes = await callAction(handler, 'token-a', {
@@ -711,6 +763,14 @@ test('Phase 7 UI modules integrate TiptapEditor, portaled A4 print studio, Torna
   assert.ok(studioCode.includes('targetNewCaseRun'));
   assert.ok(studioCode.includes('buildDeterministicCaseContent(targetNewCaseRun)'));
   assert.ok(studioCode.includes('Newer Step 12 Calculation Available'));
+  assert.ok(studioCode.includes('Report Export'));
+  assert.ok(studioCode.includes('JSON Download'));
+  assert.ok(studioCode.includes('expectedNetBusinessValue'));
+  assert.ok(studioCode.includes('7. Executive Decision Page'));
+  assert.ok(studioCode.includes('4. Modeled Economics'));
+  assert.ok(studioCode.includes('Expected Gross Business Value'));
+  assert.ok(studioCode.includes('Expected Net Business Value'));
+  assert.ok(studioCode.includes('5. Key Decision Considerations'));
   assert.equal(studioCode.includes('dangerouslySetInnerHTML'), false, 'Must use XSS-safe framework bindings, never dangerouslySetInnerHTML');
 
   const realizationCode = fs.readFileSync(
@@ -720,6 +780,42 @@ test('Phase 7 UI modules integrate TiptapEditor, portaled A4 print studio, Torna
   assert.ok(realizationCode.includes('VE-AI-12'));
   assert.ok(realizationCode.includes('ComposedChart'));
   assert.ok(realizationCode.includes('Adopt into Plan'));
+  assert.ok(realizationCode.includes('ve-realization-chart-kpi-filter'));
+  assert.ok(realizationCode.includes('handleSelectMeasurementKpi'));
+  assert.ok(realizationCode.includes('isRealizationVarianceFavorable'));
+
+  assert.equal(computeRealizationVariance(14, 10), -4);
+  assert.equal(computeRealizationVariance(80, 85), 5);
+  assert.equal(isRealizationVarianceFavorable(-4, 'decrease_is_better'), true);
+  assert.equal(isRealizationVarianceFavorable(4, 'decrease_is_better'), false);
+  assert.equal(isRealizationVarianceFavorable(5, 'increase_is_better'), true);
+  assert.equal(isRealizationVarianceFavorable(-5, 'increase_is_better'), false);
+  assert.equal(isRealizationVarianceFavorable(0, 'target_range'), true);
+  assert.equal(isRealizationVarianceFavorable(2, 'target_range'), false);
+  assert.equal(isRealizationVarianceFavorable(2, 'context_dependent'), null);
+
+  assert.equal(resolveKpiAutoFillTarget({ target_value: 14 }), '14');
+  assert.equal(resolveKpiAutoFillTarget({ target_value: null }), '');
+  assert.equal(resolveKpiAutoFillTarget(null), '');
+
+  const sampleKpis: any[] = [
+    { id: 'kpi-cycle', kpi_name: 'Activation Cycle Time', unit: 'Days', directionality: 'decrease_is_better', target_value: 14 },
+    { id: 'kpi-adopt', kpi_name: 'Portal Adoption', unit: '%', directionality: 'increase_is_better', target_value: 85 },
+  ];
+  const sampleMeas: any[] = [
+    { id: 'm1', kpi_baseline_id: 'kpi-cycle', measurement_period: 'Month 1', target_value: 14, actual_value: 10 },
+    { id: 'm2', kpi_baseline_id: 'kpi-adopt', measurement_period: 'Month 1', target_value: 85, actual_value: 90 },
+    { id: 'm3', kpi_baseline_id: null, measurement_period: 'Month 2', target_value: 100, actual_value: 95 },
+  ];
+  assert.equal(buildRealizationVarianceChartData(sampleMeas, sampleKpis, 'all').length, 3);
+  const cycleOnly = buildRealizationVarianceChartData(sampleMeas, sampleKpis, 'kpi-cycle');
+  assert.equal(cycleOnly.length, 1);
+  assert.equal(cycleOnly[0].kpiName, 'Activation Cycle Time');
+  assert.equal(cycleOnly[0].Variance, -4);
+  assert.equal(cycleOnly[0].favorable, true);
+  const generalOnly = buildRealizationVarianceChartData(sampleMeas, sampleKpis, VE_REALIZATION_GENERAL_KPI_FILTER);
+  assert.equal(generalOnly.length, 1);
+  assert.equal(generalOnly[0].kpiName, 'General');
 
   const outcomesCode = fs.readFileSync(
     path.resolve(process.cwd(), 'src/apps/revos/value-engineering/components/VEFinancialOutcomesView.tsx'),

@@ -7,6 +7,7 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   Download,
   Edit3,
   FileText,
@@ -241,10 +242,12 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
   const [sectionDraftHtml, setSectionDraftHtml] = useState<string>('');
   const [savingSectionEdit, setSavingSectionEdit] = useState(false);
 
-  // Panels: Validation, Version History, 7-Page PDF Studio
+  // Panels: Validation, Version History, 7-Page PDF Studio, Export Menu
   const [showValidationPanel, setShowValidationPanel] = useState(false);
   const [showVersionDrawer, setShowVersionDrawer] = useState(false);
   const [showPdfPreview, setShowPdfPreview] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [isInIframe, setIsInIframe] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportProgress, setExportProgress] = useState('');
@@ -257,6 +260,24 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
       setIsInIframe(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [exportMenuOpen]);
 
   useEffect(() => {
     if (!showPdfPreview) return;
@@ -467,6 +488,10 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
   const sectionsHtml: Record<string, string> = content?.sections_html || {};
   const metrics = linkedRun?.metric_results;
   const cashFlow = linkedRun?.cash_flow_results || [];
+  const expectedNetBusinessValue =
+    cashFlow.length > 0
+      ? cashFlow[cashFlow.length - 1].cumulative_cash_flow
+      : metrics?.total_net_benefit;
   const scenarios = linkedRun?.scenario_results;
   const sensitivityVars = (linkedRun?.sensitivity_results as any)?.variables || [];
 
@@ -1041,26 +1066,54 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             VE-AI-10 Synthesize Case
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowPdfPreview(true)}
-            disabled={!linkedRun}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-accent/40 bg-accent/10 text-xs font-semibold text-accent hover:bg-accent/20 disabled:opacity-50 cursor-pointer"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            7-Page PDF Studio
-          </button>
-
-          {activeCase && (
+          <div ref={exportMenuRef} className="relative">
             <button
               type="button"
-              onClick={handleExportJson}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 cursor-pointer"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              disabled={!linkedRun && !activeCase}
+              aria-haspopup="menu"
+              aria-expanded={exportMenuOpen}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-accent/40 bg-accent/10 text-xs font-semibold text-accent hover:bg-accent/20 disabled:opacity-50 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              JSON
+              <span>Report Export</span>
+              <ChevronDown className="w-3.5 h-3.5" />
             </button>
-          )}
+
+            {exportMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-1.5 w-52 z-30 rounded-xl border border-border bg-bg-surface shadow-xl py-1"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!linkedRun}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    setShowPdfPreview(true);
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-text-primary hover:bg-bg-primary flex items-center gap-2 disabled:opacity-40 cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-accent shrink-0" />
+                  <span>7-Page PDF Studio</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!activeCase}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    handleExportJson();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs font-semibold text-text-primary hover:bg-bg-primary flex items-center gap-2 disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-text-secondary shrink-0" />
+                  <span>JSON Download</span>
+                </button>
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
@@ -2156,9 +2209,40 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                           </div>
                         </div>
                       </div>
-                      <div className="pt-4 space-y-2">
+                      <div className="pt-2 space-y-2.5">
                         <h2 className="text-lg font-bold border-b border-slate-200 pb-1">1. Executive Summary (BC-01)</h2>
                         <SafeRichText paper html={sectionsHtml['BC-01']} fallback={content.executive_summary?.strategic_conclusion} />
+                        <div className="grid grid-cols-2 gap-3 pt-1 text-xs">
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-slate-900">1.1 Business Challenge</div>
+                            <p className="text-slate-600 leading-relaxed">
+                              {content.executive_summary?.business_challenge || '—'}
+                            </p>
+                          </div>
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-slate-900">1.2 Business Problem</div>
+                            <p className="text-slate-600 leading-relaxed">
+                              {content.executive_summary?.business_problem || '—'}
+                            </p>
+                          </div>
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-slate-900">1.3 Root Cause</div>
+                            <p className="text-slate-600 leading-relaxed">
+                              {content.executive_summary?.root_cause || '—'}
+                            </p>
+                          </div>
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-slate-900">1.4 Proposed Solution Capabilities</div>
+                            <ul className="list-disc list-inside text-slate-600 space-y-0.5">
+                              {((content.executive_summary?.proposed_solution_components || []).length > 0
+                                ? content.executive_summary?.proposed_solution_components || []
+                                : capabilities.map((c) => `${c.capability_name}${c.capability_description ? ` — ${c.capability_description}` : ''}`)
+                              ).map((s: string, i: number) => (
+                                <li key={i}>{s}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
                       </div>
                     </div>
                     <div className="text-xs text-slate-400 flex justify-between border-t border-slate-200 pt-3">
@@ -2211,6 +2295,31 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                       <div>
                         <h3 className="text-sm font-bold text-slate-900 mb-1">Business Need & Current State</h3>
                         <SafeRichText paper html={sectionsHtml['BC-02']} fallback={content.current_state_narrative} />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900 mb-1.5">Current vs. Future Process</h3>
+                        {sectionsHtml['BC-03'] ? (
+                          <SafeRichText paper html={sectionsHtml['BC-03']} />
+                        ) : (
+                          <div className="grid grid-cols-2 gap-3 text-xs">
+                            <div className="bg-rose-50 border border-rose-200 rounded-lg p-2.5">
+                              <div className="font-bold text-rose-800 mb-1">Before</div>
+                              <ul className="space-y-0.5 text-slate-700">
+                                {(content.process_change?.before_steps || []).map((st: string, i: number) => (
+                                  <li key={i}>↓ {st}</li>
+                                ))}
+                              </ul>
+                            </div>
+                            <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                              <div className="font-bold text-emerald-800 mb-1">After</div>
+                              <ul className="space-y-0.5 text-slate-700">
+                                {(content.process_change?.after_steps || []).map((st: string, i: number) => (
+                                  <li key={i}>→ {st}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          </div>
+                        )}
                       </div>
                       <div>
                         <h3 className="text-sm font-bold text-slate-900 mb-1">Value Driver Tree Summary ({valueDrivers.length} Drivers)</h3>
@@ -2327,6 +2436,23 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                           ))}
                         </tbody>
                       </table>
+                      {(metrics || sectionsHtml['BC-10']) && (
+                        <div className="space-y-1.5">
+                          <h3 className="text-sm font-bold text-slate-900">Financial Evaluation</h3>
+                          {sectionsHtml['BC-10'] ? (
+                            <SafeRichText paper html={sectionsHtml['BC-10']} />
+                          ) : metrics ? (
+                            <div className="p-3 border border-slate-200 rounded-lg bg-slate-50">
+                              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-700 font-mono">
+                                <li>ROI: {Math.round(metrics.roi_percentage)}% ({fmtCurrency(metrics.total_net_benefit, currency)} Net)</li>
+                                <li>NPV (@ {(metrics.annual_discount_rate * 100).toFixed(2)}%): {fmtCurrency(metrics.npv, currency)}</li>
+                                <li>IRR: {metrics.irr_percentage ?? 'N/A'}% · BCR: {metrics.benefit_to_cost_ratio ?? 'N/A'}x</li>
+                                <li>Simple Payback: {metrics.payback_period_months ?? 'N/A'} mo · Discounted: {metrics.discounted_payback_months ?? 'N/A'} mo</li>
+                              </ul>
+                            </div>
+                          ) : null}
+                        </div>
+                      )}
                       {scenarios && (
                         <div className="grid grid-cols-3 gap-3 text-xs pt-2">
                           {(['conservative', 'base', 'upside'] as const).map((k) => (
@@ -2383,26 +2509,103 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                     </div>
                   </div>
 
-                  {/* PAGE 7: Governance, Assumptions & BC-VAL Appendix */}
+                  {/* PAGE 7: Executive Decision Page */}
                   <div className="a4-page-canvas justify-between text-slate-900">
-                    <div className="space-y-5">
+                    <div className="space-y-3.5">
                       <h2 className="text-2xl font-extrabold text-slate-900 border-b-2 border-slate-900 pb-2">
-                        7. Governance, Assumptions & Traceability Appendix
+                        7. Executive Decision Page
                       </h2>
-                      <div className="space-y-2">
-                        <h3 className="text-sm font-bold text-slate-900">Disclosed Financial & Operational Assumptions ({assumptions.length})</h3>
-                        <ul className="list-disc list-inside text-xs text-slate-700 space-y-1">
-                          {assumptions.slice(0, 10).map((a) => (
+                      {sectionsHtml['BC-13'] ? (
+                        <SafeRichText paper html={sectionsHtml['BC-13']} />
+                      ) : (
+                        <div className="space-y-2.5">
+                          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                            <div className="text-xs font-bold uppercase text-indigo-700">1. The Opportunity</div>
+                            <p className="text-xs text-slate-800 mt-1 leading-relaxed">
+                              {content.executive_decision_page?.the_opportunity || '—'}
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+                              <div className="text-xs font-bold uppercase text-emerald-800">2. The Value</div>
+                              <p className="text-xs text-slate-800 mt-1 leading-relaxed">
+                                {content.executive_decision_page?.the_value || '—'}
+                              </p>
+                            </div>
+                            <div className="p-3 rounded-lg bg-slate-900 text-white">
+                              <div className="text-xs font-bold uppercase text-amber-300">3. The Investment</div>
+                              <p className="text-xs text-slate-100 mt-1 leading-relaxed">
+                                {content.executive_decision_page?.the_investment || '—'}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
+                        <div className="text-xs font-bold uppercase text-slate-900">4. Modeled Economics</div>
+                        <div className="grid grid-cols-3 gap-2 text-xs">
+                          <div className="p-2 rounded bg-white border border-slate-200">
+                            <div className="text-[11px] text-slate-500">Expected Gross Business Value</div>
+                            <div className="font-mono font-bold text-slate-900 mt-0.5">
+                              {metrics ? fmtCurrency(metrics.total_gross_benefits, currency) : 'N/A'}
+                            </div>
+                          </div>
+                          <div className="p-2 rounded bg-white border border-slate-200">
+                            <div className="text-[11px] text-slate-500">Expected Net Business Value</div>
+                            <div className="font-mono font-bold text-emerald-700 mt-0.5">
+                              {expectedNetBusinessValue != null ? fmtCurrency(expectedNetBusinessValue, currency) : 'N/A'}
+                            </div>
+                          </div>
+                          <div className="p-2 rounded bg-white border border-slate-200">
+                            <div className="text-[11px] text-slate-500">ROI</div>
+                            <div className="font-mono font-bold text-slate-900 mt-0.5">
+                              {metrics ? `${Math.round(metrics.roi_percentage)}%` : 'N/A'}
+                            </div>
+                          </div>
+                          <div className="p-2 rounded bg-white border border-slate-200">
+                            <div className="text-[11px] text-slate-500">NPV</div>
+                            <div className="font-mono font-bold text-slate-900 mt-0.5">
+                              {metrics ? fmtCurrency(metrics.npv, currency) : 'N/A'}
+                            </div>
+                          </div>
+                          <div className="p-2 rounded bg-white border border-slate-200">
+                            <div className="text-[11px] text-slate-500">IRR</div>
+                            <div className="font-mono font-bold text-slate-900 mt-0.5">
+                              {metrics?.irr_percentage ?? 'N/A'}%
+                            </div>
+                          </div>
+                          <div className="p-2 rounded bg-white border border-slate-200">
+                            <div className="text-[11px] text-slate-500">Payback</div>
+                            <div className="font-mono font-bold text-slate-900 mt-0.5">
+                              {metrics?.payback_period_months ?? 'N/A'} mo
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {!sectionsHtml['BC-13'] && (
+                        <div className="space-y-1">
+                          <h3 className="text-xs font-bold uppercase text-slate-900">5. Key Decision Considerations</h3>
+                          <ul className="list-disc list-inside text-xs text-slate-700 space-y-0.5">
+                            {(content.executive_decision_page?.key_decision_considerations || []).map((c: string, i: number) => (
+                              <li key={i}>{c}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                        <h3 className="text-xs font-bold text-slate-900">Disclosed Financial & Operational Assumptions ({assumptions.length})</h3>
+                        <ul className="list-disc list-inside text-[11px] text-slate-700 space-y-0.5">
+                          {assumptions.slice(0, 6).map((a) => (
                             <li key={a.id}>
                               <strong>{a.assumption_name}:</strong> {a.assumption_description} ({a.validation_status})
                             </li>
                           ))}
                         </ul>
-                      </div>
-                      <div className="space-y-2">
-                        <h3 className="text-sm font-bold text-slate-900">BC-VAL Governance Gate Summary</h3>
-                        <div className="text-xs text-slate-700">
-                          Passed {bcValidationReport.rules.filter((r) => r.passed).length} of 20 validation rules · Authoritative Run #{linkedRun?.run_number ?? '—'} · Currency {currency}.
+                        <div className="text-[11px] text-slate-600 pt-1">
+                          <strong>BC-VAL Governance Gate Summary:</strong> Passed {bcValidationReport.rules.filter((r) => r.passed).length} of 20 validation rules · Authoritative Run #{linkedRun?.run_number ?? '—'} · Currency {currency}.
                         </div>
                       </div>
                     </div>

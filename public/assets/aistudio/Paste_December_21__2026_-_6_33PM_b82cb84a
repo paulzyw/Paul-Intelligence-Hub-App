@@ -1,0 +1,272 @@
+18:32:53.026
+System
+Build
+ Render Start 
+18:32:54.457
+Backend
+Log
+ CONNECTED 
+18:32:54.499
+Backend
+Log
+ Server restarting... 
+18:32:54.499
+Backend
+Log
+ Server stopped. 
+18:32:54.499
+Backend
+Log
+ Server started on port 3000. 
+18:32:54.499
+Backend
+Log
+ Pre-warming 1 paths...
+  
+  > react-example@0.0.0 dev
+  > tsx server.ts --port 3000 --host 0.0.0.0
+  
+  ◇ injecting env (0) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+  Starting server in DEVELOPMENT mode with Vite Middleware...
+  [RevOS Backend Active] Server running on http://localhost:3000 
+18:32:54.499
+Backend
+Log
+ Pre-warming completed. 
+18:32:56.453
+System
+Build
+ Render End 
+18:32:56.586
+App
+Debug
+ [vite] connecting... 
+18:32:56.602
+App
+Warning
+ Please ensure that the container has a non-static position, like 'relative', 'fixed', or 'absolute' to ensure scroll offset is calculated correctly. 
+18:33:12.735
+App
+Error
+ React has detected a change in the order of Hooks called by %s. This will lead to bugs and errors if not fixed. For more information, read the Rules of Hooks: https://react.dev/link/rules-of-hooks
+
+   Previous render            Next render
+   ------------------------------------------------------
+%s   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+  ValueEngineeringModule
+  1. useContext                 useContext
+2. useState                   useState
+3. useState                   useState
+4. useState                   useState
+5. useState                   useState
+6. useState                   useState
+7. useState                   useState
+8. useState                   useState
+9. useState                   useState
+10. useState                  useState
+11. useState                  useState
+12. useState                  useState
+13. useState                  useState
+14. useState                  useState
+15. useState                  useState
+16. useState                  useState
+17. useState                  useState
+18. useState                  useState
+19. useState                  useState
+20. useState                  useState
+21. useState                  useState
+22. useState                  useState
+23. useState                  useState
+24. useState                  useState
+25. useState                  useState
+26. useState                  useState
+27. useState                  useState
+28. useState                  useState
+29. useCallback               useCallback
+30. useEffect                 useEffect
+31. useEffect                 useEffect
+32. useMemo                   useMemo
+33. useCallback               useCallback
+34. useEffect                 useEffect
+35. undefined                 useMemo
+ 
+18:33:12.738
+App
+Error
+ %o
+
+%s
+
+%s
+
+  Error: Rendered more hooks than during the previous render.
+    at updateWorkInProgressHook (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5792:19)
+    at updateMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:6540:20)
+    at Object.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18969:20)
+    at exports.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-EUHAVL2Q.js?v=0b8a4182:947:36)
+    at ValueEngineeringModule (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/value-engineering/ValueEngineeringModule.tsx:567:33)
+    at Object.react_stack_bottom_frame (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18509:20)
+    at renderWithHooks (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5654:24)
+    at updateFunctionComponent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:7475:21)
+    at beginWork (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:8525:20)
+    at runWithFiberInDEV (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:997:72)
+  The above error occurred in the <ValueEngineeringModule> component.
+  React will try to recreate this component tree from scratch using the error boundary you provided, ModuleErrorBoundary. 
+18:33:12.739
+App
+Error
+ RevOS module load error:
+  Error: Rendered more hooks than during the previous render.
+    at updateWorkInProgressHook (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5792:19)
+    at updateMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:6540:20)
+    at Object.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18969:20)
+    at exports.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-EUHAVL2Q.js?v=0b8a4182:947:36)
+    at ValueEngineeringModule (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/value-engineering/ValueEngineeringModule.tsx:567:33)
+    at Object.react_stack_bottom_frame (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18509:20)
+    at renderWithHooks (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5654:24)
+    at updateFunctionComponent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:7475:21)
+    at beginWork (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:8525:20)
+    at runWithFiberInDEV (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:997:72)
+  {
+  "componentStack": "\n    at ValueEngineeringModule (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/value-engineering/ValueEngineeringModule.tsx:128:7)\n    at EngineEntitlementGate (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:113:3)\n    at RenderedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:6419:26)\n    at Routes (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7286:3)\n    at Suspense (<anonymous>)\n    at ModuleErrorBoundary (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:46:5)\n    at div (<anonymous>)\n    at MotionDOMComponent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8882:40)\n    at PopChildMeasure (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8021:23)\n    at PopChild (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8048:21)\n    at PresenceChild (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8098:24)\n    at AnimatePresence (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8175:26)\n    at main (<anonymous>)\n    at div (<anonymous>)\n    at RevOSContent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:193:20)\n    at div (<anonymous>)\n    at div (<anonymous>)\n    at RevOSProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/context/RevOSContext.tsx:11:33)\n    at RevOSApp (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:1141:20)\n    at ProtectedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/components/ProtectedRoute.tsx:5:3)\n    at RenderedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:6419:26)\n    at Outlet (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7207:26)\n    at main (<anonymous>)\n    at div (<anonymous>)\n    at Layout (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/components/Layout.tsx:20:3)\n    at RenderedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:6419:26)\n    at Routes (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7286:3)\n    at Suspense (<anonymous>)\n    at Router (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7216:13)\n    at BrowserRouter (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:10514:3)\n    at CookieConsentProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/context/CookieConsentContext.tsx:6:41)\n    at AuthProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/context/AuthContext.tsx:30:32)\n    at ThemeProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/context/ThemeContext.tsx:20:33)\n    at AppErrorBoundary (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/App.tsx:35:5)\n    at App (<anonymous>)"
+} 
+18:33:12.951
+App
+Error
+ %o
+
+%s
+
+%s
+
+  Error: Rendered more hooks than during the previous render.
+    at updateWorkInProgressHook (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5792:19)
+    at updateMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:6540:20)
+    at Object.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18969:20)
+    at exports.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-EUHAVL2Q.js?v=0b8a4182:947:36)
+    at ValueEngineeringModule (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/value-engineering/ValueEngineeringModule.tsx:567:33)
+    at Object.react_stack_bottom_frame (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18509:20)
+    at renderWithHooks (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5654:24)
+    at updateFunctionComponent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:7475:21)
+    at beginWork (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:8525:20)
+    at runWithFiberInDEV (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:997:72)
+  The above error occurred in the <ValueEngineeringModule> component.
+  React will try to recreate this component tree from scratch using the error boundary you provided, ModuleErrorBoundary. 
+18:33:12.952
+App
+Error
+ RevOS module load error:
+  Error: Rendered more hooks than during the previous render.
+    at updateWorkInProgressHook (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5792:19)
+    at updateMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:6540:20)
+    at Object.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18969:20)
+    at exports.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-EUHAVL2Q.js?v=0b8a4182:947:36)
+    at ValueEngineeringModule (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/value-engineering/ValueEngineeringModule.tsx:567:33)
+    at Object.react_stack_bottom_frame (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18509:20)
+    at renderWithHooks (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5654:24)
+    at updateFunctionComponent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:7475:21)
+    at beginWork (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:8525:20)
+    at runWithFiberInDEV (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:997:72)
+  {
+  "componentStack": "\n    at ValueEngineeringModule (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/value-engineering/ValueEngineeringModule.tsx:128:7)\n    at EngineEntitlementGate (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:113:3)\n    at RenderedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:6419:26)\n    at Routes (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7286:3)\n    at Suspense (<anonymous>)\n    at ModuleErrorBoundary (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:46:5)\n    at div (<anonymous>)\n    at MotionDOMComponent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8882:40)\n    at PopChildMeasure (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8021:23)\n    at PopChild (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8048:21)\n    at PresenceChild (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8098:24)\n    at AnimatePresence (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8175:26)\n    at main (<anonymous>)\n    at div (<anonymous>)\n    at RevOSContent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:193:20)\n    at div (<anonymous>)\n    at div (<anonymous>)\n    at RevOSProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/context/RevOSContext.tsx:11:33)\n    at RevOSApp (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:1141:20)\n    at ProtectedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/components/ProtectedRoute.tsx:5:3)\n    at RenderedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:6419:26)\n    at Outlet (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7207:26)\n    at main (<anonymous>)\n    at div (<anonymous>)\n    at Layout (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/components/Layout.tsx:20:3)\n    at RenderedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:6419:26)\n    at Routes (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7286:3)\n    at Suspense (<anonymous>)\n    at Router (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7216:13)\n    at BrowserRouter (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:10514:3)\n    at CookieConsentProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/context/CookieConsentContext.tsx:6:41)\n    at AuthProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/context/AuthContext.tsx:30:32)\n    at ThemeProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/context/ThemeContext.tsx:20:33)\n    at AppErrorBoundary (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/App.tsx:35:5)\n    at App (<anonymous>)"
+} 
+18:33:19.315
+App
+Debug
+ [vite] connecting... 
+18:33:21.248
+App
+Error
+ React has detected a change in the order of Hooks called by %s. This will lead to bugs and errors if not fixed. For more information, read the Rules of Hooks: https://react.dev/link/rules-of-hooks
+
+   Previous render            Next render
+   ------------------------------------------------------
+%s   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+  ValueEngineeringModule
+  1. useContext                 useContext
+2. useState                   useState
+3. useState                   useState
+4. useState                   useState
+5. useState                   useState
+6. useState                   useState
+7. useState                   useState
+8. useState                   useState
+9. useState                   useState
+10. useState                  useState
+11. useState                  useState
+12. useState                  useState
+13. useState                  useState
+14. useState                  useState
+15. useState                  useState
+16. useState                  useState
+17. useState                  useState
+18. useState                  useState
+19. useState                  useState
+20. useState                  useState
+21. useState                  useState
+22. useState                  useState
+23. useState                  useState
+24. useState                  useState
+25. useState                  useState
+26. useState                  useState
+27. useState                  useState
+28. useState                  useState
+29. useCallback               useCallback
+30. useEffect                 useEffect
+31. useEffect                 useEffect
+32. useMemo                   useMemo
+33. useCallback               useCallback
+34. useEffect                 useEffect
+35. undefined                 useMemo
+ 
+18:33:21.253
+App
+Error
+ %o
+
+%s
+
+%s
+
+  Error: Rendered more hooks than during the previous render.
+    at updateWorkInProgressHook (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5792:19)
+    at updateMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:6540:20)
+    at Object.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18969:20)
+    at exports.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-EUHAVL2Q.js?v=0b8a4182:947:36)
+    at ValueEngineeringModule (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/value-engineering/ValueEngineeringModule.tsx:567:33)
+    at Object.react_stack_bottom_frame (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18509:20)
+    at renderWithHooks (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5654:24)
+    at updateFunctionComponent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:7475:21)
+    at beginWork (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:8525:20)
+    at runWithFiberInDEV (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:997:72)
+  The above error occurred in the <ValueEngineeringModule> component.
+  React will try to recreate this component tree from scratch using the error boundary you provided, ModuleErrorBoundary. 
+18:33:21.254
+App
+Error
+ RevOS module load error:
+  Error: Rendered more hooks than during the previous render.
+    at updateWorkInProgressHook (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5792:19)
+    at updateMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:6540:20)
+    at Object.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18969:20)
+    at exports.useMemo (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-EUHAVL2Q.js?v=0b8a4182:947:36)
+    at ValueEngineeringModule (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/value-engineering/ValueEngineeringModule.tsx:567:33)
+    at Object.react_stack_bottom_frame (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:18509:20)
+    at renderWithHooks (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:5654:24)
+    at updateFunctionComponent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:7475:21)
+    at beginWork (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:8525:20)
+    at runWithFiberInDEV (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-dom_client.js?v=0b8a4182:997:72)
+  {
+  "componentStack": "\n    at ValueEngineeringModule (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/value-engineering/ValueEngineeringModule.tsx:128:7)\n    at EngineEntitlementGate (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:113:3)\n    at RenderedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:6419:26)\n    at Routes (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7286:3)\n    at Suspense (<anonymous>)\n    at ModuleErrorBoundary (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:46:5)\n    at div (<anonymous>)\n    at MotionDOMComponent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8882:40)\n    at PopChildMeasure (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8021:23)\n    at PopChild (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8048:21)\n    at PresenceChild (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8098:24)\n    at AnimatePresence (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/chunk-IYWVMA6O.js?v=0b8a4182:8175:26)\n    at main (<anonymous>)\n    at div (<anonymous>)\n    at RevOSContent (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:193:20)\n    at div (<anonymous>)\n    at div (<anonymous>)\n    at RevOSProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/context/RevOSContext.tsx:11:33)\n    at RevOSApp (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/apps/revos/RevOSApp.tsx:1141:20)\n    at ProtectedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/components/ProtectedRoute.tsx:5:3)\n    at RenderedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:6419:26)\n    at Outlet (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7207:26)\n    at main (<anonymous>)\n    at div (<anonymous>)\n    at Layout (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/components/Layout.tsx:20:3)\n    at RenderedRoute (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:6419:26)\n    at Routes (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7286:3)\n    at Suspense (<anonymous>)\n    at Router (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:7216:13)\n    at BrowserRouter (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/node_modules/.vite/deps/react-router-dom.js?v=0b8a4182:10514:3)\n    at CookieConsentProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/context/CookieConsentContext.tsx:6:41)\n    at AuthProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/context/AuthContext.tsx:30:32)\n    at ThemeProvider (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/context/ThemeContext.tsx:20:33)\n    at AppErrorBoundary (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/src/App.tsx:35:5)\n    at App (<anonymous>)"
+} 
+18:33:25.254
+App
+Error
+ [vite] failed to connect to websocket (Error: WebSocket closed without opened.).  
+18:33:25.255
+App
+Unhandled Rejection
+ Error: WebSocket closed without opened.
+    at WebSocket.<anonymous> (https://ais-dev-3g67bksbwsamerr2j3f5cs-368504390275.us-east1.run.app/@vite/client:454:22) 

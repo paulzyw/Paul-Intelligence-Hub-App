@@ -64,6 +64,12 @@ const RecordAccessModal = lazyVEComponent(() =>
 const VECreateProjectModal = lazyVEComponent(() =>
   import('./components/VECreateProjectModal').then((m) => ({ default: m.VECreateProjectModal }))
 );
+const VEExportArchiveModal = lazyVEComponent(() =>
+  import('./components/VEArchiveModal').then((m) => ({ default: m.VEExportArchiveModal }))
+);
+const VEImportArchiveModal = lazyVEComponent(() =>
+  import('./components/VEArchiveModal').then((m) => ({ default: m.VEImportArchiveModal }))
+);
 const VEProjectOverviewView = lazyVEComponent(() =>
   import('./components/VEProjectOverviewView').then((m) => ({ default: m.VEProjectOverviewView }))
 );
@@ -132,6 +138,7 @@ export const ValueEngineeringModule: React.FC = () => {
   const {
     profile,
     org,
+    activeMembership,
     orgRoleKeys,
     engineEntitlements,
     licenseAllocated,
@@ -166,6 +173,9 @@ export const ValueEngineeringModule: React.FC = () => {
   // Modals & Feedback Banners
   const [createWizardOpen, setCreateWizardOpen] = useState(false);
   const [createWizardMode, setCreateWizardMode] = useState<'blank' | 'opportunity'>('blank');
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportInitialProjectId, setExportInitialProjectId] = useState<string | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -184,6 +194,9 @@ export const ValueEngineeringModule: React.FC = () => {
     setViewMode('dashboard');
     setActiveSection('overview');
     setCreateWizardOpen(false);
+    setExportModalOpen(false);
+    setExportInitialProjectId(null);
+    setImportModalOpen(false);
     setShareModalOpen(false);
     setErrorMessage(null);
     setStatusNotice(null);
@@ -495,6 +508,23 @@ export const ValueEngineeringModule: React.FC = () => {
     await loadPortfolio();
   };
 
+  const existingProjectTitles = useMemo(
+    () => projects.filter((p) => !p.deleted_at).map((p) => p.project_name),
+    [projects]
+  );
+
+  const exportableProjectsList = useMemo(() => {
+    const nonTrashed = projects.filter((p) => !p.deleted_at);
+    if (
+      activeProjectDetail?.project &&
+      !activeProjectDetail.project.deleted_at &&
+      !nonTrashed.some((p) => p.id === activeProjectDetail.project.id)
+    ) {
+      return [activeProjectDetail.project, ...nonTrashed];
+    }
+    return nonTrashed;
+  }, [projects, activeProjectDetail?.project]);
+
   if (verifyingScope) {
     return (
       <div className="p-6 sm:p-8 flex flex-col items-center justify-center min-h-[55vh] text-text-secondary space-y-3">
@@ -590,6 +620,12 @@ export const ValueEngineeringModule: React.FC = () => {
           setCreateWizardMode('blank');
           setCreateWizardOpen(true);
         }}
+        onOpenExportModal={() => {
+          setExportInitialProjectId(activeProjectDetail?.project.id ?? null);
+          setExportModalOpen(true);
+        }}
+        onOpenImportModal={() => setImportModalOpen(true)}
+        exportDisabled={!activeProjectDetail && exportableProjectsList.length === 0}
         onRefresh={() => {
           if (activeProjectDetail) {
             refreshActiveProject().catch((err: any) =>
@@ -655,6 +691,11 @@ export const ValueEngineeringModule: React.FC = () => {
           onOpenCreateWizard={(mode) => {
             setCreateWizardMode(mode);
             setCreateWizardOpen(true);
+          }}
+          onOpenImportModal={() => setImportModalOpen(true)}
+          onExportProject={(project) => {
+            setExportInitialProjectId(project.id);
+            setExportModalOpen(true);
           }}
           onArchiveToggle={handleToggleArchiveProject}
           onTrashProject={handleTrashProject}
@@ -1002,6 +1043,50 @@ export const ValueEngineeringModule: React.FC = () => {
             organizationId={org?.id ?? null}
             onClose={() => setCreateWizardOpen(false)}
             onCreated={handleCreatedProject}
+          />
+        </Suspense>
+      )}
+
+      {exportModalOpen && (
+        <Suspense fallback={null}>
+          <VEExportArchiveModal
+            isOpen={exportModalOpen}
+            projects={exportableProjectsList}
+            initialSelectedProjectId={exportInitialProjectId}
+            expectedUserId={authorizedUserId}
+            organizationId={org?.id ?? null}
+            onClose={() => {
+              setExportModalOpen(false);
+              setExportInitialProjectId(null);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {importModalOpen && (
+        <Suspense fallback={null}>
+          <VEImportArchiveModal
+            isOpen={importModalOpen}
+            existingTitles={existingProjectTitles}
+            activeOrgId={org?.id ?? null}
+            expectedUserId={authorizedUserId}
+            membershipId={activeMembership?.id ?? null}
+            organizationalUnitId={activeMembership?.organizational_unit_id ?? null}
+            quotaStatus={quotaStatus}
+            onClose={() => setImportModalOpen(false)}
+            onImportSuccess={async (res) => {
+              setErrorMessage(null);
+              const count = res.importedCount || res.projects.length;
+              setStatusNotice(
+                count === 1 && res.projects[0]
+                  ? `Imported Value Engineering project "${res.projects[0].project_name}" into your isolated workspace.`
+                  : `Imported ${count} Value Engineering projects into your isolated workspace.`
+              );
+              await loadPortfolio();
+              if (res.projects.length === 1 && !activeProjectDetail) {
+                await openProject(res.projects[0].id, 'overview');
+              }
+            }}
           />
         </Suspense>
       )}

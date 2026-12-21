@@ -8,7 +8,6 @@ import {
   Lightbulb,
   Loader2,
   Plus,
-  Printer,
   Sparkles,
   Trash2
 } from 'lucide-react';
@@ -24,7 +23,13 @@ import {
   YAxis
 } from 'recharts';
 import {
+  VE_KPI_DIRECTIONALITY_OPTIONS,
+  VE_REALIZATION_GENERAL_KPI_FILTER,
   VE_REALIZATION_PHASES,
+  buildRealizationVarianceChartData,
+  computeRealizationVariance,
+  isRealizationVarianceFavorable,
+  resolveKpiAutoFillTarget,
   valueEngineeringService
 } from '../services/valueEngineeringService';
 import type {
@@ -100,8 +105,10 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
   const [measTarget, setMeasTarget] = useState('');
   const [measActual, setMeasActual] = useState('');
   const [measNotes, setMeasNotes] = useState('');
+  const [targetAutoFilled, setTargetAutoFilled] = useState(false);
   const [savingMeas, setSavingMeas] = useState(false);
   const [updatingStep, setUpdatingStep] = useState(false);
+  const [chartKpiFilter, setChartKpiFilter] = useState<string>('all');
 
   const [generatingAi12, setGeneratingAi12] = useState(false);
   const [liveInsights, setLiveInsights] = useState<VERealizationInsightsPayload | null>(null);
@@ -109,20 +116,70 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
 
   const activeInsights = liveInsights || persistedAiInsights;
 
-  const varianceChartData = useMemo(() => {
-    return measurements
-      .filter((m) => m.target_value != null || m.actual_value != null)
-      .map((m) => {
-        const target = Number(m.target_value ?? 0);
-        const actual = Number(m.actual_value ?? 0);
-        return {
-          period: m.measurement_period,
-          Target: target,
-          Actual: actual,
-          Variance: m.target_value != null && m.actual_value != null ? Number((actual - target).toFixed(2)) : 0
-        };
-      });
-  }, [measurements]);
+  const kpiById = useMemo(() => new Map(kpis.map((k) => [k.id, k])), [kpis]);
+  const directionLabelByValue = useMemo(
+    () => new Map(VE_KPI_DIRECTIONALITY_OPTIONS.map((opt) => [opt.value, opt.label])),
+    []
+  );
+
+  const hasGeneralMeasurements = useMemo(
+    () => measurements.some((m) => (m.target_value != null || m.actual_value != null) && !m.kpi_baseline_id),
+    [measurements]
+  );
+
+  const hasAnyChartMeasurements = useMemo(
+    () => measurements.some((m) => m.target_value != null || m.actual_value != null),
+    [measurements]
+  );
+
+  const effectiveChartKpiFilter = useMemo(() => {
+    if (chartKpiFilter === 'all') return 'all';
+    if (chartKpiFilter === VE_REALIZATION_GENERAL_KPI_FILTER) {
+      return hasGeneralMeasurements ? VE_REALIZATION_GENERAL_KPI_FILTER : 'all';
+    }
+    return kpiById.has(chartKpiFilter) ? chartKpiFilter : 'all';
+  }, [chartKpiFilter, hasGeneralMeasurements, kpiById]);
+
+  const selectedChartKpi = useMemo(
+    () =>
+      effectiveChartKpiFilter !== 'all' &&
+      effectiveChartKpiFilter !== VE_REALIZATION_GENERAL_KPI_FILTER
+        ? kpiById.get(effectiveChartKpiFilter) || null
+        : null,
+    [effectiveChartKpiFilter, kpiById]
+  );
+
+  const selectedMeasKpi = useMemo(
+    () => (measKpiId ? kpiById.get(measKpiId) || null : null),
+    [measKpiId, kpiById]
+  );
+
+  const varianceChartData = useMemo(
+    () => buildRealizationVarianceChartData(measurements, kpis, effectiveChartKpiFilter),
+    [measurements, kpis, effectiveChartKpiFilter]
+  );
+
+  const openMeasurementEditor = (activityId: string) => {
+    setMeasEditorActivityId(activityId);
+    setMeasKpiId('');
+    setMeasTarget('');
+    setMeasActual('');
+    setMeasNotes('');
+    setTargetAutoFilled(false);
+  };
+
+  const handleSelectMeasurementKpi = (nextKpiId: string) => {
+    setMeasKpiId(nextKpiId);
+    const nextKpi = nextKpiId ? kpiById.get(nextKpiId) : undefined;
+    const autoTarget = resolveKpiAutoFillTarget(nextKpi);
+    if (autoTarget !== '') {
+      setMeasTarget(autoTarget);
+      setTargetAutoFilled(true);
+    } else if (targetAutoFilled) {
+      setMeasTarget('');
+      setTargetAutoFilled(false);
+    }
+  };
 
   const handleInitPlan = async (): Promise<string | null> => {
     try {
@@ -265,7 +322,11 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
         { organizationId }
       );
       setMeasEditorActivityId(null);
+      setMeasKpiId('');
+      setMeasTarget('');
+      setMeasActual('');
       setMeasNotes('');
+      setTargetAutoFilled(false);
       await onRefreshProject();
       onNotice('Actual vs Target measurement recorded.');
     } catch (err: any) {
@@ -278,8 +339,7 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
   const handleExportCsv = () => {
     const headers = ['Date', 'Period', 'Target Value', 'Actual Value', 'Variance', 'Notes'];
     const rows = measurements.map((m) => {
-      const variance =
-        m.target_value != null && m.actual_value != null ? m.actual_value - m.target_value : '';
+      const variance = computeRealizationVariance(m.target_value, m.actual_value) ?? '';
       return [
         m.measurement_date,
         `"${m.measurement_period}"`,
@@ -295,16 +355,6 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
     const a = document.createElement('a');
     a.href = url;
     a.download = `${project.project_name.replace(/\s+/g, '_')}_Value_Realization.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleExportFullPackageJson = () => {
-    const blob = new Blob([JSON.stringify(detail, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${project.project_name.replace(/\s+/g, '_')}_VE_Complete_Export.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -329,8 +379,6 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
       setUpdatingStep(false);
     }
   };
-
-  const kpiMap = useMemo(() => new Map(kpis.map((k) => [k.id, k.kpi_name])), [kpis]);
 
   return (
     <div className="space-y-6">
@@ -389,24 +437,6 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
           >
             <Download className="w-3.5 h-3.5" />
             Export KPI CSV
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportFullPackageJson}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Full JSON
-          </button>
-
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/40 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Print
           </button>
 
           <button
@@ -542,40 +572,82 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
       )}
 
       {/* Recharts Target vs. Actual Realization Variance Chart */}
-      {varianceChartData.length > 0 && (
+      {hasAnyChartMeasurements && (
         <div className="bg-bg-surface border border-border rounded-2xl p-6 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-text-primary">Target vs. Actual Realization Variance Telemetry</h3>
               <p className="text-xs text-text-secondary">
-                Tracks periodic realized KPI / financial performance against committed targets
+                {selectedChartKpi
+                  ? `${selectedChartKpi.kpi_name}${selectedChartKpi.unit ? ` · Unit: ${selectedChartKpi.unit}` : ''} · ${
+                      directionLabelByValue.get(selectedChartKpi.directionality) || 'Increase is Better'
+                    }${selectedChartKpi.target_value != null ? ` · Target: ${selectedChartKpi.target_value}` : ''}`
+                  : effectiveChartKpiFilter === VE_REALIZATION_GENERAL_KPI_FILTER
+                  ? 'Showing unlinked general realization measurements'
+                  : 'Tracks periodic realized KPI / financial performance against committed targets'}
               </p>
             </div>
+            {(kpis.length > 0 || hasGeneralMeasurements) && (
+              <div className="flex items-center gap-2 print:hidden">
+                <label htmlFor="ve-realization-chart-kpi-filter" className="text-xs font-medium text-text-secondary">
+                  KPI Filter
+                </label>
+                <select
+                  id="ve-realization-chart-kpi-filter"
+                  aria-label="Filter chart by KPI"
+                  value={effectiveChartKpiFilter}
+                  onChange={(e) => setChartKpiFilter(e.target.value)}
+                  className="px-3 py-1.5 text-xs border border-border rounded-lg bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
+                >
+                  <option value="all">All KPIs &amp; Metrics</option>
+                  {kpis.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.kpi_name}
+                      {k.unit ? ` (${k.unit})` : ''}
+                    </option>
+                  ))}
+                  {hasGeneralMeasurements && (
+                    <option value={VE_REALIZATION_GENERAL_KPI_FILTER}>General / Unlinked</option>
+                  )}
+                </select>
+              </div>
+            )}
           </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={varianceChartData} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
-                <XAxis dataKey="period" tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} stroke="var(--border-color)" />
-                <YAxis tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} stroke="var(--border-color)" />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'var(--bg-surface)',
-                    borderColor: 'var(--border-color)',
-                    color: 'var(--text-primary)',
-                    borderRadius: '8px',
-                    fontSize: '12px'
-                  }}
-                  itemStyle={{ color: 'var(--text-primary)' }}
-                  labelStyle={{ color: 'var(--text-secondary)' }}
-                />
-                <Legend wrapperStyle={{ fontSize: 11, color: 'var(--text-secondary)' }} />
-                <Bar dataKey="Target" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Actual" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                <Line type="monotone" dataKey="Variance" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
+          {varianceChartData.length === 0 ? (
+            <div className="h-48 flex items-center justify-center text-xs text-text-secondary border border-dashed border-border rounded-xl">
+              No telemetry readings recorded for the selected KPI yet.
+            </div>
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={varianceChartData} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
+                  <XAxis dataKey="period" tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} stroke="var(--border-color)" />
+                  <YAxis tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} stroke="var(--border-color)" />
+                  <Tooltip
+                    labelFormatter={(label, payload) => {
+                      const pt = payload?.[0]?.payload as { kpiName?: string; unit?: string | null } | undefined;
+                      if (!pt?.kpiName) return String(label);
+                      return `${label} · ${pt.kpiName}${pt.unit ? ` (${pt.unit})` : ''}`;
+                    }}
+                    contentStyle={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--text-primary)',
+                      borderRadius: '8px',
+                      fontSize: '12px'
+                    }}
+                    itemStyle={{ color: 'var(--text-primary)' }}
+                    labelStyle={{ color: 'var(--text-secondary)' }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: 11, color: 'var(--text-secondary)' }} />
+                  <Bar dataKey="Target" fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Actual" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                  <Line type="monotone" dataKey="Variance" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
       )}
 
@@ -747,7 +819,7 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                     <div className="flex items-center gap-2 print:hidden">
                       <button
                         type="button"
-                        onClick={() => setMeasEditorActivityId(act.id)}
+                        onClick={() => openMeasurementEditor(act.id)}
                         className="px-2.5 py-1.5 rounded-lg bg-bg-primary border border-border text-text-primary text-xs font-semibold hover:border-accent/60 cursor-pointer"
                       >
                         + Log Measurement
@@ -781,21 +853,28 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                           required
                         />
                         <select
+                          aria-label="Measurement KPI"
                           value={measKpiId}
-                          onChange={(e) => setMeasKpiId(e.target.value)}
+                          onChange={(e) => handleSelectMeasurementKpi(e.target.value)}
                           className="px-2.5 py-1.5 text-xs border border-border rounded bg-bg-primary text-text-primary focus:outline-none focus:border-accent"
                         >
                           <option value="">-- Optional KPI --</option>
                           {kpis.map((k) => (
-                            <option key={k.id} value={k.id}>{k.kpi_name}</option>
+                            <option key={k.id} value={k.id}>
+                              {k.kpi_name}
+                              {k.unit ? ` (${k.unit})` : ''}
+                            </option>
                           ))}
                         </select>
                         <input
                           type="number"
                           step="any"
                           value={measTarget}
-                          onChange={(e) => setMeasTarget(e.target.value)}
-                          placeholder="Target Value"
+                          onChange={(e) => {
+                            setMeasTarget(e.target.value);
+                            setTargetAutoFilled(false);
+                          }}
+                          placeholder={selectedMeasKpi?.unit ? `Target (${selectedMeasKpi.unit})` : 'Target Value'}
                           className="px-2.5 py-1.5 text-xs border border-border rounded bg-bg-primary text-text-primary font-mono focus:outline-none focus:border-accent"
                         />
                         <input
@@ -803,10 +882,37 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                           step="any"
                           value={measActual}
                           onChange={(e) => setMeasActual(e.target.value)}
-                          placeholder="Actual Realized Value"
+                          placeholder={
+                            selectedMeasKpi?.unit ? `Actual (${selectedMeasKpi.unit})` : 'Actual Realized Value'
+                          }
                           className="px-2.5 py-1.5 text-xs border border-border rounded bg-bg-primary text-text-primary font-mono focus:outline-none focus:border-accent"
                         />
                       </div>
+                      {selectedMeasKpi && (
+                        <div className="text-[11px] text-text-secondary flex flex-wrap items-center gap-1.5">
+                          <span>{selectedMeasKpi.kpi_name}</span>
+                          {selectedMeasKpi.unit && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>Unit: {selectedMeasKpi.unit}</span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {directionLabelByValue.get(selectedMeasKpi.directionality) || 'Increase is Better'}
+                          </span>
+                          {selectedMeasKpi.target_value != null && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {targetAutoFilled
+                                  ? 'Baseline target auto-filled (editable)'
+                                  : `Baseline target: ${selectedMeasKpi.target_value}`}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between gap-3">
                         <input
                           type="text"
@@ -849,28 +955,34 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
                         </thead>
                         <tbody className="divide-y divide-border">
                           {actMeas.map((m) => {
-                            const variance =
-                              m.target_value != null && m.actual_value != null
-                                ? m.actual_value - m.target_value
-                                : null;
+                            const kpi = m.kpi_baseline_id ? kpiById.get(m.kpi_baseline_id) : undefined;
+                            const variance = computeRealizationVariance(m.target_value, m.actual_value);
+                            const favorable = isRealizationVarianceFavorable(variance, kpi?.directionality);
+                            const varianceColorClass =
+                              variance == null
+                                ? 'text-text-secondary'
+                                : favorable === true
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : favorable === false
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-text-primary';
                             return (
                               <tr key={m.id}>
                                 <td className="py-1.5 px-3 font-medium text-text-primary">{m.measurement_period}</td>
                                 <td className="py-1.5 px-3 text-text-secondary">
-                                  {(m.kpi_baseline_id && kpiMap.get(m.kpi_baseline_id)) || 'General'}
+                                  <span>{kpi?.kpi_name || 'General'}</span>
+                                  {kpi?.directionality === 'decrease_is_better' && (
+                                    <span className="ml-1.5 text-[10px] text-text-secondary/80">
+                                      · Lower is better
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="py-1.5 px-3 text-right font-mono text-text-primary">{m.target_value ?? '—'}</td>
                                 <td className="py-1.5 px-3 text-right font-mono font-semibold text-accent">
                                   {m.actual_value ?? '—'}
                                 </td>
                                 <td
-                                  className={`py-1.5 px-3 text-right font-mono font-semibold ${
-                                    variance == null
-                                      ? 'text-text-secondary'
-                                      : variance >= 0
-                                      ? 'text-emerald-700 dark:text-emerald-400'
-                                      : 'text-rose-600 dark:text-rose-400'
-                                  }`}
+                                  className={`py-1.5 px-3 text-right font-mono font-semibold ${varianceColorClass}`}
                                 >
                                   {variance != null ? `${variance >= 0 ? '+' : ''}${variance}` : '—'}
                                 </td>

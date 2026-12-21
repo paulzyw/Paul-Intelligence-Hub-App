@@ -4125,10 +4125,8 @@ var handleTrashToggle = async (adminClient, userClient, authCtx, payload, trash,
   }
   return okResponse({ project: normalizeProjectRecord(updated) }, requestId);
 };
-var handleDeleteProject = async (adminClient, userClient, authCtx, payload, requestId) => {
-  const projectId = cleanString(payload?.ve_project_id);
-  const existing = await requireProjectEditAccess(userClient, projectId);
-  const expectedPrefix = `${existing.org_id}/${projectId}/`;
+var purgeProjectCascade = async (adminClient, userId, orgId, projectId) => {
+  const expectedPrefix = `${orgId}/${projectId}/`;
   let evidenceStoragePaths = [];
   try {
     const { data: evidenceRows } = await adminClient.from("ve_evidence").select("storage_path").eq("ve_project_id", projectId);
@@ -4138,9 +4136,9 @@ var handleDeleteProject = async (adminClient, userClient, authCtx, payload, requ
   }
   const { error: clearSnapErr } = await adminClient.from("ve_projects").update({
     current_context_version_id: null,
-    updated_by: authCtx.user.id,
+    updated_by: userId,
     updated_at: (/* @__PURE__ */ new Date()).toISOString()
-  }).eq("id", projectId).eq("org_id", existing.org_id);
+  }).eq("id", projectId).eq("org_id", orgId);
   if (clearSnapErr) {
     throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to prepare VE project for deletion: ${clearSnapErr.message}`);
   }
@@ -4156,7 +4154,7 @@ var handleDeleteProject = async (adminClient, userClient, authCtx, payload, requ
   if (clearRunRefErr) {
     throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to clear financial run reference: ${clearRunRefErr.message}`);
   }
-  const { error: delProjectErr } = await adminClient.from("ve_projects").delete().eq("id", projectId).eq("org_id", existing.org_id);
+  const { error: delProjectErr } = await adminClient.from("ve_projects").delete().eq("id", projectId).eq("org_id", orgId);
   if (delProjectErr) {
     throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to delete VE project: ${delProjectErr.message}`);
   }
@@ -4167,7 +4165,1324 @@ var handleDeleteProject = async (adminClient, userClient, authCtx, payload, requ
       console.warn("[value-engineering] Failed to remove evidence files for deleted project:", storageErr);
     }
   }
+};
+var handleDeleteProject = async (adminClient, userClient, authCtx, payload, requestId) => {
+  const projectId = cleanString(payload?.ve_project_id);
+  const existing = await requireProjectEditAccess(userClient, projectId);
+  await purgeProjectCascade(adminClient, authCtx.user.id, existing.org_id, projectId);
   return okResponse({ deleted: true, ve_project_id: projectId }, requestId);
+};
+var ARCHIVE_IDENTITY_DROP_KEYS = /* @__PURE__ */ new Set([
+  "org_id",
+  "owner_membership_id",
+  "organizational_unit_id",
+  "created_by",
+  "updated_by",
+  "archived_by",
+  "deleted_at",
+  "deleted_by",
+  "entered_by",
+  "validated_by",
+  "reviewed_by",
+  "user_confirmed_by",
+  "calculated_by",
+  "approved_by",
+  "owner_user_id",
+  "recorded_by",
+  "initiated_by",
+  "resolved_by",
+  "primary_opportunity_id",
+  "primary_opportunity_source",
+  "storage_path"
+]);
+var MAX_INLINE_EVIDENCE_BYTES_PER_FILE = 2097152;
+var MAX_INLINE_EVIDENCE_BYTES_TOTAL = 8 * 1024 * 1024;
+var uint8ToBase64 = (bytes) => {
+  let binary = "";
+  const chunkSize = 8192;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+};
+var base64ToUint8 = (b64) => {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+};
+var scrubArchiveRow = (raw, extraDrop = []) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const drop = /* @__PURE__ */ new Set([...ARCHIVE_IDENTITY_DROP_KEYS, ...extraDrop]);
+  const out = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!drop.has(key) && val !== void 0) {
+      out[key] = JSON.parse(JSON.stringify(val));
+    }
+  }
+  return out;
+};
+var scrubOpportunityContextForArchive = (rawCtx) => {
+  if (!rawCtx || typeof rawCtx !== "object" || Array.isArray(rawCtx)) return {};
+  const clone = JSON.parse(JSON.stringify(rawCtx));
+  delete clone.__ve_trash;
+  delete clone.org_id;
+  delete clone.owner_membership_id;
+  delete clone.organizational_unit_id;
+  delete clone.created_by;
+  return clone;
+};
+var remapIdList = (arr, idMap) => {
+  if (!Array.isArray(arr)) return [];
+  return arr.map((item) => {
+    if (typeof item === "string") {
+      return idMap.get(item) || item;
+    }
+    return item;
+  });
+};
+var resolveImportedProjectName = (desired, usedLowerSet) => {
+  const base = cleanString(desired) || "Imported VE Project";
+  if (!usedLowerSet.has(base.toLowerCase())) {
+    usedLowerSet.add(base.toLowerCase());
+    return base;
+  }
+  const importedBase = `${base} (Imported)`;
+  if (!usedLowerSet.has(importedBase.toLowerCase())) {
+    usedLowerSet.add(importedBase.toLowerCase());
+    return importedBase;
+  }
+  let counter = 2;
+  while (usedLowerSet.has(`${base} (Imported ${counter})`.toLowerCase())) {
+    counter += 1;
+  }
+  const resolved = `${base} (Imported ${counter})`;
+  usedLowerSet.add(resolved.toLowerCase());
+  return resolved;
+};
+var handleExportProjectsArchive = async (adminClient, userClient, payload, requestId) => {
+  const rawIds = Array.isArray(payload?.ve_project_ids) ? payload.ve_project_ids : payload?.ve_project_id ? [payload.ve_project_id] : [];
+  const projectIds = cleanStringArray(rawIds, 25);
+  if (projectIds.length === 0) {
+    throw new VEAppError("VE_VALIDATION_ERROR", 400, "Select at least one Value Engineering project to export.");
+  }
+  let inlineEvidenceBudgetRemaining = MAX_INLINE_EVIDENCE_BYTES_TOTAL;
+  const entries = [];
+  for (const projectId of projectIds) {
+    const project = await fetchAuthorizedProjectForView(userClient, projectId);
+    if (isProjectTrashed(project)) {
+      throw new VEAppError(
+        "VE_VALIDATION_ERROR",
+        400,
+        `Cannot export trashed project "${project.project_name}". Restore it from Trash first.`
+      );
+    }
+    const [
+      { data: snapshots },
+      { data: solutionProfile },
+      { data: capabilities },
+      { data: workflowSteps },
+      { data: workshops },
+      { data: workshopQuestions },
+      { data: workshopResponses },
+      { data: workshopReports },
+      { data: evidenceRows },
+      { data: evidenceLinks },
+      { data: dimensionAssessments },
+      { data: businessProblems },
+      { data: rootCauses },
+      { data: businessImpacts },
+      { data: valueDrivers },
+      { data: solutionMappings },
+      { data: valueDriverRelationships },
+      { data: valueHypotheses },
+      { data: baselinesKPIs },
+      { data: assumptions },
+      { data: financialModel },
+      { data: benefitStreams },
+      { data: costStreams },
+      { data: financialScenarios },
+      { data: calculationRuns },
+      { data: financialSensitivities },
+      { data: businessCases },
+      { data: businessCaseVersions },
+      { data: executiveCommunications },
+      { data: realizationPlans },
+      { data: realizationActivities },
+      { data: realizationMeasurements },
+      { data: aiReasoningRuns },
+      { data: impactFlags }
+    ] = await Promise.all([
+      userClient.from("ve_project_context_snapshots").select("*").eq("ve_project_id", projectId).order("version_number", { ascending: true }),
+      userClient.from("ve_solution_profiles").select("*").eq("ve_project_id", projectId).maybeSingle(),
+      userClient.from("ve_solution_capabilities").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_workflow_steps").select("*").eq("ve_project_id", projectId).order("step_number", { ascending: true }),
+      userClient.from("ve_workshops").select("*").eq("ve_project_id", projectId).order("workshop_type", { ascending: true }),
+      userClient.from("ve_workshop_questions").select("*").eq("ve_project_id", projectId).order("display_order", { ascending: true }),
+      userClient.from("ve_workshop_responses").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_workshop_reports").select("*").eq("ve_project_id", projectId).order("report_version", { ascending: true }),
+      userClient.from("ve_evidence").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_evidence_links").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_dimension_assessments").select("*").eq("ve_project_id", projectId).order("dimension_id", { ascending: true }),
+      userClient.from("ve_business_problems").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_root_causes").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_business_impacts").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_value_drivers").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_solution_mappings").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_value_driver_relationships").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_value_hypotheses").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_baselines_kpis").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_assumptions").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_financial_models").select("*").eq("ve_project_id", projectId).maybeSingle(),
+      userClient.from("ve_benefit_streams").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_cost_streams").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_financial_scenarios").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_financial_calculation_runs").select("*").eq("ve_project_id", projectId).order("run_number", { ascending: true }),
+      userClient.from("ve_financial_sensitivities").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_business_cases").select("*").eq("ve_project_id", projectId).order("current_version", { ascending: true }),
+      userClient.from("ve_business_case_versions").select("*").eq("ve_project_id", projectId).order("version_number", { ascending: true }),
+      userClient.from("ve_executive_communications").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_realization_plans").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true }),
+      userClient.from("ve_realization_activities").select("*").eq("ve_project_id", projectId).order("start_date", { ascending: true }),
+      userClient.from("ve_realization_measurements").select("*").eq("ve_project_id", projectId).order("measurement_date", { ascending: true }),
+      userClient.from("ve_ai_reasoning_runs").select("*").eq("ve_project_id", projectId).order("started_at", { ascending: true }),
+      userClient.from("ve_impact_flags").select("*").eq("ve_project_id", projectId).order("created_at", { ascending: true })
+    ]);
+    const serializedEvidence = [];
+    for (const ev of evidenceRows || []) {
+      const cleanEv = scrubArchiveRow(ev);
+      const rawStoragePath = typeof ev?.storage_path === "string" ? ev.storage_path : "";
+      if (rawStoragePath && ev?.mime_type && ALLOWED_EVIDENCE_MIME_TYPES.has(String(ev.mime_type)) && adminClient?.storage?.from && inlineEvidenceBudgetRemaining > 0) {
+        try {
+          assertSafeEvidenceStoragePath(rawStoragePath, project.org_id, project.id);
+          const { data: blobData, error: dlErr } = await adminClient.storage.from("ve-evidence").download(rawStoragePath);
+          if (!dlErr && blobData) {
+            const buf = new Uint8Array(await blobData.arrayBuffer());
+            if (buf.byteLength > 0 && buf.byteLength <= MAX_INLINE_EVIDENCE_BYTES_PER_FILE && buf.byteLength <= inlineEvidenceBudgetRemaining) {
+              cleanEv.file_base64 = uint8ToBase64(buf);
+              cleanEv.file_size_bytes = buf.byteLength;
+              inlineEvidenceBudgetRemaining -= buf.byteLength;
+            }
+          }
+        } catch {
+        }
+      }
+      serializedEvidence.push(cleanEv);
+    }
+    const cleanProject = scrubArchiveRow(project);
+    cleanProject.opportunity_context = scrubOpportunityContextForArchive(project.opportunity_context);
+    const calcList = calculationRuns || [];
+    const latestRun = calcList.length > 0 ? calcList[calcList.length - 1] : null;
+    const stepList = workflowSteps || [];
+    const completedSteps = stepList.filter((s) => s.workflow_status === "completed").length;
+    const bcList = businessCases || [];
+    const summary = {
+      projectName: String(project.project_name || "Value Engineering Project"),
+      customerOrganizationName: String(project.customer_organization_name || "Enterprise Customer"),
+      segmentId: String(project.customer_business_segment_id || "not_yet_determined"),
+      solutionCategoryId: String(project.primary_solution_category_id || "not_yet_determined"),
+      currentPhase: String(project.current_phase || "PHASE_1"),
+      workflowStatus: String(project.workflow_status || "in_progress"),
+      projectHealth: String(project.project_health || "on_track"),
+      completedSteps,
+      evidenceCount: serializedEvidence.length,
+      businessCaseCount: bcList.length,
+      reportingCurrency: String(financialModel?.reporting_currency || "USD"),
+      latestRoi: latestRun?.metric_results?.roi_pct !== void 0 && latestRun?.metric_results?.roi_pct !== null ? Number(latestRun.metric_results.roi_pct) : null,
+      latestNpv: latestRun?.metric_results?.npv !== void 0 && latestRun?.metric_results?.npv !== null ? Number(latestRun.metric_results.npv) : null
+    };
+    const data = {
+      project: cleanProject,
+      context_snapshots: (snapshots || []).map((r) => scrubArchiveRow(r)),
+      solution_profile: solutionProfile ? scrubArchiveRow(solutionProfile) : null,
+      solution_capabilities: (capabilities || []).map((r) => scrubArchiveRow(r)),
+      workflow_steps: stepList.map((r) => scrubArchiveRow(r)),
+      workshops: (workshops || []).map((r) => scrubArchiveRow(r)),
+      workshop_questions: (workshopQuestions || []).map((r) => scrubArchiveRow(r)),
+      workshop_responses: (workshopResponses || []).map((r) => scrubArchiveRow(r)),
+      workshop_reports: (workshopReports || []).map((r) => scrubArchiveRow(r)),
+      evidence: serializedEvidence,
+      evidence_links: (evidenceLinks || []).map((r) => scrubArchiveRow(r)),
+      dimension_assessments: (dimensionAssessments || []).map((r) => scrubArchiveRow(r)),
+      business_problems: (businessProblems || []).map((r) => scrubArchiveRow(r)),
+      root_causes: (rootCauses || []).map((r) => scrubArchiveRow(r)),
+      business_impacts: (businessImpacts || []).map((r) => scrubArchiveRow(r)),
+      value_drivers: (valueDrivers || []).map((r) => scrubArchiveRow(r)),
+      solution_mappings: (solutionMappings || []).map((r) => scrubArchiveRow(r)),
+      value_driver_relationships: (valueDriverRelationships || []).map((r) => scrubArchiveRow(r)),
+      value_hypotheses: (valueHypotheses || []).map((r) => scrubArchiveRow(r)),
+      baselines_kpis: (baselinesKPIs || []).map((r) => scrubArchiveRow(r)),
+      assumptions: (assumptions || []).map((r) => scrubArchiveRow(r)),
+      financial_model: financialModel ? scrubArchiveRow(financialModel) : null,
+      benefit_streams: (benefitStreams || []).map((r) => scrubArchiveRow(r)),
+      cost_streams: (costStreams || []).map((r) => scrubArchiveRow(r)),
+      financial_scenarios: (financialScenarios || []).map((r) => scrubArchiveRow(r)),
+      financial_calculation_runs: calcList.map((r) => scrubArchiveRow(r)),
+      financial_sensitivities: (financialSensitivities || []).map((r) => scrubArchiveRow(r)),
+      business_cases: bcList.map((r) => scrubArchiveRow(r)),
+      business_case_versions: (businessCaseVersions || []).map((r) => scrubArchiveRow(r)),
+      executive_communications: (executiveCommunications || []).map((r) => scrubArchiveRow(r)),
+      realization_plans: (realizationPlans || []).map((r) => scrubArchiveRow(r)),
+      realization_activities: (realizationActivities || []).map((r) => scrubArchiveRow(r)),
+      realization_measurements: (realizationMeasurements || []).map((r) => scrubArchiveRow(r)),
+      ai_reasoning_runs: (aiReasoningRuns || []).map((r) => scrubArchiveRow(r)),
+      impact_flags: (impactFlags || []).map((r) => scrubArchiveRow(r))
+    };
+    entries.push({ summary, data });
+  }
+  return okResponse({ entries }, requestId);
+};
+var handleImportProjectsArchive = async (adminClient, userClient, veConfig, authCtx, payload, requestId) => {
+  if (!authCtx.orgId) {
+    throw new VEAppError("VE_ACCESS_DENIED", 403, "Active workspace organization is required to import Value Engineering projects.");
+  }
+  const { data: canInsert, error: canInsertErr } = await adminClient.rpc("uoam_can_insert_in_org", {
+    p_organization_id: authCtx.orgId,
+    p_user_id: authCtx.user.id
+  });
+  if (!canInsertErr && canInsert === false) {
+    throw new VEAppError(
+      "VE_ACCESS_DENIED",
+      403,
+      "Forbidden: your organization role does not hold create permission in this workspace."
+    );
+  }
+  const entries = Array.isArray(payload?.entries) ? payload.entries : [];
+  if (entries.length === 0) {
+    throw new VEAppError("VE_VALIDATION_ERROR", 400, "Select at least one Value Engineering project from the archive to import.");
+  }
+  if (entries.length > 25) {
+    throw new VEAppError("VE_VALIDATION_ERROR", 400, "Cannot import more than 25 Value Engineering projects per batch.");
+  }
+  const totalBusinessCasesToImport = entries.reduce((sum, item) => {
+    const graph = item?.data || item;
+    const cases = Array.isArray(graph?.business_cases) ? graph.business_cases : [];
+    return sum + cases.length;
+  }, 0);
+  if (totalBusinessCasesToImport > 0) {
+    const { data: quotaData, error: quotaErr } = await adminClient.rpc("check_revos_quantity_quota", {
+      p_user_id: authCtx.user.id,
+      p_resource_key: "ve_business_case_quantity",
+      p_org_id: authCtx.orgId,
+      p_delta: totalBusinessCasesToImport
+    });
+    if (quotaErr) {
+      throw new VEAppError("VE_INTERNAL_ERROR", 500, `Business case quota check failed: ${quotaErr.message}`);
+    }
+    if (quotaData && quotaData.allowed === false) {
+      throw new VEAppError(
+        "VE_QUOTA_EXCEEDED",
+        429,
+        quotaData.message || `Importing requires ${totalBusinessCasesToImport} Business Case slot(s) under ENT-005, but only ${quotaData.remaining ?? 0} remain.`,
+        {
+          used: quotaData.used ?? 0,
+          limit: quotaData.limit ?? null,
+          remaining: quotaData.remaining ?? 0,
+          needed: totalBusinessCasesToImport
+        },
+        {
+          code: "VE_QUOTA_EXCEEDED",
+          used: quotaData.used ?? 0,
+          limit: quotaData.limit ?? null,
+          remaining: quotaData.remaining ?? 0
+        }
+      );
+    }
+  }
+  const { data: existingProjRows } = await userClient.from("ve_projects").select("project_name, opportunity_context").eq("org_id", authCtx.orgId);
+  const usedNameSet = new Set(
+    (existingProjRows || []).filter((r) => !isProjectTrashed(r)).map((r) => cleanString(r?.project_name).toLowerCase()).filter(Boolean)
+  );
+  const createdProjectIdsForRollback = [];
+  const importedProjects = [];
+  const uploadedStorageKeysForRollback = [];
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const rollbackImported = async () => {
+    for (const pid of createdProjectIdsForRollback) {
+      try {
+        await purgeProjectCascade(adminClient, authCtx.user.id, authCtx.orgId, pid);
+      } catch {
+      }
+    }
+    if (uploadedStorageKeysForRollback.length > 0 && adminClient?.storage?.from) {
+      try {
+        await adminClient.storage.from("ve-evidence").remove(uploadedStorageKeysForRollback);
+      } catch {
+      }
+    }
+  };
+  try {
+    for (const rawEntry of entries) {
+      const graph = rawEntry?.data || rawEntry || {};
+      const srcProject = scrubArchiveRow(graph.project);
+      if (!srcProject || typeof srcProject !== "object") {
+        throw new VEAppError("VE_VALIDATION_ERROR", 400, "Invalid archive entry: missing project metadata.");
+      }
+      const desiredTitle = cleanString(rawEntry?.title_override || rawEntry?.titleOverride || srcProject.project_name);
+      const resolvedName = resolveImportedProjectName(desiredTitle || "Imported VE Project", usedNameSet);
+      const customerOrgName = cleanString(srcProject.customer_organization_name, "Enterprise Customer");
+      const sets = getConfigSets(veConfig);
+      const segId = sets.segmentIds.has(cleanString(srcProject.customer_business_segment_id)) ? cleanString(srcProject.customer_business_segment_id) : "not_yet_determined";
+      const secSegs = cleanStringArray(srcProject.secondary_segment_ids, 10).filter((id) => sets.segmentIds.has(id));
+      const semId = sets.semIds.has(cleanString(srcProject.solution_engagement_motion_id)) ? cleanString(srcProject.solution_engagement_motion_id) : "not_yet_determined";
+      const cgmId = sets.cgmIds.has(cleanString(srcProject.customer_growth_motion_id)) ? cleanString(srcProject.customer_growth_motion_id) : "not_yet_determined";
+      const solCatId = sets.categoryIds.has(cleanString(srcProject.primary_solution_category_id)) ? cleanString(srcProject.primary_solution_category_id) : "not_yet_determined";
+      const secSolCats = cleanStringArray(srcProject.secondary_solution_category_ids, 10).filter(
+        (id) => sets.categoryIds.has(id)
+      );
+      const newProjectId = crypto.randomUUID();
+      const mapCollection = (arr) => {
+        const list = Array.isArray(arr) ? arr : [];
+        const idMap = /* @__PURE__ */ new Map();
+        for (const item of list) {
+          const oldId = cleanString(item?.id);
+          if (oldId && !idMap.has(oldId)) {
+            idMap.set(oldId, crypto.randomUUID());
+          }
+        }
+        return { rows: list, idMap };
+      };
+      const snapshotsCol = mapCollection(graph.context_snapshots);
+      const workshopsCol = mapCollection(graph.workshops);
+      const questionsCol = mapCollection(graph.workshop_questions);
+      const responsesCol = mapCollection(graph.workshop_responses);
+      const reportsCol = mapCollection(graph.workshop_reports);
+      const evidenceCol = mapCollection(graph.evidence);
+      const capsCol = mapCollection(graph.solution_capabilities);
+      const problemsCol = mapCollection(graph.business_problems);
+      const causesCol = mapCollection(graph.root_causes);
+      const impactsCol = mapCollection(graph.business_impacts);
+      const driversCol = mapCollection(graph.value_drivers);
+      const mappingsCol = mapCollection(graph.solution_mappings);
+      const hypothesesCol = mapCollection(graph.value_hypotheses);
+      const kpisCol = mapCollection(graph.baselines_kpis);
+      const assumptionsCol = mapCollection(graph.assumptions);
+      const benefitStreamsCol = mapCollection(graph.benefit_streams);
+      const costStreamsCol = mapCollection(graph.cost_streams);
+      const calcRunsCol = mapCollection(graph.financial_calculation_runs);
+      const casesCol = mapCollection(graph.business_cases);
+      const communicationsCol = mapCollection(graph.executive_communications);
+      const plansCol = mapCollection(graph.realization_plans);
+      const activitiesCol = mapCollection(graph.realization_activities);
+      const measurementsCol = mapCollection(graph.realization_measurements);
+      const aiRunsCol = mapCollection(graph.ai_reasoning_runs);
+      const solProfileId = graph.solution_profile ? crypto.randomUUID() : null;
+      const oldSolProfileId = cleanString(graph.solution_profile?.id);
+      const finModelId = graph.financial_model ? crypto.randomUUID() : null;
+      const allObjectIdMap = /* @__PURE__ */ new Map([[cleanString(srcProject.id), newProjectId]]);
+      if (oldSolProfileId && solProfileId) allObjectIdMap.set(oldSolProfileId, solProfileId);
+      for (const m of [
+        snapshotsCol.idMap,
+        workshopsCol.idMap,
+        questionsCol.idMap,
+        responsesCol.idMap,
+        reportsCol.idMap,
+        evidenceCol.idMap,
+        capsCol.idMap,
+        problemsCol.idMap,
+        causesCol.idMap,
+        impactsCol.idMap,
+        driversCol.idMap,
+        mappingsCol.idMap,
+        hypothesesCol.idMap,
+        kpisCol.idMap,
+        assumptionsCol.idMap,
+        benefitStreamsCol.idMap,
+        costStreamsCol.idMap,
+        calcRunsCol.idMap,
+        casesCol.idMap,
+        communicationsCol.idMap,
+        plansCol.idMap,
+        activitiesCol.idMap,
+        measurementsCol.idMap,
+        aiRunsCol.idMap
+      ]) {
+        for (const [k, v] of m.entries()) {
+          allObjectIdMap.set(k, v);
+        }
+      }
+      const oppContext = scrubOpportunityContextForArchive(srcProject.opportunity_context);
+      const archivedAt = srcProject.workflow_status === "archived" && srcProject.archived_at ? srcProject.archived_at : null;
+      const { data: insertedProj, error: projErr } = await adminClient.from("ve_projects").insert({
+        id: newProjectId,
+        org_id: authCtx.orgId,
+        owner_membership_id: authCtx.membershipId,
+        organizational_unit_id: authCtx.organizationalUnitId,
+        created_by: authCtx.user.id,
+        updated_by: authCtx.user.id,
+        project_name: resolvedName,
+        customer_organization_name: customerOrgName,
+        customer_organization_reference: cleanString(srcProject.customer_organization_reference) || null,
+        project_description: cleanString(srcProject.project_description),
+        project_objective: cleanString(srcProject.project_objective),
+        customer_background: cleanString(srcProject.customer_background),
+        primary_opportunity_id: null,
+        primary_opportunity_source: null,
+        opportunity_context: oppContext,
+        customer_business_segment_id: segId,
+        secondary_segment_ids: secSegs,
+        solution_engagement_motion_id: semId,
+        customer_growth_motion_id: cgmId,
+        primary_solution_category_id: solCatId,
+        secondary_solution_category_ids: secSolCats,
+        classification_status: ["incomplete", "partial", "ai_suggested", "confirmed"].includes(
+          String(srcProject.classification_status)
+        ) ? srcProject.classification_status : computeClassificationStatus({
+          customer_business_segment_id: segId,
+          solution_engagement_motion_id: semId,
+          customer_growth_motion_id: cgmId,
+          primary_solution_category_id: solCatId
+        }),
+        classification_source: ["manual", "opportunity_prefill", "ai_suggested", "hybrid"].includes(
+          String(srcProject.classification_source)
+        ) ? srcProject.classification_source : "manual",
+        configuration_version: cleanString(srcProject.configuration_version, veConfig.getManifest().manifest_version),
+        current_phase: ["PHASE_1", "PHASE_2", "PHASE_3", "PHASE_4"].includes(String(srcProject.current_phase)) ? srcProject.current_phase : "PHASE_1",
+        workflow_status: ["draft", "in_progress", "ready_for_review", "completed", "archived"].includes(
+          String(srcProject.workflow_status)
+        ) ? srcProject.workflow_status : "in_progress",
+        project_health: ["on_track", "attention_required", "blocked", "completed"].includes(
+          String(srcProject.project_health)
+        ) ? srcProject.project_health : "on_track",
+        current_context_version_id: null,
+        archived_at: archivedAt,
+        archived_by: archivedAt ? authCtx.user.id : null,
+        updated_at: nowIso
+      }).select("*").single();
+      if (projErr || !insertedProj) {
+        throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to insert imported project: ${projErr?.message || "unknown error"}`);
+      }
+      createdProjectIdsForRollback.push(newProjectId);
+      let targetCurrentSnapId = null;
+      if (snapshotsCol.rows.length > 0) {
+        const snapRows = snapshotsCol.rows.map((s, idx) => {
+          const cleanSnap = scrubArchiveRow(s, ["id", "ve_project_id"]);
+          const newSnapId = snapshotsCol.idMap.get(cleanString(s?.id)) || crypto.randomUUID();
+          const ctxProfile = cleanSnap.context_profile && typeof cleanSnap.context_profile === "object" ? {
+            ...cleanSnap.context_profile,
+            project_id: newProjectId,
+            project_name: resolvedName,
+            primary_opportunity_id: null,
+            primary_opportunity_source: null,
+            ...cleanSnap.context_profile.solution_profile_summary && typeof cleanSnap.context_profile.solution_profile_summary === "object" && solProfileId ? {
+              solution_profile_summary: {
+                ...cleanSnap.context_profile.solution_profile_summary,
+                id: solProfileId
+              }
+            } : {}
+          } : {};
+          if (cleanString(s?.id) && cleanString(s?.id) === cleanString(srcProject.current_context_version_id)) {
+            targetCurrentSnapId = newSnapId;
+          }
+          if (idx === snapshotsCol.rows.length - 1 && !targetCurrentSnapId) {
+            targetCurrentSnapId = newSnapId;
+          }
+          return {
+            ...cleanSnap,
+            id: newSnapId,
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            version_number: Number(cleanSnap.version_number) || idx + 1,
+            context_profile: ctxProfile,
+            created_by: authCtx.user.id
+          };
+        });
+        const { error } = await adminClient.from("ve_project_context_snapshots").insert(snapRows);
+        if (error) throw error;
+      } else {
+        const snapPayload = buildContextSnapshotPayload(veConfig, insertedProj, null);
+        const defaultSnapId = crypto.randomUUID();
+        const { error } = await adminClient.from("ve_project_context_snapshots").insert({
+          id: defaultSnapId,
+          org_id: authCtx.orgId,
+          ve_project_id: newProjectId,
+          version_number: 1,
+          context_profile: snapPayload.context_profile,
+          classification_config_versions: snapPayload.classification_config_versions,
+          intelligence_config_versions: snapPayload.intelligence_config_versions,
+          completeness_status: snapPayload.completeness_status,
+          changed_fields: ["imported_archive"],
+          change_summary: "Imported Value Engineering project context snapshot.",
+          created_by: authCtx.user.id
+        });
+        if (error) throw error;
+        targetCurrentSnapId = defaultSnapId;
+      }
+      if (targetCurrentSnapId) {
+        await adminClient.from("ve_projects").update({ current_context_version_id: targetCurrentSnapId }).eq("id", newProjectId);
+        insertedProj.current_context_version_id = targetCurrentSnapId;
+      }
+      if (graph.solution_profile && solProfileId) {
+        const sp = scrubArchiveRow(graph.solution_profile, ["id", "ve_project_id"]);
+        const { error } = await adminClient.from("ve_solution_profiles").insert({
+          ...sp,
+          id: solProfileId,
+          org_id: authCtx.orgId,
+          ve_project_id: newProjectId,
+          solution_name: cleanString(sp.solution_name, `${resolvedName} Solution`),
+          created_by: authCtx.user.id,
+          updated_by: authCtx.user.id,
+          updated_at: nowIso
+        });
+        if (error) throw error;
+      }
+      const insertedWorkshopTypes = /* @__PURE__ */ new Set();
+      const workshopInsertRows = workshopsCol.rows.map((w) => {
+        const cleanW = scrubArchiveRow(w, ["id", "ve_project_id"]);
+        const wType = cleanString(cleanW.workshop_type);
+        if (wType) insertedWorkshopTypes.add(wType);
+        return {
+          ...cleanW,
+          id: workshopsCol.idMap.get(cleanString(w?.id)) || crypto.randomUUID(),
+          org_id: authCtx.orgId,
+          ve_project_id: newProjectId,
+          created_by: authCtx.user.id,
+          updated_by: authCtx.user.id,
+          updated_at: nowIso
+        };
+      });
+      for (const cw of CANONICAL_WORKSHOPS) {
+        if (!insertedWorkshopTypes.has(cw.workshop_type)) {
+          workshopInsertRows.push({
+            id: crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            workshop_type: cw.workshop_type,
+            workshop_name: cw.workshop_name,
+            description: cw.description,
+            status: "not_started",
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          });
+        }
+      }
+      if (workshopInsertRows.length > 0) {
+        const { error } = await adminClient.from("ve_workshops").insert(workshopInsertRows);
+        if (error) throw error;
+      }
+      if (aiRunsCol.rows.length > 0) {
+        const runRows = aiRunsCol.rows.map((r) => {
+          const cleanR = scrubArchiveRow(r, ["id", "ve_project_id"]);
+          const snapshotClone = cleanR.input_snapshot && typeof cleanR.input_snapshot === "object" ? JSON.parse(JSON.stringify(cleanR.input_snapshot)) : {};
+          if (snapshotClone?.task_payload?.workshop_id) {
+            const oldWsId = cleanString(snapshotClone.task_payload.workshop_id);
+            snapshotClone.task_payload.workshop_id = workshopsCol.idMap.get(oldWsId) || oldWsId;
+          }
+          if (snapshotClone?.project_id) {
+            snapshotClone.project_id = newProjectId;
+          }
+          return {
+            ...cleanR,
+            id: aiRunsCol.idMap.get(cleanString(r?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            context_version_id: r?.context_version_id ? snapshotsCol.idMap.get(cleanString(r.context_version_id)) || null : null,
+            evidence_reference_ids: remapIdList(cleanR.evidence_reference_ids, evidenceCol.idMap),
+            input_snapshot: snapshotClone,
+            initiated_by: authCtx.user.id,
+            reviewed_by: cleanR.reviewed_at ? authCtx.user.id : null,
+            created_by: authCtx.user.id
+          };
+        });
+        const { error } = await adminClient.from("ve_ai_reasoning_runs").insert(runRows);
+        if (error) throw error;
+      }
+      if (evidenceCol.rows.length > 0) {
+        const evRows = [];
+        for (const ev of evidenceCol.rows) {
+          const newEvId = evidenceCol.idMap.get(cleanString(ev?.id)) || crypto.randomUUID();
+          const inlineB64 = typeof ev?.file_base64 === "string" ? ev.file_base64 : "";
+          const cleanEv = scrubArchiveRow(ev, ["id", "ve_project_id", "file_base64"]);
+          let newStoragePath = null;
+          let restoredSize = cleanEv.file_size_bytes ?? null;
+          if (inlineB64 && cleanEv.mime_type && ALLOWED_EVIDENCE_MIME_TYPES.has(String(cleanEv.mime_type)) && adminClient?.storage?.from) {
+            try {
+              const decoded = base64ToUint8(inlineB64);
+              if (decoded.byteLength > 0 && decoded.byteLength <= MAX_INLINE_EVIDENCE_BYTES_PER_FILE) {
+                const safeFileName = sanitizeStorageFilename(cleanString(cleanEv.original_file_name, "evidence-file"));
+                const targetPath = `${authCtx.orgId}/${newProjectId}/${newEvId}/${safeFileName}`;
+                assertSafeEvidenceStoragePath(targetPath, authCtx.orgId, newProjectId);
+                const { error: upErr } = await adminClient.storage.from("ve-evidence").upload(targetPath, decoded, {
+                  contentType: String(cleanEv.mime_type),
+                  upsert: true
+                });
+                if (!upErr) {
+                  newStoragePath = targetPath;
+                  restoredSize = decoded.byteLength;
+                  uploadedStorageKeysForRollback.push(targetPath);
+                }
+              }
+            } catch {
+              newStoragePath = null;
+            }
+          }
+          evRows.push({
+            ...cleanEv,
+            id: newEvId,
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            storage_path: newStoragePath,
+            file_size_bytes: newStoragePath ? restoredSize : cleanEv.file_size_bytes ?? null,
+            workshop_id: ev?.workshop_id ? workshopsCol.idMap.get(cleanString(ev.workshop_id)) || null : null,
+            entered_by: authCtx.user.id,
+            validated_by: cleanEv.validated_at ? authCtx.user.id : null,
+            created_by: authCtx.user.id,
+            updated_at: nowIso
+          });
+        }
+        const { error } = await adminClient.from("ve_evidence").insert(evRows);
+        if (error) throw error;
+      }
+      if (capsCol.rows.length > 0 && solProfileId) {
+        const capRows = capsCol.rows.map((c) => {
+          const cleanC = scrubArchiveRow(c, ["id", "ve_project_id"]);
+          return {
+            ...cleanC,
+            id: capsCol.idMap.get(cleanString(c?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            solution_profile_id: solProfileId,
+            evidence_record_id: c?.evidence_record_id ? evidenceCol.idMap.get(cleanString(c.evidence_record_id)) || null : null,
+            reasoning_run_id: c?.reasoning_run_id ? aiRunsCol.idMap.get(cleanString(c.reasoning_run_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        });
+        const { error } = await adminClient.from("ve_solution_capabilities").insert(capRows);
+        if (error) throw error;
+      }
+      const rawSteps = Array.isArray(graph.workflow_steps) ? graph.workflow_steps : [];
+      const existingStepIds = /* @__PURE__ */ new Set();
+      const stepInsertRows = rawSteps.map((s) => {
+        const cleanS = scrubArchiveRow(s, ["id", "ve_project_id"]);
+        existingStepIds.add(cleanString(cleanS.workflow_step_id));
+        return {
+          ...cleanS,
+          id: crypto.randomUUID(),
+          org_id: authCtx.orgId,
+          ve_project_id: newProjectId,
+          updated_by: authCtx.user.id,
+          updated_at: nowIso
+        };
+      });
+      for (const cs of CANONICAL_WORKFLOW_STEPS) {
+        if (!existingStepIds.has(cs.workflow_step_id)) {
+          stepInsertRows.push({
+            id: crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            step_number: cs.step_number,
+            workflow_step_id: cs.workflow_step_id,
+            workflow_phase_id: cs.workflow_phase_id,
+            step_name: cs.step_name,
+            workflow_status: "not_started",
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          });
+        }
+      }
+      if (stepInsertRows.length > 0) {
+        const { error } = await adminClient.from("ve_workflow_steps").insert(stepInsertRows);
+        if (error) throw error;
+      }
+      if (questionsCol.rows.length > 0) {
+        const qRows = questionsCol.rows.map((q) => {
+          const wsId = workshopsCol.idMap.get(cleanString(q?.workshop_id));
+          if (!wsId) return null;
+          const cleanQ = scrubArchiveRow(q, ["id", "ve_project_id"]);
+          return {
+            ...cleanQ,
+            id: questionsCol.idMap.get(cleanString(q?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            workshop_id: wsId,
+            generated_by_reasoning_run_id: q?.generated_by_reasoning_run_id ? aiRunsCol.idMap.get(cleanString(q.generated_by_reasoning_run_id)) || null : null,
+            created_by: authCtx.user.id
+          };
+        }).filter(Boolean);
+        if (qRows.length > 0) {
+          const { error } = await adminClient.from("ve_workshop_questions").insert(qRows);
+          if (error) throw error;
+        }
+      }
+      if (responsesCol.rows.length > 0) {
+        const respRows = responsesCol.rows.map((resp) => {
+          const wsId = workshopsCol.idMap.get(cleanString(resp?.workshop_id));
+          const qId = questionsCol.idMap.get(cleanString(resp?.question_id));
+          if (!wsId || !qId) return null;
+          const cleanResp = scrubArchiveRow(resp, ["id", "ve_project_id"]);
+          return {
+            ...cleanResp,
+            id: responsesCol.idMap.get(cleanString(resp?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            workshop_id: wsId,
+            question_id: qId,
+            entered_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        }).filter(Boolean);
+        if (respRows.length > 0) {
+          const { error } = await adminClient.from("ve_workshop_responses").insert(respRows);
+          if (error) throw error;
+        }
+      }
+      if (reportsCol.rows.length > 0) {
+        const repRows = reportsCol.rows.map((rep) => {
+          const wsId = workshopsCol.idMap.get(cleanString(rep?.workshop_id));
+          if (!wsId) return null;
+          const cleanRep = scrubArchiveRow(rep, ["id", "ve_project_id"]);
+          return {
+            ...cleanRep,
+            id: reportsCol.idMap.get(cleanString(rep?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            workshop_id: wsId,
+            reasoning_run_id: rep?.reasoning_run_id ? aiRunsCol.idMap.get(cleanString(rep.reasoning_run_id)) || null : null,
+            reviewed_by: cleanRep.reviewed_at ? authCtx.user.id : null,
+            created_by: authCtx.user.id
+          };
+        }).filter(Boolean);
+        if (repRows.length > 0) {
+          const { error } = await adminClient.from("ve_workshop_reports").insert(repRows);
+          if (error) throw error;
+        }
+      }
+      const rawDims = Array.isArray(graph.dimension_assessments) ? graph.dimension_assessments : [];
+      if (rawDims.length > 0) {
+        const dimRows = rawDims.map((d) => {
+          const cleanD = scrubArchiveRow(d, ["id", "ve_project_id"]);
+          return {
+            ...cleanD,
+            id: crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            reasoning_run_id: d?.reasoning_run_id ? aiRunsCol.idMap.get(cleanString(d.reasoning_run_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        });
+        const { error } = await adminClient.from("ve_dimension_assessments").insert(dimRows);
+        if (error) throw error;
+      }
+      if (problemsCol.rows.length > 0) {
+        const probRows = problemsCol.rows.map((p) => {
+          const cleanP = scrubArchiveRow(p, ["id", "ve_project_id"]);
+          return {
+            ...cleanP,
+            id: problemsCol.idMap.get(cleanString(p?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            source_workshop_id: p?.source_workshop_id ? workshopsCol.idMap.get(cleanString(p.source_workshop_id)) || null : null,
+            reasoning_run_id: p?.reasoning_run_id ? aiRunsCol.idMap.get(cleanString(p.reasoning_run_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        });
+        const { error } = await adminClient.from("ve_business_problems").insert(probRows);
+        if (error) throw error;
+      }
+      if (causesCol.rows.length > 0) {
+        const rcRows = causesCol.rows.map((rc) => {
+          const bpId = problemsCol.idMap.get(cleanString(rc?.business_problem_id));
+          if (!bpId) return null;
+          const cleanRc = scrubArchiveRow(rc, ["id", "ve_project_id"]);
+          return {
+            ...cleanRc,
+            id: causesCol.idMap.get(cleanString(rc?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            business_problem_id: bpId,
+            reasoning_run_id: rc?.reasoning_run_id ? aiRunsCol.idMap.get(cleanString(rc.reasoning_run_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        }).filter(Boolean);
+        if (rcRows.length > 0) {
+          const { error } = await adminClient.from("ve_root_causes").insert(rcRows);
+          if (error) throw error;
+        }
+      }
+      if (impactsCol.rows.length > 0) {
+        const impRows = impactsCol.rows.map((imp) => {
+          const bpId = problemsCol.idMap.get(cleanString(imp?.business_problem_id));
+          if (!bpId) return null;
+          const cleanImp = scrubArchiveRow(imp, ["id", "ve_project_id"]);
+          return {
+            ...cleanImp,
+            id: impactsCol.idMap.get(cleanString(imp?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            business_problem_id: bpId,
+            root_cause_id: imp?.root_cause_id ? causesCol.idMap.get(cleanString(imp.root_cause_id)) || null : null,
+            related_kpi_id: cleanImp.related_kpi_id ? kpisCol.idMap.get(cleanString(cleanImp.related_kpi_id)) || cleanImp.related_kpi_id : null,
+            reasoning_run_id: imp?.reasoning_run_id ? aiRunsCol.idMap.get(cleanString(imp.reasoning_run_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        }).filter(Boolean);
+        if (impRows.length > 0) {
+          const { error } = await adminClient.from("ve_business_impacts").insert(impRows);
+          if (error) throw error;
+        }
+      }
+      if (driversCol.rows.length > 0) {
+        const vdParentPairs = [];
+        const vdRows = driversCol.rows.map((vd) => {
+          const newVdId = driversCol.idMap.get(cleanString(vd?.id)) || crypto.randomUUID();
+          const mappedParent = vd?.parent_value_driver_id ? driversCol.idMap.get(cleanString(vd.parent_value_driver_id)) || null : null;
+          if (mappedParent && mappedParent !== newVdId) {
+            vdParentPairs.push({ id: newVdId, parentId: mappedParent });
+          }
+          const cleanVd = scrubArchiveRow(vd, ["id", "ve_project_id"]);
+          return {
+            ...cleanVd,
+            id: newVdId,
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            parent_value_driver_id: null,
+            reasoning_run_id: vd?.reasoning_run_id ? aiRunsCol.idMap.get(cleanString(vd.reasoning_run_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        });
+        const { error } = await adminClient.from("ve_value_drivers").insert(vdRows);
+        if (error) throw error;
+        for (const pair of vdParentPairs) {
+          await adminClient.from("ve_value_drivers").update({ parent_value_driver_id: pair.parentId }).eq("id", pair.id).eq("ve_project_id", newProjectId);
+        }
+      }
+      if (mappingsCol.rows.length > 0) {
+        const mapRows = mappingsCol.rows.map((m) => {
+          const capId = capsCol.idMap.get(cleanString(m?.solution_capability_id));
+          if (!capId) return null;
+          const cleanM = scrubArchiveRow(m, ["id", "ve_project_id"]);
+          return {
+            ...cleanM,
+            id: mappingsCol.idMap.get(cleanString(m?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            business_problem_id: m?.business_problem_id ? problemsCol.idMap.get(cleanString(m.business_problem_id)) || null : null,
+            root_cause_id: m?.root_cause_id ? causesCol.idMap.get(cleanString(m.root_cause_id)) || null : null,
+            solution_capability_id: capId,
+            value_driver_id: m?.value_driver_id ? driversCol.idMap.get(cleanString(m.value_driver_id)) || null : null,
+            reasoning_run_id: m?.reasoning_run_id ? aiRunsCol.idMap.get(cleanString(m.reasoning_run_id)) || null : null,
+            user_confirmed_by: cleanM.confirmed_at ? authCtx.user.id : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        }).filter(Boolean);
+        if (mapRows.length > 0) {
+          const { error } = await adminClient.from("ve_solution_mappings").insert(mapRows);
+          if (error) throw error;
+        }
+      }
+      if (hypothesesCol.rows.length > 0) {
+        const hypRows = hypothesesCol.rows.map((h) => {
+          const cleanH = scrubArchiveRow(h, ["id", "ve_project_id"]);
+          return {
+            ...cleanH,
+            id: hypothesesCol.idMap.get(cleanString(h?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            business_problem_id: h?.business_problem_id ? problemsCol.idMap.get(cleanString(h.business_problem_id)) || null : null,
+            root_cause_id: h?.root_cause_id ? causesCol.idMap.get(cleanString(h.root_cause_id)) || null : null,
+            solution_capability_id: h?.solution_capability_id ? capsCol.idMap.get(cleanString(h.solution_capability_id)) || null : null,
+            value_driver_id: h?.value_driver_id ? driversCol.idMap.get(cleanString(h.value_driver_id)) || null : null,
+            related_kpi_id: cleanH.related_kpi_id ? kpisCol.idMap.get(cleanString(cleanH.related_kpi_id)) || cleanH.related_kpi_id : null,
+            reviewed_by: cleanH.reviewed_at ? authCtx.user.id : null,
+            reasoning_run_id: h?.reasoning_run_id ? aiRunsCol.idMap.get(cleanString(h.reasoning_run_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        });
+        const { error } = await adminClient.from("ve_value_hypotheses").insert(hypRows);
+        if (error) throw error;
+      }
+      if (kpisCol.rows.length > 0) {
+        const kpiRows = kpisCol.rows.map((k) => {
+          const cleanK = scrubArchiveRow(k, ["id", "ve_project_id"]);
+          return {
+            ...cleanK,
+            id: kpisCol.idMap.get(cleanString(k?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            evidence_record_id: k?.evidence_record_id ? evidenceCol.idMap.get(cleanString(k.evidence_record_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        });
+        const { error } = await adminClient.from("ve_baselines_kpis").insert(kpiRows);
+        if (error) throw error;
+      }
+      if (assumptionsCol.rows.length > 0) {
+        const asRows = assumptionsCol.rows.map((a) => {
+          const cleanA = scrubArchiveRow(a, ["id", "ve_project_id"]);
+          return {
+            ...cleanA,
+            id: assumptionsCol.idMap.get(cleanString(a?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            evidence_record_id: a?.evidence_record_id ? evidenceCol.idMap.get(cleanString(a.evidence_record_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        });
+        const { error } = await adminClient.from("ve_assumptions").insert(asRows);
+        if (error) throw error;
+      }
+      let targetLatestRunId = null;
+      if (finModelId && graph.financial_model) {
+        const fm = scrubArchiveRow(graph.financial_model, ["id", "ve_project_id"]);
+        const oldLatestRunId = cleanString(fm.latest_calculation_run_id);
+        if (oldLatestRunId && calcRunsCol.idMap.has(oldLatestRunId)) {
+          targetLatestRunId = calcRunsCol.idMap.get(oldLatestRunId) || null;
+        }
+        const { error } = await adminClient.from("ve_financial_models").insert({
+          ...fm,
+          id: finModelId,
+          org_id: authCtx.orgId,
+          ve_project_id: newProjectId,
+          model_name: cleanString(fm.model_name, `${resolvedName} Financial Model`),
+          latest_calculation_run_id: null,
+          created_by: authCtx.user.id,
+          updated_by: authCtx.user.id,
+          updated_at: nowIso
+        });
+        if (error) throw error;
+        if (benefitStreamsCol.rows.length > 0) {
+          const bsRows = benefitStreamsCol.rows.map((b) => {
+            const cleanB = scrubArchiveRow(b, ["id", "ve_project_id", "financial_model_id"]);
+            return {
+              ...cleanB,
+              id: benefitStreamsCol.idMap.get(cleanString(b?.id)) || crypto.randomUUID(),
+              org_id: authCtx.orgId,
+              ve_project_id: newProjectId,
+              financial_model_id: finModelId,
+              value_driver_id: b?.value_driver_id ? driversCol.idMap.get(cleanString(b.value_driver_id)) || null : null,
+              hypothesis_id: b?.hypothesis_id ? hypothesesCol.idMap.get(cleanString(b.hypothesis_id)) || null : null,
+              dependency_ids: remapIdList(cleanB.dependency_ids, benefitStreamsCol.idMap),
+              assumption_ids: remapIdList(cleanB.assumption_ids, assumptionsCol.idMap),
+              evidence_ids: remapIdList(cleanB.evidence_ids, evidenceCol.idMap),
+              created_by: authCtx.user.id,
+              updated_by: authCtx.user.id,
+              updated_at: nowIso
+            };
+          });
+          const { error: bsErr } = await adminClient.from("ve_benefit_streams").insert(bsRows);
+          if (bsErr) throw bsErr;
+        }
+        if (costStreamsCol.rows.length > 0) {
+          const csRows = costStreamsCol.rows.map((c) => {
+            const cleanC = scrubArchiveRow(c, ["id", "ve_project_id", "financial_model_id"]);
+            return {
+              ...cleanC,
+              id: costStreamsCol.idMap.get(cleanString(c?.id)) || crypto.randomUUID(),
+              org_id: authCtx.orgId,
+              ve_project_id: newProjectId,
+              financial_model_id: finModelId,
+              assumption_ids: remapIdList(cleanC.assumption_ids, assumptionsCol.idMap),
+              evidence_ids: remapIdList(cleanC.evidence_ids, evidenceCol.idMap),
+              created_by: authCtx.user.id,
+              updated_by: authCtx.user.id,
+              updated_at: nowIso
+            };
+          });
+          const { error: csErr } = await adminClient.from("ve_cost_streams").insert(csRows);
+          if (csErr) throw csErr;
+        }
+        const rawScenarios = Array.isArray(graph.financial_scenarios) ? graph.financial_scenarios : [];
+        if (rawScenarios.length > 0) {
+          const scRows = rawScenarios.map((sc) => {
+            const cleanSc = scrubArchiveRow(sc, ["id", "ve_project_id", "financial_model_id"]);
+            return {
+              ...cleanSc,
+              id: crypto.randomUUID(),
+              org_id: authCtx.orgId,
+              ve_project_id: newProjectId,
+              financial_model_id: finModelId,
+              created_by: authCtx.user.id,
+              updated_by: authCtx.user.id,
+              updated_at: nowIso
+            };
+          });
+          const { error: scErr } = await adminClient.from("ve_financial_scenarios").insert(scRows);
+          if (scErr) throw scErr;
+        }
+        if (calcRunsCol.rows.length > 0) {
+          const runRows = calcRunsCol.rows.map((cr, idx) => {
+            const newRunId = calcRunsCol.idMap.get(cleanString(cr?.id)) || crypto.randomUUID();
+            if (idx === calcRunsCol.rows.length - 1 && !targetLatestRunId) {
+              targetLatestRunId = newRunId;
+            }
+            const cleanCr = scrubArchiveRow(cr, ["id", "ve_project_id", "financial_model_id"]);
+            return {
+              ...cleanCr,
+              id: newRunId,
+              org_id: authCtx.orgId,
+              ve_project_id: newProjectId,
+              financial_model_id: finModelId,
+              calculated_by: authCtx.user.id,
+              created_by: authCtx.user.id
+            };
+          });
+          const { error: crErr } = await adminClient.from("ve_financial_calculation_runs").insert(runRows);
+          if (crErr) throw crErr;
+        }
+        if (targetLatestRunId) {
+          await adminClient.from("ve_financial_models").update({ latest_calculation_run_id: targetLatestRunId }).eq("id", finModelId);
+        }
+        const rawSens = Array.isArray(graph.financial_sensitivities) ? graph.financial_sensitivities : [];
+        if (rawSens.length > 0) {
+          const sensRows = rawSens.map((fsRow) => {
+            const runId = calcRunsCol.idMap.get(cleanString(fsRow?.calculation_run_id));
+            if (!runId) return null;
+            const cleanFs = scrubArchiveRow(fsRow, ["id", "ve_project_id", "financial_model_id"]);
+            return {
+              ...cleanFs,
+              id: crypto.randomUUID(),
+              org_id: authCtx.orgId,
+              ve_project_id: newProjectId,
+              financial_model_id: finModelId,
+              calculation_run_id: runId,
+              created_by: authCtx.user.id
+            };
+          }).filter(Boolean);
+          if (sensRows.length > 0) {
+            const { error: fsErr } = await adminClient.from("ve_financial_sensitivities").insert(sensRows);
+            if (fsErr) throw fsErr;
+          }
+        }
+      }
+      if (casesCol.rows.length > 0) {
+        const bcRows = casesCol.rows.map((bc) => {
+          const cleanBc = scrubArchiveRow(bc, ["id", "ve_project_id"]);
+          return {
+            ...cleanBc,
+            id: casesCol.idMap.get(cleanString(bc?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            selected_calculation_run_id: bc?.selected_calculation_run_id ? calcRunsCol.idMap.get(cleanString(bc.selected_calculation_run_id)) || targetLatestRunId : targetLatestRunId,
+            generated_by_reasoning_run_id: bc?.generated_by_reasoning_run_id ? aiRunsCol.idMap.get(cleanString(bc.generated_by_reasoning_run_id)) || null : null,
+            approved_by: cleanBc.approved_at ? authCtx.user.id : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        });
+        const { error: bcErr } = await adminClient.from("ve_business_cases").insert(bcRows);
+        if (bcErr) throw bcErr;
+      }
+      const rawVersions = Array.isArray(graph.business_case_versions) ? graph.business_case_versions : [];
+      if (rawVersions.length > 0) {
+        const verRows = rawVersions.map((v) => {
+          const bcId = casesCol.idMap.get(cleanString(v?.business_case_id));
+          if (!bcId) return null;
+          const cleanV = scrubArchiveRow(v, ["id", "ve_project_id"]);
+          return {
+            ...cleanV,
+            id: crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            business_case_id: bcId,
+            selected_calculation_run_id: v?.selected_calculation_run_id ? calcRunsCol.idMap.get(cleanString(v.selected_calculation_run_id)) || targetLatestRunId : targetLatestRunId,
+            created_by: authCtx.user.id
+          };
+        }).filter(Boolean);
+        if (verRows.length > 0) {
+          const { error: vErr } = await adminClient.from("ve_business_case_versions").insert(verRows);
+          if (vErr) throw vErr;
+        }
+      }
+      if (communicationsCol.rows.length > 0) {
+        const commRows = communicationsCol.rows.map((ec) => {
+          const cleanEc = scrubArchiveRow(ec, ["id", "ve_project_id"]);
+          return {
+            ...cleanEc,
+            id: communicationsCol.idMap.get(cleanString(ec?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            business_case_id: ec?.business_case_id ? casesCol.idMap.get(cleanString(ec.business_case_id)) || null : null,
+            calculation_run_id: ec?.calculation_run_id ? calcRunsCol.idMap.get(cleanString(ec.calculation_run_id)) || null : null,
+            reasoning_run_id: ec?.reasoning_run_id ? aiRunsCol.idMap.get(cleanString(ec.reasoning_run_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        });
+        const { error: ecErr } = await adminClient.from("ve_executive_communications").insert(commRows);
+        if (ecErr) throw ecErr;
+      }
+      const rawRels = Array.isArray(graph.value_driver_relationships) ? graph.value_driver_relationships : [];
+      if (rawRels.length > 0) {
+        const seenRelKeys = /* @__PURE__ */ new Set();
+        const relRows = rawRels.map((rel) => {
+          const srcId = allObjectIdMap.get(cleanString(rel?.source_object_id));
+          const tgtId = allObjectIdMap.get(cleanString(rel?.target_object_id));
+          if (!srcId || !tgtId) return null;
+          const key = `${rel?.source_object_type}:${srcId}->${rel?.target_object_type}:${tgtId}`;
+          if (seenRelKeys.has(key)) return null;
+          seenRelKeys.add(key);
+          const cleanRel = scrubArchiveRow(rel, ["id", "ve_project_id"]);
+          return {
+            ...cleanRel,
+            id: crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            source_object_id: srcId,
+            target_object_id: tgtId,
+            created_by: authCtx.user.id
+          };
+        }).filter(Boolean);
+        if (relRows.length > 0) {
+          const { error: relErr } = await adminClient.from("ve_value_driver_relationships").insert(relRows);
+          if (relErr) throw relErr;
+        }
+      }
+      if (plansCol.rows.length > 0) {
+        const rpRows = plansCol.rows.map((rp) => {
+          const cleanRp = scrubArchiveRow(rp, ["id", "ve_project_id"]);
+          return {
+            ...cleanRp,
+            id: plansCol.idMap.get(cleanString(rp?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            business_case_id: rp?.business_case_id ? casesCol.idMap.get(cleanString(rp.business_case_id)) || null : null,
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        });
+        const { error: rpErr } = await adminClient.from("ve_realization_plans").insert(rpRows);
+        if (rpErr) throw rpErr;
+      }
+      if (activitiesCol.rows.length > 0) {
+        const actRows = activitiesCol.rows.map((act) => {
+          const planId = plansCol.idMap.get(cleanString(act?.realization_plan_id));
+          if (!planId) return null;
+          const cleanAct = scrubArchiveRow(act, ["id", "ve_project_id"]);
+          return {
+            ...cleanAct,
+            id: activitiesCol.idMap.get(cleanString(act?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            realization_plan_id: planId,
+            related_value_driver_id: act?.related_value_driver_id ? driversCol.idMap.get(cleanString(act.related_value_driver_id)) || null : null,
+            related_benefit_stream_id: act?.related_benefit_stream_id ? benefitStreamsCol.idMap.get(cleanString(act.related_benefit_stream_id)) || null : null,
+            related_solution_capability_id: act?.related_solution_capability_id ? capsCol.idMap.get(cleanString(act.related_solution_capability_id)) || null : null,
+            owner_user_id: null,
+            dependencies: remapIdList(cleanAct.dependencies, activitiesCol.idMap),
+            created_by: authCtx.user.id,
+            updated_by: authCtx.user.id,
+            updated_at: nowIso
+          };
+        }).filter(Boolean);
+        if (actRows.length > 0) {
+          const { error: actErr } = await adminClient.from("ve_realization_activities").insert(actRows);
+          if (actErr) throw actErr;
+        }
+      }
+      if (measurementsCol.rows.length > 0) {
+        const measRows = measurementsCol.rows.map((m) => {
+          const cleanMeas = scrubArchiveRow(m, ["id", "ve_project_id"]);
+          return {
+            ...cleanMeas,
+            id: measurementsCol.idMap.get(cleanString(m?.id)) || crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            realization_activity_id: m?.realization_activity_id ? activitiesCol.idMap.get(cleanString(m.realization_activity_id)) || null : null,
+            benefit_stream_id: m?.benefit_stream_id ? benefitStreamsCol.idMap.get(cleanString(m.benefit_stream_id)) || null : null,
+            kpi_baseline_id: m?.kpi_baseline_id ? kpisCol.idMap.get(cleanString(m.kpi_baseline_id)) || null : null,
+            measurement_evidence_id: m?.measurement_evidence_id ? evidenceCol.idMap.get(cleanString(m.measurement_evidence_id)) || null : null,
+            recorded_by: authCtx.user.id,
+            created_by: authCtx.user.id
+          };
+        });
+        const { error: measErr } = await adminClient.from("ve_realization_measurements").insert(measRows);
+        if (measErr) throw measErr;
+      }
+      const rawEvLinks = Array.isArray(graph.evidence_links) ? graph.evidence_links : [];
+      if (rawEvLinks.length > 0) {
+        const seenLinkKeys = /* @__PURE__ */ new Set();
+        const evLinkRows = rawEvLinks.map((lnk) => {
+          const evId = evidenceCol.idMap.get(cleanString(lnk?.evidence_id));
+          const objId = allObjectIdMap.get(cleanString(lnk?.related_object_id));
+          if (!evId || !objId) return null;
+          const key = `${evId}:${lnk?.related_object_type}:${objId}:${lnk?.relationship_type || "supports"}`;
+          if (seenLinkKeys.has(key)) return null;
+          seenLinkKeys.add(key);
+          const cleanLnk = scrubArchiveRow(lnk, ["id", "ve_project_id"]);
+          return {
+            ...cleanLnk,
+            id: crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            evidence_id: evId,
+            related_object_id: objId,
+            created_by: authCtx.user.id
+          };
+        }).filter(Boolean);
+        if (evLinkRows.length > 0) {
+          const { error: lnkErr } = await adminClient.from("ve_evidence_links").insert(evLinkRows);
+          if (lnkErr) throw lnkErr;
+        }
+      }
+      const rawFlags = Array.isArray(graph.impact_flags) ? graph.impact_flags : [];
+      if (rawFlags.length > 0) {
+        const flagRows = rawFlags.map((fl) => {
+          const cleanFl = scrubArchiveRow(fl, ["id", "ve_project_id"]);
+          const mappedSrc = allObjectIdMap.get(cleanString(fl?.source_object_id)) || newProjectId;
+          const mappedAff = fl?.affected_object_id ? allObjectIdMap.get(cleanString(fl.affected_object_id)) || null : null;
+          return {
+            ...cleanFl,
+            id: crypto.randomUUID(),
+            org_id: authCtx.orgId,
+            ve_project_id: newProjectId,
+            source_object_id: mappedSrc,
+            affected_object_id: mappedAff,
+            resolved_by: cleanFl.resolved_at ? authCtx.user.id : null,
+            created_by: authCtx.user.id
+          };
+        });
+        const { error: flErr } = await adminClient.from("ve_impact_flags").insert(flagRows);
+        if (flErr) throw flErr;
+      }
+      importedProjects.push(normalizeProjectRecord(insertedProj));
+    }
+  } catch (importErr) {
+    await rollbackImported();
+    if (importErr instanceof VEAppError) {
+      throw importErr;
+    }
+    const msg = String(importErr?.message || importErr || "Import failed.");
+    if (msg.includes("QUANTITY_QUOTA_EXCEEDED")) {
+      throw new VEAppError("VE_QUOTA_EXCEEDED", 429, msg);
+    }
+    throw new VEAppError("VE_INTERNAL_ERROR", 500, `Failed to import Value Engineering archive: ${msg}`);
+  }
+  return okResponse(
+    {
+      imported_count: importedProjects.length,
+      imported_business_cases_count: totalBusinessCasesToImport,
+      projects: importedProjects
+    },
+    requestId,
+    void 0,
+    201
+  );
 };
 var handleLinkOpportunity = async (adminClient, userClient, veConfig, authCtx, payload, requestId) => {
   const projectId = cleanString(payload?.ve_project_id);
@@ -9215,19 +10530,27 @@ ${VE_AI_12_REALIZATION_INSIGHTS_PROMPT}`,
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new VEAppError("VE_AI_OUTPUT_INVALID", 502, "VE-AI-12 Realization Insights output must be a JSON object.");
   }
-  const allowedPhases = /* @__PURE__ */ new Set([
-    "Phase 1 \u2014 Baseline",
-    "Phase 2 \u2014 Deployment",
-    "Phase 3 \u2014 Adoption",
-    "Phase 4 \u2014 Realization",
-    "Phase 5 \u2014 Optimization"
-  ]);
+  const normalizeRealizationPhase = (rawPhase) => {
+    const val = cleanString(rawPhase).toLowerCase();
+    if (!val) return "Phase 1 \u2014 Baseline";
+    if (/\bphase\s*1\b/.test(val)) return "Phase 1 \u2014 Baseline";
+    if (/\bphase\s*2\b/.test(val)) return "Phase 2 \u2014 Deploy";
+    if (/\bphase\s*3\b/.test(val)) return "Phase 3 \u2014 Adopt";
+    if (/\bphase\s*4\b/.test(val)) return "Phase 4 \u2014 Realize";
+    if (/\bphase\s*5\b/.test(val)) return "Phase 5 \u2014 Optimize";
+    if (val.includes("deploy")) return "Phase 2 \u2014 Deploy";
+    if (val.includes("adopt")) return "Phase 3 \u2014 Adopt";
+    if (val.includes("realiz")) return "Phase 4 \u2014 Realize";
+    if (val.includes("optimiz")) return "Phase 5 \u2014 Optimize";
+    if (val.includes("baseline")) return "Phase 1 \u2014 Baseline";
+    return "Phase 1 \u2014 Baseline";
+  };
   const allowedFreq = /* @__PURE__ */ new Set(["weekly", "monthly", "quarterly", "milestone_only"]);
   const sanitized = {
     realization_summary: cleanString(parsed.realization_summary),
     variance_assessment: cleanString(parsed.variance_assessment),
     recommended_activities: (Array.isArray(parsed.recommended_activities) ? parsed.recommended_activities : []).map((act) => ({
-      phase: allowedPhases.has(cleanString(act?.phase)) ? cleanString(act?.phase) : "Phase 1 \u2014 Baseline",
+      phase: normalizeRealizationPhase(act?.phase),
       activity_name: cleanString(act?.activity_name),
       activity_description: cleanString(act?.activity_description),
       suggested_owner_role: cleanString(act?.suggested_owner_role),
@@ -9325,6 +10648,10 @@ serve(async (req) => {
           return await handleTrashToggle(adminClient, userClient, authCtx, body, false, requestId);
         case "delete_project":
           return await handleDeleteProject(adminClient, userClient, authCtx, body, requestId);
+        case "export_projects_archive":
+          return await handleExportProjectsArchive(adminClient, userClient, body, requestId);
+        case "import_projects_archive":
+          return await handleImportProjectsArchive(adminClient, userClient, veConfig, authCtx, body, requestId);
         case "link_opportunity":
           return await handleLinkOpportunity(adminClient, userClient, veConfig, authCtx, body, requestId);
         case "get_context_snapshots":
