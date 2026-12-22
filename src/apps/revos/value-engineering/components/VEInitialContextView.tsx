@@ -24,6 +24,17 @@ import {
   SolutionCategorySelector
 } from './VEClassificationSelectors';
 import { VEStatusTag, getClassificationStatusMeta } from './VEStatusLabel';
+import {
+  CanvasColumnKey,
+  loadCanonicalPipelinePortfolio,
+  resolveCanvasColumn
+} from '../../pipeline/services/pipelinePortfolioLoader';
+import { getActiveRevOSUserId, getScopedStorageItem } from '../../utils/userIsolation';
+
+type PipelineCanvasLinkOption = VELinkableOpportunity & {
+  canvas_column: CanvasColumnKey;
+  pipeline_stage: string;
+};
 
 function renderProfileList(raw: unknown, maxItems = 5): string[] {
   if (!raw) return [];
@@ -111,11 +122,15 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
   const [savingContext, setSavingContext] = useState(false);
   const [rebuildingSnapshot, setRebuildingSnapshot] = useState(false);
   const [runningAi, setRunningAi] = useState(false);
+  const [updatingStep, setUpdatingStep] = useState(false);
 
-  // Opportunity linking
-  const [linkableOpps, setLinkableOpps] = useState<VELinkableOpportunity[]>([]);
+  // Opportunity linking (strictly sourced from Pipeline Canvas, deduplicated 1:1)
+  const [linkableOpps, setLinkableOpps] = useState<PipelineCanvasLinkOption[]>([]);
+  const [loadingOpps, setLoadingOpps] = useState(false);
   const [selectedOppToLink, setSelectedOppToLink] = useState('');
   const [linkingOpp, setLinkingOpp] = useState(false);
+
+  const step1 = (detail.workflow_steps || []).find((s) => s.step_number === 1);
 
   useEffect(() => {
     setProjectName(project.project_name);
@@ -135,14 +150,127 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    valueEngineeringService
-      .listLinkableOpportunities({ organizationId })
-      .then((list) => {
-        if (active) setLinkableOpps(list);
+    setLoadingOpps(true);
+
+    Promise.allSettled([
+      loadCanonicalPipelinePortfolio({ forceRefresh: true }),
+      valueEngineeringService.listLinkableOpportunities({ organizationId })
+    ])
+      .then(([canvasRes, engineRes]) => {
+        if (!active) return;
+
+        const canvasItems = canvasRes.status === 'fulfilled' ? canvasRes.value : [];
+        const engineItems = engineRes.status === 'fulfilled' ? engineRes.value : [];
+
+        const realLeadOppById = new Map<string, VELinkableOpportunity>();
+        engineItems.forEach((o) => {
+          if (o.source === 'opportunities' && o.id) {
+            realLeadOppById.set(o.id, o);
+          }
+        });
+
+        let deletedLeadOppIds = new Set<string>();
+        try {
+          const uid = getActiveRevOSUserId();
+          const stored = getScopedStorageItem('sql_opportunity_table_deleted_ids', uid);
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed)) {
+              deletedLeadOppIds = new Set(parsed.filter(Boolean));
+            }
+          }
+        } catch {
+          // Ignore malformed local cache
+        }
+
+        const nextCanvasOpps: PipelineCanvasLinkOption[] = [];
+        const seenLinkKeys = new Set<string>();
+        const representedLeadOppIds = new Set<string>();
+        const seenDisplaySignatures = new Set<string>();
+
+        const makeSignature = (customer?: string | null, opp?: string | null) =>
+          `${String(customer || '').trim().toLowerCase()}::${String(opp || '').trim().toLowerCase()}`;
+
+        // Strictly source options from Pipeline Canvas cards, preferring pipeline_opportunities rows
+        canvasItems.forEach((item) => {
+          const canvasCol = resolveCanvasColumn(item);
+          const pipeOpp = item.pipeline_opp;
+
+          if (pipeOpp?.id) {
+            const key = `pipeline_opportunities:${pipeOpp.id}`;
+            if (seenLinkKeys.has(key)) return;
+            const customerName = item.company_name || pipeOpp.customer_name;
+            const opportunityName = item.opportunity_name || pipeOpp.opportunity_name;
+            const sig = makeSignature(customerName, opportunityName);
+            if (sig !== '::' && seenDisplaySignatures.has(sig)) return;
+
+            seenLinkKeys.add(key);
+            if (sig !== '::') seenDisplaySignatures.add(sig);
+            if (pipeOpp.opportunity_id) representedLeadOppIds.add(pipeOpp.opportunity_id);
+            if (item.id) representedLeadOppIds.add(item.id);
+
+            nextCanvasOpps.push({
+              id: pipeOpp.id,
+              source: 'pipeline_opportunities',
+              pipeline_id: pipeOpp.pipeline_id || null,
+              opportunity_name: opportunityName,
+              customer_name: customerName,
+              industry: item.industry || pipeOpp.industry_name || null,
+              revenue_motion: item.revenue_motion || pipeOpp.revenue_motion_name || null,
+              deal_value: item.estimated_value ?? pipeOpp.deal_value ?? null,
+              currency: pipeOpp.currency || 'USD',
+              sales_stage: item.pipeline_stage || pipeOpp.pipeline_stage || pipeOpp.sales_stage || null,
+              lifecycle_status: pipeOpp.lifecycle_status || null,
+              expected_close_date: item.expected_close_date || pipeOpp.expected_close_date || null,
+              updated_at: pipeOpp.updated_at || new Date().toISOString(),
+              canvas_column: canvasCol,
+              pipeline_stage: item.pipeline_stage || canvasCol
+            });
+          }
+        });
+
+        // Include Column 1 Pipeline Canvas cards backed by Lead Qualification `opportunities` (no duplicate)
+        canvasItems.forEach((item) => {
+          if (item.pipeline_opp?.id) return;
+          const canvasCol = resolveCanvasColumn(item);
+          const matchedLeadOpp = realLeadOppById.get(item.id);
+          if (!matchedLeadOpp || deletedLeadOppIds.has(item.id)) return;
+          if (representedLeadOppIds.has(matchedLeadOpp.id)) return;
+
+          const key = `opportunities:${matchedLeadOpp.id}`;
+          if (seenLinkKeys.has(key)) return;
+          const customerName = item.company_name || matchedLeadOpp.customer_name;
+          const opportunityName = item.opportunity_name || matchedLeadOpp.opportunity_name;
+          const sig = makeSignature(customerName, opportunityName);
+          if (sig !== '::' && seenDisplaySignatures.has(sig)) return;
+
+          seenLinkKeys.add(key);
+          if (sig !== '::') seenDisplaySignatures.add(sig);
+          representedLeadOppIds.add(matchedLeadOpp.id);
+
+          nextCanvasOpps.push({
+            ...matchedLeadOpp,
+            opportunity_name: opportunityName,
+            customer_name: customerName,
+            industry: item.industry || matchedLeadOpp.industry || null,
+            revenue_motion: item.revenue_motion || matchedLeadOpp.revenue_motion || null,
+            deal_value: item.estimated_value ?? matchedLeadOpp.deal_value ?? null,
+            sales_stage: item.pipeline_stage || item.opportunity_stage || matchedLeadOpp.sales_stage,
+            expected_close_date: item.expected_close_date || matchedLeadOpp.expected_close_date || null,
+            canvas_column: canvasCol,
+            pipeline_stage: item.pipeline_stage || canvasCol
+          });
+        });
+
+        setLinkableOpps(nextCanvasOpps);
       })
       .catch(() => {
-        // Non-blocking
+        if (active) setLinkableOpps([]);
+      })
+      .finally(() => {
+        if (active) setLoadingOpps(false);
       });
+
     return () => {
       active = false;
     };
@@ -336,6 +464,27 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
     }
   };
 
+  const handleToggleStep1 = async () => {
+    try {
+      setUpdatingStep(true);
+      const nextStatus = step1?.workflow_status === 'completed' ? 'in_progress' : 'completed';
+      await valueEngineeringService.updateWorkflowStepStatus(
+        {
+          ve_project_id: project.id,
+          step_number: 1,
+          workflow_status: nextStatus
+        },
+        { organizationId }
+      );
+      await onRefreshProject();
+      onNotice(nextStatus === 'completed' ? 'Step 1 marked completed.' : 'Step 1 reopened.');
+    } catch (err: any) {
+      onError(err?.message || 'Failed to update Step 1 status.');
+    } finally {
+      setUpdatingStep(false);
+    }
+  };
+
   const latestAiRun = latest_ai_context_runs[0] || null;
   const aiResult = latestAiRun?.output_payload || null;
 
@@ -389,6 +538,25 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
           >
             {savingContext ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             <span>{savingContext ? 'Saving...' : hasUnsavedChanges ? 'Save Context & Snapshot' : 'Saved'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleStep1}
+            disabled={updatingStep || hasUnsavedChanges}
+            title={hasUnsavedChanges ? 'Save your context edits before marking Step 1 complete' : undefined}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 ${
+              step1?.workflow_status === 'completed'
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                : 'bg-bg-primary text-text-primary border-border hover:border-accent/40'
+            }`}
+          >
+            {updatingStep ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5" />
+            )}
+            <span>{step1?.workflow_status === 'completed' ? 'Completed' : 'Mark Step 1 Complete'}</span>
           </button>
         </div>
       </section>
@@ -565,12 +733,19 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
                   <select
                     value={selectedOppToLink}
                     onChange={(e) => setSelectedOppToLink(e.target.value)}
-                    className="flex-1 px-3 py-2 rounded-xl border border-border bg-bg-surface text-xs text-text-primary focus:outline-none focus:border-accent"
+                    disabled={loadingOpps}
+                    className="flex-1 px-3 py-2 rounded-xl border border-border bg-bg-surface text-xs text-text-primary focus:outline-none focus:border-accent disabled:opacity-60"
                   >
-                    <option value="">Select RevOS opportunity to link or refresh context...</option>
+                    <option value="">
+                      {loadingOpps
+                        ? 'Loading Pipeline Canvas opportunities...'
+                        : linkableOpps.length === 0
+                          ? 'No opportunities found in Pipeline Canvas'
+                          : 'Select Pipeline Canvas opportunity to link or refresh context...'}
+                    </option>
                     {linkableOpps.map((opp) => (
                       <option key={`${opp.source}:${opp.id}`} value={`${opp.source}:${opp.id}`}>
-                        {opp.customer_name} — {opp.opportunity_name} ({opp.source === 'pipeline_opportunities' ? 'Pipeline' : 'Lead Opportunity'})
+                        {opp.customer_name} — {opp.opportunity_name} ({opp.canvas_column})
                       </option>
                     ))}
                   </select>

@@ -26,6 +26,8 @@ import {
   getProjectHealthMeta
 } from './VEStatusLabel';
 
+const PROJECTS_PER_PAGE = 10;
+
 export interface VEProjectDashboardProps {
   viewMode: VEAppViewMode;
   projects: VEProjectRecord[];
@@ -77,6 +79,7 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
     includeTrashed ? 'trash' : includeArchived ? 'all' : 'active'
   );
   const [pendingDeleteProject, setPendingDeleteProject] = useState<VEProjectRecord | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
     if (!pendingDeleteProject) return;
@@ -147,6 +150,43 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
       );
     });
   }, [projects, searchQuery, phaseFilter, statusFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, phaseFilter, statusFilter, viewMode]);
+
+  const totalProjects = filteredProjects.length;
+  const totalPages = Math.max(1, Math.ceil(totalProjects / PROJECTS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const startIndex = (safeCurrentPage - 1) * PROJECTS_PER_PAGE;
+  const endIndex = Math.min(startIndex + PROJECTS_PER_PAGE, totalProjects);
+  const paginatedProjects = useMemo(
+    () => filteredProjects.slice(startIndex, endIndex),
+    [filteredProjects, startIndex, endIndex]
+  );
+
+  const visiblePageNumbers = useMemo(() => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, idx) => idx + 1);
+    }
+    const pages: Array<number | 'ellipsis-left' | 'ellipsis-right'> = [1];
+    const windowStart = Math.max(2, safeCurrentPage - 1);
+    const windowEnd = Math.min(totalPages - 1, safeCurrentPage + 1);
+    if (windowStart > 2) pages.push('ellipsis-left');
+    for (let p = windowStart; p <= windowEnd; p += 1) {
+      pages.push(p);
+    }
+    if (windowEnd < totalPages - 1) pages.push('ellipsis-right');
+    pages.push(totalPages);
+    return pages;
+  }, [totalPages, safeCurrentPage]);
 
   const handleStatusTab = (next: 'active' | 'archived' | 'all' | 'trash') => {
     setStatusFilter(next);
@@ -343,20 +383,21 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
                 : 'No Value Engineering projects match your current search or filter criteria.'}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-border bg-bg-primary/50 text-[11px] font-mono uppercase tracking-wider text-text-secondary">
-                    <th className="py-3 px-4 font-semibold">Project &amp; Customer</th>
-                    <th className="py-3 px-4 font-semibold">3D Classification</th>
-                    <th className="py-3 px-4 font-semibold">Phase &amp; Steps</th>
-                    <th className="py-3 px-4 font-semibold">Health</th>
-                    <th className="py-3 px-4 font-semibold text-right">Updated</th>
-                    <th className="py-3 px-4 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border text-xs">
-                  {filteredProjects.map((project) => {
+            <>
+              <div className="overflow-x-auto custom-scrollbar-horizontal-neutral">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-border bg-bg-primary/50 text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+                      <th className="py-3 px-4 font-semibold">Project &amp; Customer</th>
+                      <th className="py-3 px-4 font-semibold">3D Classification</th>
+                      <th className="py-3 px-4 font-semibold">Phase &amp; Steps</th>
+                      <th className="py-3 px-4 font-semibold">Health</th>
+                      <th className="py-3 px-4 font-semibold text-right">Updated</th>
+                      <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border text-xs">
+                    {paginatedProjects.map((project) => {
                     const clsMeta = getClassificationStatusMeta(project.classification_status);
                     const healthMeta = getProjectHealthMeta(project.project_health);
                     const segName =
@@ -546,8 +587,77 @@ export const VEProjectDashboard: React.FC<VEProjectDashboardProps> = ({
                     );
                   })}
                 </tbody>
-              </table>
-            </div>
+                </table>
+              </div>
+
+              <div className="px-4 py-3 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="text-text-secondary">
+                  Showing{' '}
+                  <span className="font-semibold text-text-primary tabular-nums">
+                    {startIndex + 1}
+                  </span>{' '}
+                  to{' '}
+                  <span className="font-semibold text-text-primary tabular-nums">
+                    {endIndex}
+                  </span>{' '}
+                  of{' '}
+                  <span className="font-semibold text-text-primary tabular-nums">
+                    {totalProjects}
+                  </span>{' '}
+                  results
+                </div>
+
+                <nav
+                  aria-label="Project table pagination"
+                  className="flex items-center gap-1.5 flex-wrap"
+                >
+                  <button
+                    type="button"
+                    disabled={safeCurrentPage <= 1}
+                    onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                    className="px-3 py-1.5 rounded-lg border border-border bg-bg-primary/40 text-xs font-medium text-text-primary hover:bg-bg-primary disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    Previous
+                  </button>
+
+                  {visiblePageNumbers.map((item) =>
+                    typeof item === 'number' ? (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setCurrentPage(item)}
+                        aria-current={item === safeCurrentPage ? 'page' : undefined}
+                        aria-label={`Page ${item}`}
+                        className={`w-8 h-8 rounded-full inline-flex items-center justify-center text-xs tabular-nums transition-colors cursor-pointer ${
+                          item === safeCurrentPage
+                            ? 'bg-accent text-white font-semibold'
+                            : 'border border-transparent text-text-secondary hover:border-border hover:bg-bg-primary hover:text-text-primary font-medium'
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    ) : (
+                      <span
+                        key={item}
+                        className="px-1 text-text-secondary select-none"
+                        aria-hidden="true"
+                      >
+                        …
+                      </span>
+                    )
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={safeCurrentPage >= totalPages}
+                    onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+                    className="px-3 py-1.5 rounded-lg border border-border bg-bg-primary/40 text-xs font-medium text-text-primary hover:bg-bg-primary disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </nav>
+              </div>
+            </>
           )}
         </section>
       )}

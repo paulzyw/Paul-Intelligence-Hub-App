@@ -83,6 +83,58 @@ interface BCValidationRuleResult {
   detail: string;
 }
 
+interface BCValStepLink {
+  label: string;
+  section: VEWorkspaceSection;
+}
+
+const BC_VAL_STEP_LINKS: Record<string, ReadonlyArray<BCValStepLink>> = {
+  'BC-VAL-001': [{ label: 'Step 13', section: 'step_13' }],
+  'BC-VAL-002': [{ label: 'Step 13', section: 'step_13' }],
+  'BC-VAL-003': [
+    { label: 'Step 1', section: 'step_1' },
+    { label: 'Step 13', section: 'step_13' }
+  ],
+  'BC-VAL-004': [
+    { label: 'Step 5', section: 'step_5' },
+    { label: 'Evidence', section: 'evidence' }
+  ],
+  'BC-VAL-005': [{ label: 'Step 5', section: 'step_5' }],
+  'BC-VAL-006': [{ label: 'Step 2', section: 'step_2' }],
+  'BC-VAL-007': [{ label: 'Step 7', section: 'step_7' }],
+  'BC-VAL-008': [{ label: 'Step 10', section: 'step_10' }],
+  'BC-VAL-009': [{ label: 'Step 12', section: 'step_12' }],
+  'BC-VAL-010': [
+    { label: 'Step 12', section: 'step_12' },
+    { label: 'Step 13', section: 'step_13' }
+  ],
+  'BC-VAL-011': [
+    { label: 'Step 10', section: 'step_10' },
+    { label: 'Step 11', section: 'step_11' },
+    { label: 'Step 12', section: 'step_12' }
+  ],
+  'BC-VAL-012': [
+    { label: 'Step 11', section: 'step_11' },
+    { label: 'Step 12', section: 'step_12' }
+  ],
+  'BC-VAL-013': [{ label: 'Step 9', section: 'step_9' }],
+  'BC-VAL-014': [
+    { label: 'Step 1', section: 'step_1' },
+    { label: 'Step 7', section: 'step_7' },
+    { label: 'Step 10', section: 'step_10' }
+  ],
+  'BC-VAL-015': [{ label: 'Evidence', section: 'evidence' }],
+  'BC-VAL-016': [{ label: 'Step 12', section: 'step_12' }],
+  'BC-VAL-017': [
+    { label: 'Step 8', section: 'step_8' },
+    { label: 'Step 9', section: 'step_9' },
+    { label: 'Step 13', section: 'step_13' }
+  ],
+  'BC-VAL-018': [{ label: 'Step 13', section: 'step_13' }],
+  'BC-VAL-019': [{ label: 'Step 13', section: 'step_13' }],
+  'BC-VAL-020': [{ label: 'Step 13', section: 'step_13' }]
+};
+
 const fmtCurrency = (val: number | null | undefined, currency = 'USD') =>
   new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -497,10 +549,14 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
   // Client-side BC-VAL-001..020 Readiness & Governance Gate
   const bcValidationReport = useMemo(() => {
+    const finChecks = linkedRun?.validation_results?.val_checks || [];
     const finSummary = linkedRun?.validation_results?.summary;
+    const finErrorChecks = finChecks.filter((c) => c.severity === 'error' && !c.passed);
+    const finWarningChecks = finChecks.filter((c) => c.severity !== 'error' && !c.passed);
     const finErrors =
-      (linkedRun?.validation_results?.val_checks || []).some((c) => c.severity === 'error' && !c.passed) ||
-      (finSummary ? finSummary.passed_val < finSummary.total_val : false);
+      finChecks.length > 0
+        ? finErrorChecks.length > 0
+        : Boolean(finSummary && finSummary.passed_val < finSummary.total_val);
     const unreviewedAssumptions = assumptions.filter((a) => a.validation_status === 'unreviewed').length;
     const openFlagsCount = (detail.open_impact_flags || []).length;
 
@@ -584,7 +640,13 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
         name: 'Financial Metric Reconciliation',
         severity: 'error',
         passed: Boolean(linkedRun) && !finErrors,
-        detail: finErrors ? 'Selected calculation run contains VAL-FIN / REC-FIN errors' : 'All deterministic metrics reconciled'
+        detail: finErrors
+          ? finErrorChecks.length > 0
+            ? `Failed: ${finErrorChecks.map((c) => c.rule_id).join(', ')}`
+            : 'Selected calculation run contains VAL-FIN / REC-FIN errors'
+          : finWarningChecks.length > 0
+            ? `All critical metrics reconciled (${finWarningChecks.length} advisory warning${finWarningChecks.length === 1 ? '' : 's'})`
+            : 'All deterministic metrics reconciled'
       },
       {
         rule_id: 'BC-VAL-012',
@@ -978,28 +1040,249 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
     }
   };
 
+  const htmlToPlainText = (raw?: string | null): string => {
+    const value = (raw || '').trim();
+    if (!value) return '';
+    if (!value.includes('<') || typeof DOMParser === 'undefined') return value;
+    try {
+      const doc = new DOMParser().parseFromString(value, 'text/html');
+      return (doc.body.textContent || '').replace(/\s+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    } catch {
+      return value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+  };
+
   const handleExportJson = () => {
-    if (!activeCase) return;
-    const blob = new Blob(
-      [
-        JSON.stringify(
-          {
-            business_case: activeCase,
-            versions: caseVersions,
-            calculation_run: linkedRun,
-            executive_communications: executiveCommunications,
-            validation_report: bcValidationReport
+    if (!activeCase && !linkedRun) return;
+
+    const page1Capabilities =
+      (content.executive_summary?.proposed_solution_components || []).length > 0
+        ? content.executive_summary?.proposed_solution_components || []
+        : capabilities.map(
+            (c) => `${c.capability_name}${c.capability_description ? ` — ${c.capability_description}` : ''}`
+          );
+
+    const passedValidationCount = bcValidationReport.rules.filter((r) => r.passed).length;
+
+    const pdfAlignedPayload = {
+      document_metadata: {
+        header: `RevOS Value Engineering · Executive Business Case (v${activeCase?.current_version ?? 1})`,
+        title: content.business_case_title || `${project.project_name} Business Case`,
+        prepared_for: project.customer_organization_name,
+        target_initiative: content.target_initiative || null,
+        version: activeCase?.current_version ?? 1,
+        business_case_status: activeCase?.business_case_status ?? null,
+        authoritative_run_number: linkedRun?.run_number ?? null,
+        currency,
+        total_pages: 7,
+        footer_note: 'Confidential · Customer Investment Case'
+      },
+      pages: {
+        page_1_executive_summary: {
+          page_number: 1,
+          title: '1. Executive Summary (BC-01)',
+          headline_metrics: {
+            total_gross_value: metrics ? metrics.total_gross_benefits : null,
+            total_gross_value_formatted: fmtCurrency(metrics?.total_gross_benefits, currency),
+            roi_percentage: metrics ? Math.round(metrics.roi_percentage || 0) : null,
+            payback_period_months: metrics?.payback_period_months ?? null,
+            npv: metrics ? metrics.npv : null,
+            npv_formatted: fmtCurrency(metrics?.npv, currency)
           },
-          null,
-          2
-        )
-      ],
-      { type: 'application/json' }
-    );
+          executive_summary_narrative:
+            htmlToPlainText(sectionsHtml['BC-01']) ||
+            content.executive_summary?.strategic_conclusion ||
+            '',
+          '1_1_business_challenge': content.executive_summary?.business_challenge || null,
+          '1_2_business_problem': content.executive_summary?.business_problem || null,
+          '1_3_root_cause': content.executive_summary?.root_cause || null,
+          '1_4_proposed_solution_capabilities': page1Capabilities
+        },
+        page_2_executive_decision_brief: {
+          page_number: 2,
+          title: '2. Executive Decision Brief (BC-13)',
+          the_opportunity: content.executive_decision_page?.the_opportunity || null,
+          quantified_value_outcome: content.executive_decision_page?.the_value || null,
+          required_investment_and_tco: content.executive_decision_page?.the_investment || null,
+          key_decision_considerations: content.executive_decision_page?.key_decision_considerations || []
+        },
+        page_3_business_need_and_value_architecture: {
+          page_number: 3,
+          title: '3. Business Need, Transformation & Value Architecture (BC-02 – BC-05)',
+          business_need_and_current_state:
+            htmlToPlainText(sectionsHtml['BC-02']) || content.current_state_narrative || '',
+          current_vs_future_process: sectionsHtml['BC-03']
+            ? {
+                narrative: htmlToPlainText(sectionsHtml['BC-03']),
+                before_steps: content.process_change?.before_steps || [],
+                after_steps: content.process_change?.after_steps || []
+              }
+            : {
+                before_steps: content.process_change?.before_steps || [],
+                after_steps: content.process_change?.after_steps || []
+              },
+          value_driver_tree_summary: {
+            driver_count: valueDrivers.length,
+            narrative: htmlToPlainText(sectionsHtml['BC-05']) || content.value_driver_narrative || ''
+          },
+          objectives_and_baseline_kpis: {
+            total_kpis: kpis.length,
+            kpis: kpis.slice(0, 8).map((k) => ({
+              kpi_name: k.kpi_name,
+              baseline_value: k.baseline_value ?? null,
+              target_value: k.target_value ?? null,
+              unit: k.unit
+            }))
+          }
+        },
+        page_4_benefits_and_tco: {
+          page_number: 4,
+          title: '4. Quantified Benefits & Total Cost of Ownership (BC-06 – BC-08)',
+          benefit_streams_count: benefitStreams.length,
+          benefit_streams: benefitStreams.map((b) => ({
+            benefit_name: b.benefit_name,
+            benefit_type: b.benefit_type,
+            calculation_method_id: b.calculation_method_id || 'FM-001',
+            full_run_rate_value: b.full_run_rate_value,
+            full_run_rate_formatted: fmtCurrency(b.full_run_rate_value, currency)
+          })),
+          investment_and_cost_schedule_count: costStreams.length,
+          investment_and_cost_schedule: costStreams.map((c) => ({
+            cost_name: c.cost_name,
+            cost_category: c.cost_category.replace('_', ' '),
+            amount: c.amount,
+            amount_formatted: fmtCurrency(c.amount, currency)
+          }))
+        },
+        page_5_cash_flow_and_sensitivity: {
+          page_number: 5,
+          title: '5. Cash Flow, Financial Outcome & Sensitivity (BC-09 – BC-11)',
+          cash_flow_schedule: cashFlow.slice(0, 12).map((r) => ({
+            period: r.period,
+            year_label: r.year_label,
+            gross_benefit: r.gross_benefit,
+            cost: r.cost,
+            net_cash_flow: r.net_cash_flow,
+            cumulative_cash_flow: r.cumulative_cash_flow
+          })),
+          financial_evaluation:
+            metrics || sectionsHtml['BC-10']
+              ? {
+                  narrative: sectionsHtml['BC-10'] ? htmlToPlainText(sectionsHtml['BC-10']) : null,
+                  roi_percentage: metrics ? Math.round(metrics.roi_percentage) : null,
+                  total_net_benefit: metrics ? metrics.total_net_benefit : null,
+                  annual_discount_rate: metrics ? metrics.annual_discount_rate : null,
+                  npv: metrics ? metrics.npv : null,
+                  irr_percentage: metrics?.irr_percentage ?? null,
+                  benefit_to_cost_ratio: metrics?.benefit_to_cost_ratio ?? null,
+                  payback_period_months: metrics?.payback_period_months ?? null,
+                  discounted_payback_months: metrics?.discounted_payback_months ?? null
+                }
+              : null,
+          scenarios: scenarios
+            ? {
+                conservative: {
+                  npv: scenarios.conservative?.npv ?? null,
+                  roi_percentage: Math.round(scenarios.conservative?.roi_percentage || 0)
+                },
+                base: {
+                  npv: scenarios.base?.npv ?? null,
+                  roi_percentage: Math.round(scenarios.base?.roi_percentage || 0)
+                },
+                upside: {
+                  npv: scenarios.upside?.npv ?? null,
+                  roi_percentage: Math.round(scenarios.upside?.roi_percentage || 0)
+                }
+              }
+            : null,
+          tornado_sensitivity_bounds: sensitivityVars.map((v: any) => ({
+            variable_key: v.variable_key,
+            variable_label: v.variable_label,
+            low_npv: v.low_npv,
+            high_npv: v.high_npv
+          }))
+        },
+        page_6_implementation_and_realization_plan: {
+          page_number: 6,
+          title: '6. 5-Phase Implementation & Value Realization Plan (BC-12)',
+          phases: [
+            {
+              label: 'Phase 1 — Baseline',
+              text: content.implementation_realization_plan_summary?.phase_1_baseline || ''
+            },
+            {
+              label: 'Phase 2 — Deploy',
+              text: content.implementation_realization_plan_summary?.phase_2_deploy || ''
+            },
+            {
+              label: 'Phase 3 — Adopt',
+              text: content.implementation_realization_plan_summary?.phase_3_adopt || ''
+            },
+            {
+              label: 'Phase 4 — Realize',
+              text: content.implementation_realization_plan_summary?.phase_4_realize || ''
+            },
+            {
+              label: 'Phase 5 — Optimize',
+              text: content.implementation_realization_plan_summary?.phase_5_optimize || ''
+            }
+          ]
+        },
+        page_7_executive_decision_page: {
+          page_number: 7,
+          title: '7. Executive Decision Page',
+          ...(sectionsHtml['BC-13']
+            ? { narrative: htmlToPlainText(sectionsHtml['BC-13']) }
+            : {
+                '1_the_opportunity': content.executive_decision_page?.the_opportunity || null,
+                '2_the_value': content.executive_decision_page?.the_value || null,
+                '3_the_investment': content.executive_decision_page?.the_investment || null
+              }),
+          '4_modeled_economics': {
+            expected_gross_business_value: metrics ? metrics.total_gross_benefits : null,
+            expected_gross_business_value_formatted: metrics
+              ? fmtCurrency(metrics.total_gross_benefits, currency)
+              : 'N/A',
+            expected_net_business_value: expectedNetBusinessValue ?? null,
+            expected_net_business_value_formatted:
+              expectedNetBusinessValue != null ? fmtCurrency(expectedNetBusinessValue, currency) : 'N/A',
+            roi_percentage: metrics ? Math.round(metrics.roi_percentage) : null,
+            npv: metrics ? metrics.npv : null,
+            npv_formatted: metrics ? fmtCurrency(metrics.npv, currency) : 'N/A',
+            irr_percentage: metrics?.irr_percentage ?? null,
+            payback_period_months: metrics?.payback_period_months ?? null
+          },
+          ...(!sectionsHtml['BC-13']
+            ? {
+                '5_key_decision_considerations':
+                  content.executive_decision_page?.key_decision_considerations || []
+              }
+            : {}),
+          disclosed_assumptions: {
+            total_assumptions: assumptions.length,
+            assumptions: assumptions.slice(0, 6).map((a) => ({
+              assumption_name: a.assumption_name,
+              assumption_description: a.assumption_description,
+              validation_status: a.validation_status
+            }))
+          },
+          bc_val_governance_gate_summary: {
+            passed_rules: passedValidationCount,
+            total_rules: bcValidationReport.rules.length,
+            authoritative_run_number: linkedRun?.run_number ?? null,
+            currency
+          }
+        }
+      }
+    };
+
+    const blob = new Blob([JSON.stringify(pdfAlignedPayload, null, 2)], {
+      type: 'application/json'
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${project.project_name.replace(/\s+/g, '_')}_Business_Case_v${activeCase.current_version}.json`;
+    a.download = `${project.project_name.replace(/\s+/g, '_')}_Business_Case_v${activeCase?.current_version ?? 1}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1101,7 +1384,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
                 <button
                   type="button"
                   role="menuitem"
-                  disabled={!activeCase}
+                  disabled={!linkedRun && !activeCase}
                   onClick={() => {
                     setExportMenuOpen(false);
                     handleExportJson();
@@ -1255,16 +1538,34 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
               )}
 
               {activeCase && activeCase.business_case_status !== 'approved' && (
-                <button
-                  type="button"
-                  onClick={() => handleUpdateStatus('approved')}
-                  disabled={updatingStatus || !bcValidationReport.canApprove}
-                  title={!bcValidationReport.canApprove ? 'Resolve BC-VAL blockers / stale run before approving' : 'Approve Business Case'}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-500 disabled:opacity-40 cursor-pointer"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Approve Case
-                </button>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStatus('approved')}
+                    disabled={updatingStatus || !bcValidationReport.canApprove}
+                    title={
+                      !bcValidationReport.canApprove
+                        ? `Blocked by: ${[
+                            ...(isLinkedRunStale ? ['Stale Step 12 Run'] : []),
+                            ...bcValidationReport.blockingErrors.map((r) => `${r.rule_id} (${r.name})`)
+                          ].join(', ') || 'BC-VAL checks'}`
+                        : 'Approve Business Case'
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-500 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Approve Case
+                  </button>
+                  {!bcValidationReport.canApprove && (
+                    <button
+                      type="button"
+                      onClick={() => setShowValidationPanel(true)}
+                      className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      View Blockers ({bcValidationReport.blockingErrors.length || (isLinkedRunStale ? 1 : 0)})
+                    </button>
+                  )}
+                </div>
               )}
 
               {activeCase && (
@@ -1298,34 +1599,63 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
             </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
-            {bcValidationReport.rules.map((r) => (
-              <div
-                key={r.rule_id}
-                className={`p-2.5 rounded-xl border ${
-                  r.passed
-                    ? 'bg-emerald-500/10 border-emerald-500/30'
-                    : r.severity === 'error'
-                    ? 'bg-rose-500/10 border-rose-500/30'
-                    : 'bg-amber-500/10 border-amber-500/30'
-                }`}
-              >
-                <div className="flex items-center justify-between font-bold text-text-primary">
-                  <span>{r.rule_id} · {r.name}</span>
-                  <span
-                    className={
-                      r.passed
-                        ? 'text-emerald-700 dark:text-emerald-300'
-                        : r.severity === 'error'
-                        ? 'text-rose-700 dark:text-rose-300'
-                        : 'text-amber-700 dark:text-amber-300'
-                    }
-                  >
-                    {r.passed ? 'PASS' : r.severity.toUpperCase()}
-                  </span>
+            {bcValidationReport.rules.map((r) => {
+              const stepLinks = BC_VAL_STEP_LINKS[r.rule_id] || [];
+              return (
+                <div
+                  key={r.rule_id}
+                  className={`p-2.5 rounded-xl border flex flex-col justify-between gap-1.5 ${
+                    r.passed
+                      ? 'bg-emerald-500/10 border-emerald-500/30'
+                      : r.severity === 'error'
+                      ? 'bg-rose-500/10 border-rose-500/30'
+                      : 'bg-amber-500/10 border-amber-500/30'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 font-bold text-text-primary">
+                      <span>{r.rule_id} · {r.name}</span>
+                      <span
+                        className={`shrink-0 ${
+                          r.passed
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : r.severity === 'error'
+                            ? 'text-rose-700 dark:text-rose-300'
+                            : 'text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {r.passed ? 'PASS' : r.severity.toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-text-secondary mt-0.5">{r.detail}</div>
+                  </div>
+                  {stepLinks.length > 0 && (
+                    <div className="pt-1.5 border-t border-border/40 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+                      <span className="font-semibold text-text-secondary uppercase tracking-wider">
+                        Related:
+                      </span>
+                      {stepLinks.map((link) =>
+                        link.section === 'step_13' ? (
+                          <span key={link.label} className="font-mono font-semibold text-text-primary">
+                            {link.label}
+                          </span>
+                        ) : (
+                          <button
+                            key={link.label}
+                            type="button"
+                            onClick={() => onNavigateSection(link.section)}
+                            title={`Go to ${link.label}`}
+                            className="font-mono font-semibold text-accent hover:underline cursor-pointer"
+                          >
+                            {link.label} →
+                          </button>
+                        )
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="text-[11px] text-text-secondary mt-0.5">{r.detail}</div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -1379,7 +1709,7 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
       )}
 
       {/* 13-Section Quick Filter Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 print:hidden">
+      <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar-horizontal-neutral pb-1 print:hidden">
         <button
           type="button"
           onClick={() => setActiveSectionFilter('ALL')}

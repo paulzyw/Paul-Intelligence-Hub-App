@@ -70,6 +70,9 @@ const VEExportArchiveModal = lazyVEComponent(() =>
 const VEImportArchiveModal = lazyVEComponent(() =>
   import('./components/VEArchiveModal').then((m) => ({ default: m.VEImportArchiveModal }))
 );
+const VEManualModal = lazyVEComponent(() =>
+  import('./components/VEManualModal').then((m) => ({ default: m.VEManualModal }))
+);
 const VEProjectOverviewView = lazyVEComponent(() =>
   import('./components/VEProjectOverviewView').then((m) => ({ default: m.VEProjectOverviewView }))
 );
@@ -176,6 +179,7 @@ export const ValueEngineeringModule: React.FC = () => {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportInitialProjectId, setExportInitialProjectId] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -197,6 +201,7 @@ export const ValueEngineeringModule: React.FC = () => {
     setExportModalOpen(false);
     setExportInitialProjectId(null);
     setImportModalOpen(false);
+    setManualModalOpen(false);
     setShareModalOpen(false);
     setErrorMessage(null);
     setStatusNotice(null);
@@ -625,6 +630,7 @@ export const ValueEngineeringModule: React.FC = () => {
           setExportModalOpen(true);
         }}
         onOpenImportModal={() => setImportModalOpen(true)}
+        onOpenManualModal={() => setManualModalOpen(true)}
         exportDisabled={!activeProjectDetail && exportableProjectsList.length === 0}
         onRefresh={() => {
           if (activeProjectDetail) {
@@ -1102,6 +1108,28 @@ export const ValueEngineeringModule: React.FC = () => {
             recordTitle={activeProjectDetail.project.project_name}
             onReassigned={() => {
               refreshActiveProject().catch(() => {});
+            }}
+          />
+        </Suspense>
+      )}
+      {manualModalOpen && (
+        <Suspense fallback={null}>
+          <VEManualModal
+            isOpen={manualModalOpen}
+            onClose={() => setManualModalOpen(false)}
+            hasActiveProject={Boolean(activeProjectDetail)}
+            initialSectionId={
+              activeProjectDetail
+                ? activeSection.startsWith('step_')
+                  ? activeSection
+                  : activeSection === 'workshops' || activeSection === 'evidence'
+                    ? 'cross_cutting'
+                    : 'overview'
+                : 'overview'
+            }
+            onJumpToSection={(section) => {
+              setActiveSection(section);
+              setViewMode('workspace');
             }}
           />
         </Suspense>

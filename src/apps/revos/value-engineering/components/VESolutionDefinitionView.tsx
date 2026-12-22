@@ -109,9 +109,12 @@ export const VESolutionDefinitionView: React.FC<VESolutionDefinitionViewProps> =
 
   // AI Solution Analysis state (VE-AI-06)
   const [runningAi, setRunningAi] = useState(false);
+  const [updatingStep, setUpdatingStep] = useState(false);
   const [latestAiPayload, setLatestAiPayload] = useState<VEAISolutionAnalysisResult | null>(
     (latest_ai_solution_runs?.[0]?.output_payload as VEAISolutionAnalysisResult | null) || null
   );
+
+  const step2 = (detail.workflow_steps || []).find((s) => s.step_number === 2);
 
   useEffect(() => {
     setSolutionName(solution_profile?.solution_name || '');
@@ -277,6 +280,27 @@ export const VESolutionDefinitionView: React.FC<VESolutionDefinitionViewProps> =
     }
   };
 
+  const handleToggleStep2 = async () => {
+    try {
+      setUpdatingStep(true);
+      const nextStatus = step2?.workflow_status === 'completed' ? 'in_progress' : 'completed';
+      await valueEngineeringService.updateWorkflowStepStatus(
+        {
+          ve_project_id: project.id,
+          step_number: 2,
+          workflow_status: nextStatus
+        },
+        { organizationId }
+      );
+      await onRefreshProject();
+      onNotice(nextStatus === 'completed' ? 'Step 2 marked completed.' : 'Step 2 reopened.');
+    } catch (err: any) {
+      onError(err?.message || 'Failed to update Step 2 status.');
+    } finally {
+      setUpdatingStep(false);
+    }
+  };
+
   const catName = resolved_classification.solution_category.category?.name || 'Not Yet Determined';
   const domainName = resolved_classification.solution_category.domain?.name || 'Unassigned Domain';
 
@@ -296,13 +320,32 @@ export const VESolutionDefinitionView: React.FC<VESolutionDefinitionViewProps> =
               Define the actual solution proposed for <strong className="text-text-primary">{project.customer_organization_name}</strong> independently from its Solution Category. Capabilities are never inferred from category defaults without documented evidence or user validation.
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
             <button
               type="button"
               onClick={() => onNavigateSection('evidence')}
-              className="px-3.5 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/60 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl border border-border bg-bg-primary text-xs font-semibold text-text-primary hover:border-accent/60 whitespace-nowrap shrink-0 cursor-pointer"
             >
               Evidence Repository ({detail.counts.evidence})
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleStep2}
+              disabled={updatingStep || !solution_profile}
+              title={!solution_profile ? 'Save the Solution Profile first before marking Step 2 complete' : undefined}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 ${
+                step2?.workflow_status === 'completed'
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                  : 'bg-bg-primary text-text-primary border-border hover:border-accent/40'
+              }`}
+            >
+              {updatingStep ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              )}
+              <span>{step2?.workflow_status === 'completed' ? 'Completed' : 'Mark Step 2 Complete'}</span>
             </button>
           </div>
         </div>

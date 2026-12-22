@@ -3,6 +3,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  BookOpen,
   Calculator,
   Download,
   FolderKanban,
@@ -34,6 +35,7 @@ export interface VEWorkspaceHeaderProps {
   onOpenCreateWizard: () => void;
   onOpenExportModal?: () => void;
   onOpenImportModal?: () => void;
+  onOpenManualModal?: () => void;
   exportDisabled?: boolean;
   onRefresh: () => void;
   refreshing: boolean;
@@ -57,6 +59,7 @@ export const VEWorkspaceHeader: React.FC<VEWorkspaceHeaderProps> = ({
   onOpenCreateWizard,
   onOpenExportModal,
   onOpenImportModal,
+  onOpenManualModal,
   exportDisabled = false,
   onRefresh,
   refreshing
@@ -119,6 +122,17 @@ export const VEWorkspaceHeader: React.FC<VEWorkspaceHeaderProps> = ({
                 ))}
               </select>
             </div>
+          )}
+
+          {onOpenManualModal && (
+            <button
+              type="button"
+              onClick={onOpenManualModal}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent/40 hover:text-accent transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>User Manual</span>
+            </button>
           )}
 
           <button
