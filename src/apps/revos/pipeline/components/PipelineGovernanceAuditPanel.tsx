@@ -19,10 +19,13 @@ import {
   PipelineRisk,
   PipelineStrategy,
   PipelineAction,
-  PipelineAssessmentSnapshot
+  PipelineAssessmentSnapshot,
+  PipelineBusinessCaseSnapshotRecord
 } from '../../types/pipeline';
 import { PipelineConfigService } from '../services/PipelineConfigService';
 import { PipelineDataService } from '../services/PipelineDataService';
+import { ResolvedAssessmentBciState } from './bci/bciAttribution';
+import { formatBciDateTime, getBcStatusPresentation } from './bci/bciFormatters';
 
 export interface PipelineGovernanceAuditPanelProps {
   opportunity: PipelineOpportunity;
@@ -36,6 +39,8 @@ export interface PipelineGovernanceAuditPanelProps {
   strategies: PipelineStrategy[];
   actions: PipelineAction[];
   snapshots: PipelineAssessmentSnapshot[];
+  bciState?: ResolvedAssessmentBciState | null;
+  bciSnapshots?: PipelineBusinessCaseSnapshotRecord[];
   reassessmentAudit: {
     reassessmentRequired: boolean;
     reasons: string[];
@@ -61,6 +66,8 @@ export const PipelineGovernanceAuditPanel: React.FC<PipelineGovernanceAuditPanel
   strategies,
   actions,
   snapshots,
+  bciState = null,
+  bciSnapshots = [],
   reassessmentAudit,
   onInheritanceRevalidated,
   onTriggerReassessment
@@ -136,7 +143,10 @@ export const PipelineGovernanceAuditPanel: React.FC<PipelineGovernanceAuditPanel
     { table: 'pipeline_risks', count: risks.length, required: false },
     { table: 'pipeline_strategies', count: strategies.length, required: false },
     { table: 'pipeline_actions', count: actions.length, required: false },
-    { table: 'pipeline_assessment_snapshots', count: snapshots.length, required: true }
+    { table: 'pipeline_assessment_snapshots', count: snapshots.length, required: true },
+    ...(bciState?.bciActive
+      ? [{ table: 'pipeline_business_case_snapshots', count: bciSnapshots.length, required: false }]
+      : [])
   ];
 
   return (
@@ -298,6 +308,128 @@ export const PipelineGovernanceAuditPanel: React.FC<PipelineGovernanceAuditPanel
           </div>
         </div>
       </div>
+
+      {/* Business Case Intelligence Governance & Snapshot Traceability (Hidden in Standard Mode) */}
+      {bciState?.bciActive && (
+        <div className="bg-bg-surface border border-border rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border/60">
+            <div>
+              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
+                <Database className="h-4 w-4 text-accent" />
+                <span>Business Case Intelligence Provenance &amp; Snapshot Audit</span>
+              </h3>
+              <p className="text-xs text-text-secondary">
+                Immutable Value Engineering business case version, calculation run, and prompt governance captured at assessment time.
+              </p>
+            </div>
+            <span className="text-[11px] font-mono text-text-secondary">
+              {bciState.provenance?.prompt_module_version || 'PA-PROMPT-BCI-001'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
+            <div className="p-3 bg-bg-primary border border-border/70 rounded-xl">
+              <div className="text-[10px] text-text-secondary">Business Case</div>
+              <div className="font-semibold text-text-primary mt-0.5 truncate">
+                {bciState.provenance?.business_case_name ||
+                  bciState.bciSnapshot?.business_case_name ||
+                  '--'}
+              </div>
+            </div>
+            <div className="p-3 bg-bg-primary border border-border/70 rounded-xl">
+              <div className="text-[10px] text-text-secondary">Status / Version</div>
+              <div className="mt-0.5 font-semibold">
+                <span
+                  className={
+                    getBcStatusPresentation(
+                      bciState.provenance?.business_case_status ||
+                        bciState.bciSnapshot?.business_case_status
+                    ).textClass
+                  }
+                >
+                  {
+                    getBcStatusPresentation(
+                      bciState.provenance?.business_case_status ||
+                        bciState.bciSnapshot?.business_case_status
+                    ).label
+                  }
+                </span>
+                <span className="text-text-secondary ml-1.5">
+                  v
+                  {bciState.provenance?.ve_business_case_version_number ??
+                    bciState.provenance?.business_case_version ??
+                    bciState.bciSnapshot?.ve_business_case_version_number ??
+                    '--'}
+                </span>
+              </div>
+            </div>
+            <div className="p-3 bg-bg-primary border border-border/70 rounded-xl">
+              <div className="text-[10px] text-text-secondary">Calc Run ID</div>
+              <div className="text-text-primary mt-0.5 truncate">
+                {bciState.provenance?.ve_calculation_run_id ||
+                  bciState.bciSnapshot?.ve_calculation_run_id ||
+                  'N/A'}
+              </div>
+            </div>
+            <div className="p-3 bg-bg-primary border border-border/70 rounded-xl">
+              <div className="text-[10px] text-text-secondary">Source Fingerprint</div>
+              <div className="text-text-primary mt-0.5 truncate">
+                {bciState.provenance?.source_fingerprint ||
+                  bciState.bciSnapshot?.source_fingerprint ||
+                  'N/A'}
+              </div>
+            </div>
+          </div>
+
+          {bciSnapshots.length > 0 && (
+            <div className="overflow-x-auto custom-scrollbar-horizontal-neutral">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-border/70 text-[11px] font-mono text-text-secondary">
+                    <th className="py-2 pr-3 whitespace-nowrap">Captured</th>
+                    <th className="py-2 pr-3 whitespace-nowrap">Assessment ID</th>
+                    <th className="py-2 pr-3 whitespace-nowrap">Business Case</th>
+                    <th className="py-2 pr-3 whitespace-nowrap">Version</th>
+                    <th className="py-2 pr-3 whitespace-nowrap">Status</th>
+                    <th className="py-2 whitespace-nowrap">Calc Run</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40 font-mono text-[11px] tabular-nums">
+                  {bciSnapshots.map((snap) => {
+                    const st = getBcStatusPresentation(snap.business_case_status);
+                    return (
+                      <tr key={snap.id} className="text-text-secondary">
+                        <td className="py-2 pr-3 whitespace-nowrap">
+                          {formatBciDateTime(snap.captured_at)}
+                        </td>
+                        <td className="py-2 pr-3 text-text-primary whitespace-nowrap">
+                          {snap.assessment_id}
+                        </td>
+                        <td className="py-2 pr-3 text-text-primary">
+                          {snap.business_case_name || '--'}
+                        </td>
+                        <td className="py-2 pr-3 whitespace-nowrap">
+                          {snap.ve_business_case_version_number != null
+                            ? `v${snap.ve_business_case_version_number}`
+                            : '--'}
+                        </td>
+                        <td className={`py-2 pr-3 font-semibold whitespace-nowrap ${st.textClass}`}>
+                          {st.label}
+                        </td>
+                        <td className="py-2 whitespace-nowrap">
+                          {snap.ve_calculation_run_id
+                            ? String(snap.ve_calculation_run_id).slice(0, 12)
+                            : 'N/A'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Persisted Evidence-to-SWOT/PADF Relationship Ledger */}
       <div className="bg-bg-surface border border-border rounded-2xl p-5 sm:p-6 space-y-4">

@@ -386,7 +386,7 @@ test('SQL migration seeds all 30 features, confirmed matrix rules, dual-key veri
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.verify_revos_authorization\(UUID, TEXT, UUID\) TO service_role/i);
 });
 
-test('revos-auth-admin serves 30-feature matrix, dual-key verify-access, live matrix overrides, PA-001 vs PA-002, and sparse user_entitlements diffing', async () => {
+test('revos-auth-admin serves 31-feature matrix (including PIPE-006), dual-key verify-access, live matrix overrides, PA-001 vs PA-002, and sparse user_entitlements diffing', async () => {
   const harness = createMatrixHarness('supabase/functions/revos-auth-admin/index.ts', {
     authUsers: {
       'hdr.payload.super': { id: 'u-super', email: 'super@revos.io' },
@@ -410,14 +410,22 @@ test('revos-auth-admin serves 30-feature matrix, dual-key verify-access, live ma
     }
   });
 
-  // 1. Fetch canonical matrix -> 30 features covering all 7 roles & confirmed defaults
+  // 1. Fetch canonical matrix -> 31 features covering all 7 roles & confirmed defaults
   const getRes = await harness.invoke({ action: 'get-feature-access-matrix' }, 'hdr.payload.revadmin');
   assert.equal(getRes.status, 200);
-  assert.equal(getRes.data.features.length, 30);
+  assert.equal(getRes.data.features.length, 31);
 
   const byId = new Map<string, any>(getRes.data.features.map((f: any) => [f.id, f]));
   assert.equal(byId.get('PIPE-002').roles.free_user, false);
   assert.equal(byId.get('PIPE-002').roles.paid_user, true);
+  assert.equal(byId.get('PIPE-006').feature_key, 'pipe.business_case_intelligence');
+  assert.equal(byId.get('PIPE-006').roles.free_user, false);
+  assert.equal(byId.get('PIPE-006').roles.paid_user, true);
+  assert.equal(byId.get('PIPE-006').roles.super_paid_user, true);
+  assert.equal(byId.get('PIPE-006').roles.enterprise_user, true);
+  assert.equal(byId.get('PIPE-006').roles.strategic_partner, true);
+  assert.equal(byId.get('PIPE-006').roles.revos_admin, true);
+  assert.equal(byId.get('PIPE-006').roles.super_admin, true);
   assert.equal(byId.get('REV-000').roles.free_user, false);
   assert.equal(byId.get('REV-000').roles.paid_user, false);
   assert.equal(byId.get('REV-000').roles.super_paid_user, true);
@@ -426,6 +434,14 @@ test('revos-auth-admin serves 30-feature matrix, dual-key verify-access, live ma
   assert.equal(byId.get('PA-002').roles.revos_admin, false);
   assert.equal(byId.get('PA-002').roles.super_admin, true);
   assert.equal(byId.get('T-VE-000').roles.free_user, true);
+
+  // PIPE-006 dual-key verify-access: blocked for free_user, allowed for paid_user
+  const freePipe006 = await harness.invoke({ action: 'verify-access', feature_key: 'PIPE-006' }, 'hdr.payload.free');
+  assert.equal(freePipe006.status, 403);
+  assert.equal(freePipe006.data.authorized, false);
+  const paidPipe006 = await harness.invoke({ action: 'verify-access', feature_key: 'pipe.business_case_intelligence' }, 'hdr.payload.paid');
+  assert.equal(paidPipe006.status, 200);
+  assert.equal(paidPipe006.data.authorized, true);
 
   // 2. PA-001 vs PA-002 separation via verify-access (dual keys + case-insensitivity)
   const revPa001 = await harness.invoke({ action: 'verify-access', feature_key: 'PA-001' }, 'hdr.payload.revadmin');
@@ -471,7 +487,7 @@ test('revos-auth-admin serves 30-feature matrix, dual-key verify-access, live ma
 
   const superRestore = await harness.invoke({ action: 'restore-canonical-feature-matrix' }, 'hdr.payload.super');
   assert.equal(superRestore.status, 200);
-  assert.equal(superRestore.data.restored_count, 210); // 30 features x 7 roles
+  assert.equal(superRestore.data.restored_count, 217); // 31 features x 7 roles
 
   const freeReDenied = await harness.invoke({ action: 'verify-access', feature_key: 'GTMOS-001' }, 'hdr.payload.free');
   assert.equal(freeReDenied.status, 403);
@@ -804,4 +820,125 @@ test('Provision Enterprise Org wires non-Platform-Admin Feature Matrix and Works
   assert.match(settingsSrc, /hasEntitlement\(feat\.id\)/);
   assert.match(settingsSrc, /\.filter\(\(group\)\s*=>\s*group\.items\.length\s*>\s*0\)/);
 });
+
+test('Phase 1 Pipeline BCI integration migration enforces zero-anon UOAMS RLS, snapshot immutability, customer_id alignment, and PIPE-006 defaults', () => {
+  const bciSql = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261230_pipeline_business_case_intelligence_integration.sql'),
+    'utf8'
+  );
+
+  // Customer alignment
+  assert.match(bciSql, /ALTER TABLE public\.ve_projects[\s\S]*ADD COLUMN IF NOT EXISTS customer_id TEXT/i);
+  assert.match(bciSql, /idx_ve_projects_org_customer_id/i);
+  assert.match(bciSql, /idx_pipe_opps_org_customer_id/i);
+
+  // New tables & pipeline_assessments provenance columns
+  assert.match(bciSql, /CREATE TABLE IF NOT EXISTS public\.pipeline_business_case_integrations/i);
+  assert.match(bciSql, /CREATE TABLE IF NOT EXISTS public\.pipeline_business_case_snapshots/i);
+  assert.match(bciSql, /ADD COLUMN IF NOT EXISTS reasoning_mode TEXT NOT NULL DEFAULT 'standard'/i);
+  assert.match(bciSql, /ADD COLUMN IF NOT EXISTS business_case_used BOOLEAN NOT NULL DEFAULT false/i);
+  assert.match(bciSql, /ADD COLUMN IF NOT EXISTS business_case_snapshot_id UUID/i);
+
+  // Immutability trigger on historical snapshots
+  assert.match(bciSql, /CREATE OR REPLACE FUNCTION public\.prevent_pipeline_bci_snapshot_mutation/i);
+  assert.match(bciSql, /BEFORE UPDATE ON public\.pipeline_business_case_snapshots/i);
+
+  // Strict zero-anon grants and UOAMS RLS (no permissive USING (true))
+  assert.match(bciSql, /REVOKE ALL ON TABLE public\.pipeline_business_case_integrations FROM PUBLIC, anon/i);
+  assert.match(bciSql, /REVOKE ALL ON TABLE public\.pipeline_business_case_snapshots FROM PUBLIC, anon/i);
+  assert.match(bciSql, /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.pipeline_business_case_integrations TO authenticated, service_role/i);
+  assert.match(bciSql, /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.pipeline_business_case_snapshots TO authenticated, service_role/i);
+  assert.match(bciSql, /ALTER TABLE public\.pipeline_business_case_integrations ENABLE ROW LEVEL SECURITY/i);
+  assert.match(bciSql, /ALTER TABLE public\.pipeline_business_case_snapshots ENABLE ROW LEVEL SECURITY/i);
+  assert.match(bciSql, /USING \(public\.uoam_can_access_pipeline\(pipeline_id, 'view'\)\)/i);
+  assert.match(bciSql, /USING \(public\.uoam_can_access_pipeline\(pipeline_id, 'edit'\)\)/i);
+  assert.match(bciSql, /FOR INSERT TO authenticated[\s\S]*WITH CHECK \(public\.uoam_can_access_pipeline\(pipeline_id, 'edit'\)\)/i);
+  assert.equal(/CREATE POLICY "UOAM mutate pipeline_business_case_snapshots"[\s\S]*FOR ALL/i.test(bciSql), false);
+  assert.equal(/USING\s*\(\s*true\s*\)/i.test(bciSql), false);
+
+  // PIPE-006 EFME seed and RevOS Console dynamic matrix counts
+  assert.match(bciSql, /'PIPE-006'[\s\S]*'pipe\.business_case_intelligence'/i);
+  assert.match(bciSql, /\('free_user',\s*'PIPE-006',\s*false\)/i);
+  assert.match(bciSql, /\('paid_user',\s*'PIPE-006',\s*true\)/i);
+
+  const matrixMgrSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/components/FeatureAccessMatrixManager.tsx'),
+    'utf8'
+  );
+  assert.equal(matrixMgrSrc.includes('All Features (30)'), false);
+  assert.equal(matrixMgrSrc.includes('all 210 matrix cells'), false);
+  assert.match(matrixMgrSrc, /CANONICAL_FEATURE_CATALOG\.length/);
+});
+
+test('PIPE-006 stays synchronized across frontend and Edge Functions and honors live role_feature_matrix and user_entitlements overrides in pipeline-assessment', async () => {
+  // 1. Cross-file canonical parity for PIPE-006
+  for (const relPath of [
+    'src/apps/revos/services/authAdminService.ts',
+    'supabase/functions/revos-auth-admin/index.ts',
+    'supabase/functions/pipeline-assessment/index.ts',
+    'supabase/functions/gtmos-api/index.ts',
+    'supabase/functions/lead-qualification/index.ts'
+  ]) {
+    const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+    assert.match(src, /'PIPE-006'[\s\S]{0,80}'pipe\.business_case_intelligence'/, `Missing PIPE-006 catalog entry in ${relPath}`);
+    assert.match(src, /'PIPE-005': false,\s*'PIPE-006': false/, `Expected free_user PIPE-006 false in ${relPath}`);
+    assert.match(src, /'PIPE-005': false,\s*'PIPE-006': true/, `Expected paid_user PIPE-006 true in ${relPath}`);
+  }
+
+  // 2. Live enforcement & override verification in pipeline-assessment Edge Function
+  const orgId = '11111111-1111-4111-8111-111111111111';
+  const uFree = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2';
+  const uPaid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+
+  const harness = createMatrixHarness('supabase/functions/pipeline-assessment/index.ts', {
+    authUsers: {
+      'hdr.payload.free': { id: uFree, email: 'free@efme.test' },
+      'hdr.payload.paid': { id: uPaid, email: 'paid@efme.test' }
+    },
+    db: {
+      organizations: [{ id: orgId, status: 'active', org_type: 'Enterprise' }],
+      organization_subscriptions: [{ organization_id: orgId, status: 'active', org_ai_credit_pool: 1000, org_ai_credits_used: 0 }],
+      organization_engine_entitlements: [{ organization_id: orgId, engine_key: 'pipeline_assessment', is_enabled: true }],
+      organization_memberships: [
+        { id: 'm-free', organization_id: orgId, user_id: uFree, status: 'active', membership_role: 'member' },
+        { id: 'm-paid', organization_id: orgId, user_id: uPaid, status: 'active', membership_role: 'member' }
+      ],
+      membership_license_allocations: [
+        { organization_id: orgId, membership_id: 'm-free', status: 'active' },
+        { organization_id: orgId, membership_id: 'm-paid', status: 'active' }
+      ],
+      organization_roles: [{ id: 'role-mem', role_key: 'member' }],
+      membership_role_assignments: [
+        { organization_id: orgId, membership_id: 'm-free', role_id: 'role-mem' },
+        { organization_id: orgId, membership_id: 'm-paid', role_id: 'role-mem' }
+      ],
+      revos_profiles: [
+        { id: uFree, role: 'free_user', is_active: true, account_status: 'active', org_id: orgId, organization_type: 'Enterprise' },
+        { id: uPaid, role: 'paid_user', is_active: true, account_status: 'active', org_id: orgId, organization_type: 'Enterprise' }
+      ],
+      pipeline_opportunities: [
+        { id: 'opp-free', pipeline_id: 'PIPE-FREE', org_id: orgId, owner_membership_id: 'm-free', created_by: uFree, customer_id: 'CUST-1', customer_name: 'Acme' },
+        { id: 'opp-paid', pipeline_id: 'PIPE-PAID', org_id: orgId, owner_membership_id: 'm-paid', created_by: uPaid, customer_id: 'CUST-1', customer_name: 'Acme' }
+      ]
+    }
+  });
+
+  // Default matrix: free_user blocked (403), paid_user allowed (200)
+  const freeDefault = await harness.invoke({ action: 'list-eligible-business-cases', pipeline_id: 'PIPE-FREE', organization_id: orgId }, 'hdr.payload.free');
+  assert.equal(freeDefault.status, 403);
+  const paidDefault = await harness.invoke({ action: 'list-eligible-business-cases', pipeline_id: 'PIPE-PAID', organization_id: orgId }, 'hdr.payload.paid');
+  assert.equal(paidDefault.status, 200);
+
+  // Live role_feature_matrix override: disable PIPE-006 for paid_user -> immediately 403
+  harness.db.role_feature_matrix.push({ role: 'paid_user', feature_id: 'PIPE-006', is_enabled: false });
+  const paidRevoked = await harness.invoke({ action: 'list-eligible-business-cases', pipeline_id: 'PIPE-PAID', organization_id: orgId }, 'hdr.payload.paid');
+  assert.equal(paidRevoked.status, 403);
+
+  // Live user_entitlements override: enable PIPE-006 for free_user -> immediately 200
+  harness.db.user_entitlements.push({ user_id: uFree, feature_key: 'pipe.business_case_intelligence', is_enabled: true });
+  const freeGranted = await harness.invoke({ action: 'list-eligible-business-cases', pipeline_id: 'PIPE-FREE', organization_id: orgId }, 'hdr.payload.free');
+  assert.equal(freeGranted.status, 200);
+});
+
+
 

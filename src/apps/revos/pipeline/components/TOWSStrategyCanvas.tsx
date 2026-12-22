@@ -13,13 +13,22 @@ import {
 import {
   PipelineStrategy,
   PipelineAction,
+  PipelineEvidence,
   TOWSType
 } from '../../types/pipeline';
 import { PipelineDataService } from '../services/PipelineDataService';
+import {
+  classifyActionBciAttribution,
+  classifyTowsBciAttribution,
+  ResolvedAssessmentBciState
+} from './bci/bciAttribution';
+import { BciAttributionInline } from './bci/BciAttributionInline';
 
 export interface TOWSStrategyCanvasProps {
   strategies: PipelineStrategy[];
   actions: PipelineAction[];
+  evidence?: PipelineEvidence[];
+  bciState?: ResolvedAssessmentBciState | null;
   onStrategyUpdated?: (updated: PipelineStrategy) => void;
   onActionUpdated?: (updated: PipelineAction) => void;
 }
@@ -118,6 +127,8 @@ const ACTION_STATUS_META: Record<
 export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
   strategies,
   actions,
+  evidence = [],
+  bciState = null,
   onStrategyUpdated,
   onActionUpdated
 }) => {
@@ -287,6 +298,13 @@ export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
                           <p className="text-xs text-text-secondary leading-relaxed">
                             {strat.strategic_rationale}
                           </p>
+
+                          {bciState?.bciActive && (
+                            <BciAttributionInline
+                              attribution={classifyTowsBciAttribution(strat, bciState, evidence)}
+                              compact
+                            />
+                          )}
 
                           <div className="pt-2 border-t border-border/50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-secondary">
                             <span className="inline-flex items-center gap-1 text-emerald-400">
@@ -458,6 +476,12 @@ export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
                       <div className="text-[11px] text-text-secondary">
                         Objective: {act.strategic_objective}
                       </div>
+                    )}
+                    {bciState?.bciActive && (
+                      <BciAttributionInline
+                        attribution={classifyActionBciAttribution(act, bciState, evidence)}
+                        compact
+                      />
                     )}
                   </div>
 

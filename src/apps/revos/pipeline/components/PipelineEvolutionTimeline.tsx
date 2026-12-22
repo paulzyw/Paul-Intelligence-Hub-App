@@ -17,11 +17,15 @@ import {
   Minus,
   ShieldCheck
 } from 'lucide-react';
-import { PipelineAssessmentSnapshot } from '../../types/pipeline';
+import {
+  PipelineAssessmentSnapshot,
+  PipelineBusinessCaseSnapshotRecord
+} from '../../types/pipeline';
 import { PipelineConfigService } from '../services/PipelineConfigService';
 
 export interface PipelineEvolutionTimelineProps {
   snapshots: PipelineAssessmentSnapshot[];
+  bciSnapshots?: PipelineBusinessCaseSnapshotRecord[];
 }
 
 export function formatSnapshotMMDDYYYY(ts?: string): string {
@@ -92,11 +96,60 @@ export function consolidateDailySnapshots(
 }
 
 export const PipelineEvolutionTimeline: React.FC<PipelineEvolutionTimelineProps> = ({
-  snapshots
+  snapshots,
+  bciSnapshots = []
 }) => {
   const canonicalDims = useMemo(() => PipelineConfigService.getCanonicalPADFDimensions(), []);
 
   const ordered = useMemo(() => consolidateDailySnapshots(snapshots), [snapshots]);
+
+  const bciSnapshotByAssessmentId = useMemo(() => {
+    const map = new Map<string, PipelineBusinessCaseSnapshotRecord>();
+    for (const s of bciSnapshots) {
+      if (s.assessment_id && !map.has(String(s.assessment_id))) {
+        map.set(String(s.assessment_id), s);
+      }
+    }
+    return map;
+  }, [bciSnapshots]);
+
+  const resolveSnapBciInfo = (snap?: PipelineAssessmentSnapshot) => {
+    if (!snap) return null;
+    const payload = snap.full_snapshot_payload;
+    const assess = payload?.assessment;
+    const linked = bciSnapshotByAssessmentId.get(String(snap.assessment_id));
+    const mode =
+      assess?.reasoning_mode ||
+      payload?.reasoning_mode ||
+      linked?.reasoning_mode ||
+      'standard';
+    const used = Boolean(
+      mode === 'business_case_enhanced' ||
+        assess?.business_case_used ||
+        payload?.business_case_used
+    );
+    if (!used) return null;
+    const prov = assess?.business_case_provenance || payload?.business_case_provenance || linked?.provenance_summary;
+    const bcName = prov?.business_case_name || linked?.business_case_name || 'Linked Business Case';
+    const bcVersion =
+      prov?.ve_business_case_version_number ??
+      prov?.business_case_version ??
+      linked?.ve_business_case_version_number ??
+      null;
+    const bcStatus = prov?.business_case_status || linked?.business_case_status || null;
+    return {
+      bcName,
+      bcVersion,
+      bcStatus,
+      calcRunId: prov?.ve_calculation_run_id || linked?.ve_calculation_run_id || null
+    };
+  };
+
+  const hasAnyEnhancedSnapshot = useMemo(
+    () => ordered.some((s) => Boolean(resolveSnapBciInfo(s))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ordered, bciSnapshotByAssessmentId]
+  );
 
   const [baselineId, setBaselineId] = useState<string>(
     ordered.length >= 2 ? ordered[ordered.length - 2].snapshot_id : ordered[0]?.snapshot_id || ''
@@ -173,6 +226,8 @@ export const PipelineEvolutionTimeline: React.FC<PipelineEvolutionTimelineProps>
 
   const assessA = baselineSnap?.full_snapshot_payload?.assessment;
   const assessB = targetSnap?.full_snapshot_payload?.assessment;
+  const bciMetaA = hasAnyEnhancedSnapshot ? resolveSnapBciInfo(baselineSnap) : null;
+  const bciMetaB = hasAnyEnhancedSnapshot ? resolveSnapBciInfo(targetSnap) : null;
   const baselineDateLabel = formatSnapshotMMDDYYYY(baselineSnap?.snapshot_timestamp);
   const targetDateLabel = formatSnapshotMMDDYYYY(targetSnap?.snapshot_timestamp);
   const baseDelta = (assessB?.base_winability ?? 0) - (assessA?.base_winability ?? 0);
@@ -332,6 +387,31 @@ export const PipelineEvolutionTimeline: React.FC<PipelineEvolutionTimelineProps>
           </div>
         </div>
 
+        {/* Business Case Mode & Version Comparison (Hidden when all snapshots are Standard Mode) */}
+        {hasAnyEnhancedSnapshot && (
+          <div className="p-3.5 bg-bg-primary border border-border/70 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
+            <div className="text-text-secondary">
+              <span className="text-sky-400 font-semibold mr-2">Business Case Context Shift:</span>
+              <span className="text-text-primary">
+                {bciMetaA
+                  ? `${bciMetaA.bcName}${bciMetaA.bcVersion != null ? ` v${bciMetaA.bcVersion}` : ''}`
+                  : 'Standard Mode (No BC)'}
+              </span>
+              <span className="mx-2 text-text-secondary" aria-hidden="true">→</span>
+              <span className="text-text-primary font-semibold">
+                {bciMetaB
+                  ? `${bciMetaB.bcName}${bciMetaB.bcVersion != null ? ` v${bciMetaB.bcVersion}` : ''}`
+                  : 'Standard Mode (No BC)'}
+              </span>
+            </div>
+            {bciMetaB?.bcStatus && (
+              <span className="text-text-secondary uppercase text-[11px]">
+                Target BC Status: {bciMetaB.bcStatus}
+              </span>
+            )}
+          </div>
+        )}
+
         {/* PADF Dimension Delta Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
@@ -377,6 +457,12 @@ export const PipelineEvolutionTimeline: React.FC<PipelineEvolutionTimelineProps>
             <span>Rules v{assessB.rules_version}</span>
             {/*<span>Model: {assessB.model_identifier}</span>*/}
             <span>Trigger: {assessB.trigger_type}</span>
+            {hasAnyEnhancedSnapshot && bciMetaB && (
+              <span className="text-sky-400">
+                BC: {bciMetaB.bcName}
+                {bciMetaB.bcVersion != null ? ` v${bciMetaB.bcVersion}` : ''}
+              </span>
+            )}
           </div>
         )}
       </div>

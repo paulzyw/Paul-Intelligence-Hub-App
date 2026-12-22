@@ -17,6 +17,11 @@ import {
   SWOTCategory
 } from '../../types/pipeline';
 import { PipelineConfigService } from '../services/PipelineConfigService';
+import {
+  classifySwotBciAttribution,
+  ResolvedAssessmentBciState
+} from './bci/bciAttribution';
+import { BciAttributionInline } from './bci/BciAttributionInline';
 
 export interface SWOTIntelligenceBoardProps {
   swotResults: PipelineSWOTResult[];
@@ -24,6 +29,7 @@ export interface SWOTIntelligenceBoardProps {
   evidenceRelationships?: PipelineEvidenceRelationship[];
   revenueMotionId: string;
   industryId: string;
+  bciState?: ResolvedAssessmentBciState | null;
 }
 
 const QUADRANT_CONFIG: Array<{
@@ -68,7 +74,8 @@ export const SWOTIntelligenceBoard: React.FC<SWOTIntelligenceBoardProps> = ({
   evidence,
   evidenceRelationships = [],
   revenueMotionId,
-  industryId
+  industryId,
+  bciState = null
 }) => {
   const [layerFilter, setLayerFilter] = useState<
     'all' | 'universal_baseline' | 'revenue_motion_override' | 'industry_override'
@@ -204,6 +211,19 @@ export const SWOTIntelligenceBoard: React.FC<SWOTIntelligenceBoardProps> = ({
     return evidenceRelationships.filter((r) => r.target_factor_id === selectedFactor.factor_id);
   }, [selectedFactor, evidenceRelationships]);
 
+  const swotAttributionMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof classifySwotBciAttribution>>();
+    if (!bciState?.bciActive) return map;
+    normalizedFactors.forEach((factor) => {
+      map.set(factor.factor_id, classifySwotBciAttribution(factor, bciState, evidence));
+    });
+    return map;
+  }, [bciState, normalizedFactors, evidence]);
+
+  const selectedFactorAttribution = selectedFactor
+    ? swotAttributionMap.get(selectedFactor.factor_id) || null
+    : null;
+
   return (
     <div className="space-y-5">
       {/* Header Filter Strip */}
@@ -219,6 +239,12 @@ export const SWOTIntelligenceBoard: React.FC<SWOTIntelligenceBoardProps> = ({
           <p className="text-xs text-text-secondary">
             Ordinal 1–5 evaluation axes (Strategic Impact, Evidence Confidence, Urgency, Manageability, Winability Influence). Zero fabricated composite scores.
           </p>
+          {bciState?.bciActive && (
+            <p className="text-[11px] font-mono text-accent pt-0.5">
+              Dual-Source Attribution active · PA Evidence vs. VE Business Case (
+              {bciState.provenance?.business_case_name || 'Linked Business Case'})
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -325,6 +351,14 @@ export const SWOTIntelligenceBoard: React.FC<SWOTIntelligenceBoardProps> = ({
                           <p className="text-xs text-text-secondary leading-relaxed line-clamp-2">
                             {factor.evaluation_rationale}
                           </p>
+                        )}
+
+                        {bciState?.bciActive && (
+                          <BciAttributionInline
+                            attribution={swotAttributionMap.get(factor.factor_id)}
+                            compact
+                            showVeRefsToggle={false}
+                          />
                         )}
 
                         {/* Discrete Ordinal 1-5 Strip (never summed into fake composite) */}
@@ -462,6 +496,41 @@ export const SWOTIntelligenceBoard: React.FC<SWOTIntelligenceBoardProps> = ({
                         <p className="text-xs text-text-primary leading-relaxed">
                           {selectedFactor.evaluation_rationale}
                         </p>
+                      </div>
+                    )}
+
+                    {/* Business Case Dual-Source Attribution & VE References (Enhanced Mode Only) */}
+                    {bciState?.bciActive && selectedFactorAttribution && (
+                      <div className="p-3.5 rounded-xl bg-bg-primary/70 border border-border/40 space-y-2">
+                        <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-sky-400">
+                          Business Case Attribution &amp; Reliability
+                        </div>
+                        <BciAttributionInline
+                          attribution={selectedFactorAttribution}
+                          showVeRefsToggle={false}
+                        />
+                        <p className="text-xs text-text-secondary leading-relaxed">
+                          {selectedFactorAttribution.rationale}
+                        </p>
+                        {selectedFactorAttribution.veReferences.length > 0 && (
+                          <div className="space-y-1.5 pt-1 border-t border-border/50">
+                            <div className="text-[10px] font-mono text-text-secondary uppercase">
+                              Matched VE Business Case References ({selectedFactorAttribution.veReferences.length})
+                            </div>
+                            {selectedFactorAttribution.veReferences.map((ref) => (
+                              <div
+                                key={ref.refId}
+                                className="p-2 bg-bg-surface/60 border border-border/50 rounded-lg text-xs space-y-0.5"
+                              >
+                                <div className="font-mono text-[10px] text-accent">
+                                  {ref.refId} · {ref.category}
+                                  {ref.epistemicStatus ? ` · ${ref.epistemicStatus}` : ''}
+                                </div>
+                                <div className="text-text-primary">{ref.label}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
 

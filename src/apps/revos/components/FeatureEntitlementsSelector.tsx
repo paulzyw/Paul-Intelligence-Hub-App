@@ -85,7 +85,7 @@ export const FeatureEntitlementsSelector: React.FC<FeatureEntitlementsSelectorPr
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="block text-[10px] uppercase tracking-wider font-extrabold text-text-secondary">
-            Feature Entitlements Matrix (30 Features)
+            Feature Entitlements Matrix ({CANONICAL_FEATURE_CATALOG.length} Features)
           </span>
           <span className="text-[9px] text-text-secondary">
             Auto-wired to role defaults. Individual overrides can be configured below.
@@ -96,7 +96,7 @@ export const FeatureEntitlementsSelector: React.FC<FeatureEntitlementsSelectorPr
           onClick={handleResetToRoleDefaults}
           disabled={disabled}
           className="px-2 py-1 rounded-lg text-[10px] font-bold text-accent border border-accent/30 bg-accent/10 hover:bg-accent/20 transition-all flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
-          title="Re-populate all 30 checkboxes based on the matrix defaults for this role"
+          title={`Re-populate all ${CANONICAL_FEATURE_CATALOG.length} checkboxes based on the matrix defaults for this role`}
         >
           <RotateCcw size={11} />
           Reset to Role Matrix Defaults

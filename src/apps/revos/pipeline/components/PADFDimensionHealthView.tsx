@@ -44,6 +44,8 @@ import {
 } from '../../types/pipeline';
 import { PipelineConfigService } from '../services/PipelineConfigService';
 import { PipelineDataService } from '../services/PipelineDataService';
+import { ResolvedAssessmentBciState } from './bci/bciAttribution';
+import { BciAssessmentResultOverview } from './bci/BciAssessmentResultOverview';
 
 export interface PADFDimensionHealthViewProps {
   opportunity: PipelineOpportunity;
@@ -55,6 +57,7 @@ export interface PADFDimensionHealthViewProps {
   evidence: PipelineEvidence[];
   evidenceRelationships?: PipelineEvidenceRelationship[];
   snapshots?: PipelineAssessmentSnapshot[];
+  bciState?: ResolvedAssessmentBciState | null;
   onEditDimensionEvidence?: (dimensionId: string) => void;
   onRiskUpdated?: (updatedRisk: PipelineRisk) => void;
   onAssessmentSaved?: (updatedAssessment: PipelineAssessment) => void;
@@ -70,6 +73,7 @@ export const PADFDimensionHealthView: React.FC<PADFDimensionHealthViewProps> = (
   evidence,
   evidenceRelationships = [],
   snapshots = [],
+  bciState = null,
   onEditDimensionEvidence,
   onAssessmentSaved
 }) => {
@@ -1090,6 +1094,11 @@ export const PADFDimensionHealthView: React.FC<PADFDimensionHealthViewProps> = (
           </div>,
           document.body
         )}
+
+      {/* =================================================================== */}
+      {/* BVA ALIGNMENT & BC PROVENANCE (HIDDEN COMPLETELY IN STANDARD MODE)   */}
+      {/* =================================================================== */}
+      {bciState?.bciActive && <BciAssessmentResultOverview bciState={bciState} />}
 
       {/* =================================================================== */}
       {/* B. EXECUTIVE SUMMARY (ANSWERING ALL 5 BUSINESS QUESTIONS)           */}

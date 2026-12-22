@@ -23,7 +23,11 @@ import {
   PipelineWinningStrategy,
   WinningStrategyExecutionStatus,
   CreatedOpportunityFormInput,
-  CreatedOpportunityContextPayload
+  CreatedOpportunityContextPayload,
+  ListEligibleBusinessCasesResponse,
+  GetBusinessCaseIntegrationResponse,
+  SaveBusinessCaseSelectionResponse,
+  ExtractBusinessCaseIntelligenceResponse
 } from '../../types/pipeline';
 import { PipelineConfigService } from './PipelineConfigService';
 import { checkRevosQuantityQuotaBackend } from '../../services/authAdminService';
@@ -874,6 +878,8 @@ export class PipelineDataService {
     risks: PipelineRisk[];
     strategies: PipelineStrategy[];
     actions: PipelineAction[];
+    business_case_snapshot: import('../../types/pipeline').PipelineBusinessCaseSnapshotRecord | null;
+    business_case_snapshots: import('../../types/pipeline').PipelineBusinessCaseSnapshotRecord[];
   }> {
     const empty = {
       assessment: null,
@@ -881,7 +887,9 @@ export class PipelineDataService {
       swot_results: [],
       risks: [],
       strategies: [],
-      actions: []
+      actions: [],
+      business_case_snapshot: null,
+      business_case_snapshots: []
     };
     try {
       const userId = await resolveAuthenticatedRevOSUserId();
@@ -908,25 +916,93 @@ export class PipelineDataService {
 
       const assessmentId = assessment.assessment_id;
 
-      const [padfRes, swotRes, risksRes, stratRes, actRes] = await Promise.all([
+      const [padfRes, swotRes, risksRes, stratRes, actRes, bciSnaps] = await Promise.all([
         supabase.from('pipeline_padf_results').select('*').eq('assessment_id', assessmentId),
         supabase.from('pipeline_swot_results').select('*').eq('assessment_id', assessmentId),
         supabase.from('pipeline_risks').select('*').eq('assessment_id', assessmentId),
         supabase.from('pipeline_strategies').select('*').eq('assessment_id', assessmentId),
-        supabase.from('pipeline_actions').select('*').eq('pipeline_id', pipelineId)
+        supabase.from('pipeline_actions').select('*').eq('pipeline_id', pipelineId),
+        this.listBusinessCaseSnapshots(pipelineId)
       ]);
 
+      const activeBciSnap =
+        bciSnaps.find((s) => String(s.assessment_id) === String(assessmentId)) || null;
+      const rawOutput = ((assessment as any).raw_reasoning_output || {}) as Record<string, any>;
+      const resolvedReasoningMode =
+        (assessment as any).reasoning_mode === 'business_case_enhanced' ||
+        rawOutput.reasoning_mode === 'business_case_enhanced' ||
+        activeBciSnap?.reasoning_mode === 'business_case_enhanced'
+          ? 'business_case_enhanced'
+          : 'standard';
+      const resolvedBcUsed = Boolean(
+        resolvedReasoningMode === 'business_case_enhanced' ||
+          (assessment as any).business_case_used ||
+          rawOutput.business_case_used
+      );
+      const resolvedBvaSummary = resolvedBcUsed
+        ? rawOutput.bva_summary ||
+          activeBciSnap?.provenance_summary?.bva_summary ||
+          (Array.isArray(activeBciSnap?.bva_findings) && activeBciSnap.bva_findings.length > 0
+            ? {
+                overall_alignment_summary: '',
+                alignment_confidence: 'medium',
+                key_value_strengths: [],
+                key_value_weaknesses: [],
+                critical_validation_requirements: [],
+                evidence_conflicts: [],
+                dimensions: activeBciSnap.bva_findings
+              }
+            : null)
+        : null;
+      const resolvedBciProv = resolvedBcUsed
+        ? ((assessment as any).business_case_provenance &&
+            Object.keys((assessment as any).business_case_provenance).length > 0
+            ? (assessment as any).business_case_provenance
+            : rawOutput.business_case_provenance || activeBciSnap?.provenance_summary || null)
+        : null;
+
+      const hydratedAssessment: PipelineAssessment = {
+        ...(assessment as PipelineAssessment),
+        reasoning_mode: resolvedReasoningMode,
+        business_case_used: resolvedBcUsed,
+        business_case_provenance: resolvedBciProv,
+        bva_summary: resolvedBvaSummary
+      };
+
       return {
-        assessment: assessment as PipelineAssessment,
+        assessment: hydratedAssessment,
         padf_results: (padfRes.data || []) as PipelinePADFResult[],
         swot_results: (swotRes.data || []) as PipelineSWOTResult[],
         risks: (risksRes.data || []) as PipelineRisk[],
         strategies: (stratRes.data || []) as PipelineStrategy[],
-        actions: (actRes.data || []) as PipelineAction[]
+        actions: (actRes.data || []) as PipelineAction[],
+        business_case_snapshot: resolvedBcUsed ? activeBciSnap : null,
+        business_case_snapshots: bciSnaps
       };
     } catch (e) {
       console.warn('getLatestAssessment network warning:', e);
       return empty;
+    }
+  }
+
+  /**
+   * 3b. List Immutable Business Case Snapshots for a Pipeline Opportunity
+   */
+  static async listBusinessCaseSnapshots(
+    pipelineId: string
+  ): Promise<import('../../types/pipeline').PipelineBusinessCaseSnapshotRecord[]> {
+    try {
+      const userId = await resolveAuthenticatedRevOSUserId();
+      if (!userId || !pipelineId) return [];
+      const { data, error } = await supabase
+        .from('pipeline_business_case_snapshots')
+        .select('*')
+        .eq('pipeline_id', pipelineId)
+        .order('captured_at', { ascending: false });
+      if (error || !Array.isArray(data)) return [];
+      return data as import('../../types/pipeline').PipelineBusinessCaseSnapshotRecord[];
+    } catch {
+      return [];
     }
   }
 
@@ -1708,6 +1784,26 @@ export class PipelineDataService {
           evidence_kb_version: typedAssessment.evidence_kb_version,
           rules_version: typedAssessment.rules_version,
           reasoning_prompt_version: typedAssessment.reasoning_prompt_version,
+          reasoning_mode:
+            typedAssessment.reasoning_mode ||
+            (typedAssessment.raw_reasoning_output?.reasoning_mode as any) ||
+            'standard',
+          business_case_used: Boolean(
+            typedAssessment.business_case_used ||
+              typedAssessment.raw_reasoning_output?.business_case_used
+          ),
+          business_case_provenance:
+            typedAssessment.business_case_provenance ||
+            (typedAssessment.raw_reasoning_output?.business_case_provenance as any) ||
+            null,
+          ...(typedAssessment.business_case_used &&
+          (typedAssessment.bva_summary || typedAssessment.raw_reasoning_output?.bva_summary)
+            ? {
+                bva_summary:
+                  typedAssessment.bva_summary ||
+                  (typedAssessment.raw_reasoning_output?.bva_summary as any)
+              }
+            : {}),
           opportunity_source_category:
             typedAssessment.opportunity_source_category ||
             typedAssessment.raw_reasoning_output?.initial_intelligence_provenance?.opportunity_source_category ||
@@ -4746,5 +4842,153 @@ export class PipelineDataService {
     this.emitPortfolioUpdated();
     return { savedAt: nowIso, summaryVersion: effectiveVersion };
   }
+
+  /**
+   * 18. Business Case Intelligence Integration (VE -> Pipeline Assessment)
+   */
+  private static async invokePipelineBciAction<T>(
+    pipelineId: string,
+    action: string,
+    accessMode: 'view' | 'edit',
+    payload: Record<string, unknown> = {}
+  ): Promise<T> {
+    if (!pipelineId) {
+      const err: any = new Error('pipeline_id is required.');
+      err.code = 'MISSING_PIPELINE_ID';
+      throw err;
+    }
+
+    await this.assertOwnedPipeline(pipelineId, accessMode);
+    const activeOrgId = getActiveRevOSOrganizationId();
+
+    const { data, error } = await supabase.functions.invoke('pipeline-assessment', {
+      body: {
+        action,
+        pipeline_id: pipelineId,
+        pipeline_opportunity_id: pipelineId,
+        ...(activeOrgId ? { organization_id: activeOrgId } : {}),
+        ...payload
+      }
+    });
+
+    if (error) {
+      let parsedErr: any = null;
+      try {
+        if ((error as any).context && typeof (error as any).context.json === 'function') {
+          parsedErr = await (error as any).context.json();
+        } else if ((error as any).context && typeof (error as any).context.text === 'function') {
+          const txt = await (error as any).context.text();
+          parsedErr = JSON.parse(txt);
+        }
+      } catch {}
+
+      const cleanMessage =
+        parsedErr?.error ||
+        parsedErr?.message ||
+        (error as any)?.message ||
+        `Failed to execute ${action}.`;
+      const wrapped: any = new Error(cleanMessage);
+      wrapped.code = parsedErr?.code || 'PIPELINE_BCI_ERROR';
+      wrapped.httpStatus = (error as any)?.context?.status || parsedErr?.status;
+      wrapped.details = parsedErr?.details;
+      throw wrapped;
+    }
+
+    if (data?.error) {
+      const wrapped: any = new Error(String(data.error));
+      wrapped.code = data.code || 'PIPELINE_BCI_ERROR';
+      wrapped.details = data.details;
+      throw wrapped;
+    }
+
+    return data as T;
+  }
+
+  static async listEligibleBusinessCases(
+    pipelineId: string
+  ): Promise<ListEligibleBusinessCasesResponse> {
+    return this.invokePipelineBciAction<ListEligibleBusinessCasesResponse>(
+      pipelineId,
+      'list-eligible-business-cases',
+      'view'
+    );
+  }
+
+  static async getBusinessCaseIntegration(
+    pipelineId: string
+  ): Promise<GetBusinessCaseIntegrationResponse> {
+    return this.invokePipelineBciAction<GetBusinessCaseIntegrationResponse>(
+      pipelineId,
+      'get-business-case-integration',
+      'view'
+    );
+  }
+
+  static async saveBusinessCaseSelection(
+    pipelineId: string,
+    params: {
+      is_enabled: boolean;
+      ve_business_case_id?: string | null;
+      ve_business_case_version_id?: string | null;
+      clear_selection?: boolean;
+    }
+  ): Promise<SaveBusinessCaseSelectionResponse> {
+    return this.invokePipelineBciAction<SaveBusinessCaseSelectionResponse>(
+      pipelineId,
+      'save-business-case-selection',
+      'edit',
+      {
+        is_enabled: params.is_enabled,
+        ...(params.ve_business_case_id !== undefined
+          ? { ve_business_case_id: params.ve_business_case_id }
+          : {}),
+        ...(params.ve_business_case_version_id !== undefined
+          ? { ve_business_case_version_id: params.ve_business_case_version_id }
+          : {}),
+        ...(params.clear_selection ? { clear_selection: true } : {})
+      }
+    );
+  }
+
+  static async extractBusinessCaseIntelligence(
+    pipelineId: string,
+    params?: {
+      ve_business_case_id?: string;
+      ve_business_case_version_id?: string;
+    }
+  ): Promise<ExtractBusinessCaseIntelligenceResponse> {
+    return this.invokePipelineBciAction<ExtractBusinessCaseIntelligenceResponse>(
+      pipelineId,
+      'extract-business-case-intelligence',
+      'edit',
+      {
+        ...(params?.ve_business_case_id ? { ve_business_case_id: params.ve_business_case_id } : {}),
+        ...(params?.ve_business_case_version_id
+          ? { ve_business_case_version_id: params.ve_business_case_version_id }
+          : {})
+      }
+    );
+  }
+
+  static async refreshBusinessCaseIntelligence(
+    pipelineId: string,
+    params?: {
+      ve_business_case_id?: string;
+      ve_business_case_version_id?: string;
+    }
+  ): Promise<ExtractBusinessCaseIntelligenceResponse> {
+    return this.invokePipelineBciAction<ExtractBusinessCaseIntelligenceResponse>(
+      pipelineId,
+      'refresh-business-case-intelligence',
+      'edit',
+      {
+        ...(params?.ve_business_case_id ? { ve_business_case_id: params.ve_business_case_id } : {}),
+        ...(params?.ve_business_case_version_id
+          ? { ve_business_case_version_id: params.ve_business_case_version_id }
+          : {})
+      }
+    );
+  }
 }
+
 

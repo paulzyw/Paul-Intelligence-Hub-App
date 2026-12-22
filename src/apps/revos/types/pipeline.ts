@@ -325,6 +325,10 @@ export interface PipelineWinningStrategy {
   expected_evidence_of_improvement: string[]; // Q7
   execution_status: WinningStrategyExecutionStatus;
   causal_chain: WinningStrategyCausalChain;
+  source_attribution?: 'PA Evidence' | 'VE Business Case' | 'PA Evidence + VE Business Case' | string;
+  claim_reliability?: 'Evidence-Backed' | 'Assumption' | 'Hypothesis' | string;
+  ve_reference_ids?: string[];
+  bva_dimension_ids?: string[];
 }
 
 export interface PipelineWinningStrategySummary {
@@ -378,6 +382,10 @@ export interface PipelineAssessment {
   initial_intelligence_summary_version?: number | null;
   initial_intelligence_status?: string | null;
   initial_intelligence_provenance?: InitialIntelligenceProvenance | null;
+  reasoning_mode?: PipelineReasoningMode;
+  business_case_used?: boolean;
+  business_case_provenance?: BciProvenanceSummary | null;
+  bva_summary?: BciBvaSummary | null;
   executive_summary?: PipelineExecutiveSummary;
   created_by?: string;
   completed_at?: string;
@@ -450,6 +458,9 @@ export interface PipelineSWOTResult {
   supporting_evidence_ids?: string[];
   contradicting_evidence_ids?: string[];
   related_padf_dimensions?: string[];
+  source_attribution?: 'PA Evidence' | 'VE Business Case' | 'PA Evidence + VE Business Case' | string;
+  claim_reliability?: 'Evidence-Backed' | 'Assumption' | 'Hypothesis' | string;
+  ve_reference_ids?: string[];
   created_at?: string;
 }
 
@@ -491,6 +502,9 @@ export interface PipelineStrategy {
   feasibility: 'HIGH' | 'MODERATE' | 'CHALLENGING';
   dependencies?: string[];
   strategy_status: 'PROPOSED' | 'APPROVED' | 'IN_PROGRESS' | 'COMPLETED' | 'SUPERSEDED';
+  source_attribution?: 'PA Evidence' | 'VE Business Case' | 'PA Evidence + VE Business Case' | string;
+  claim_reliability?: 'Evidence-Backed' | 'Assumption' | 'Hypothesis' | string;
+  ve_reference_ids?: string[];
   created_at?: string;
   updated_at?: string;
 }
@@ -507,6 +521,9 @@ export interface PipelineAction {
   target_date?: string;
   action_status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'BLOCKED' | 'CANCELLED';
   completion_notes?: string;
+  source_attribution?: 'PA Evidence' | 'VE Business Case' | 'PA Evidence + VE Business Case' | string;
+  claim_reliability?: 'Evidence-Backed' | 'Assumption' | 'Hypothesis' | string;
+  ve_reference_ids?: string[];
   created_at?: string;
   updated_at?: string;
 }
@@ -534,6 +551,10 @@ export interface PipelineAssessmentSnapshot {
     strategies?: PipelineStrategy[];
     actions?: PipelineAction[];
     assessment?: Partial<PipelineAssessment>;
+    reasoning_mode?: PipelineReasoningMode;
+    business_case_used?: boolean;
+    business_case_provenance?: BciProvenanceSummary | null;
+    bva_summary?: BciBvaSummary | null;
   };
   created_at?: string;
 }
@@ -835,4 +856,327 @@ export interface PipelineFormRecord {
   created_at?: string;
   updated_at?: string;
 }
+
+// =========================================================================
+// BUSINESS CASE INTELLIGENCE INTEGRATION (VE -> PIPELINE ASSESSMENT)
+// =========================================================================
+
+export type PipelineReasoningMode = 'standard' | 'business_case_enhanced';
+
+export type VeBusinessCaseStatus = 'approved' | 'in_review' | 'draft' | 'outdated' | 'archived';
+
+export type BciCustomerMatchMethod = 'customer_id' | 'normalized_customer_name';
+
+export interface BciAuthoritativeFinancialSummary {
+  currency: string;
+  total_benefits?: number | null;
+  net_benefit?: number | null;
+  total_cost_of_ownership?: number | null;
+  roi?: number | null;
+  npv?: number | null;
+  irr?: number | null;
+  payback_period?: number | null;
+  calculation_run_id?: string | null;
+  calculation_status: 'valid' | 'unavailable' | string;
+  calculated_at?: string | null;
+  interpretation_notes?: string;
+}
+
+export interface EligibleVeBusinessCaseItem {
+  ve_project_id: string;
+  ve_project_name: string;
+  ve_project_status?: string;
+  business_case_id: string;
+  business_case_name: string;
+  business_case_status: VeBusinessCaseStatus;
+  is_approved: boolean;
+  reliability_warning?: string | null;
+  current_version?: number;
+  latest_version_id: string;
+  latest_version_number?: number;
+  version_status?: string;
+  calculation_run_id?: string | null;
+  calculation_run_number?: number | null;
+  calculation_status: string;
+  has_valid_financial_run: boolean;
+  financial_preview: BciAuthoritativeFinancialSummary;
+  customer_match_method: BciCustomerMatchMethod;
+  updated_at?: string;
+}
+
+export interface BciBusinessContextSection {
+  business_segment?: string;
+  revenue_motion?: string;
+  solution_category?: string;
+  business_objectives: string[];
+  strategic_priorities: string[];
+  business_situation_summary?: string;
+}
+
+export interface BciBusinessProblemItem {
+  problem_id: string;
+  description: string;
+  root_causes: string[];
+  evidence_references: string[];
+  validation_status?: string;
+  epistemic_classification?: string;
+}
+
+export interface BciValueDriverItem {
+  value_driver_id: string;
+  name: string;
+  description: string;
+  associated_dimensions: string[];
+  expected_improvements: string[];
+  epistemic_classification?: string;
+}
+
+export interface BciBusinessBenefitItem {
+  benefit_id: string;
+  benefit_type: string;
+  description: string;
+  value?: number;
+  currency?: string;
+  frequency?: string;
+  validation_status?: string;
+  epistemic_classification?: string;
+}
+
+export interface BciStakeholderValueItem {
+  stakeholder_role?: string;
+  business_priority?: string;
+  expected_value?: string;
+  validation_status?: string;
+  epistemic_classification?: string;
+}
+
+export interface BciSolutionAlignmentItem {
+  solution_capability: string;
+  associated_value_drivers: string[];
+  differentiation_evidence: string[];
+  differentiation_status: string;
+  epistemic_classification?: string;
+}
+
+export interface BciValueRealizationSection {
+  expected_improvements: string[];
+  milestones: string[];
+  dependencies: string[];
+  assumptions: string[];
+  risks: string[];
+}
+
+export interface BciExtractedIntelligence {
+  integration_enabled?: boolean;
+  pipeline_id?: string;
+  opportunity_id?: string;
+  customer_id?: string;
+  customer_name?: string;
+  customer_match_method?: BciCustomerMatchMethod;
+  ve_project_id?: string;
+  ve_project_name?: string;
+  business_case_id?: string;
+  business_case_name?: string;
+  business_case_version_id?: string;
+  business_case_version?: string;
+  financial_calculation_run_id?: string;
+  business_case_status?: string;
+  is_approved?: boolean;
+  reliability_warning?: string | null;
+  has_valid_financial_run?: boolean;
+  retrieved_at?: string;
+  business_context?: BciBusinessContextSection;
+  business_problems?: BciBusinessProblemItem[];
+  value_drivers?: BciValueDriverItem[];
+  business_benefits?: BciBusinessBenefitItem[];
+  financial_summary?: BciAuthoritativeFinancialSummary;
+  stakeholder_value?: BciStakeholderValueItem[];
+  solution_alignment?: BciSolutionAlignmentItem[];
+  value_realization?: BciValueRealizationSection;
+  source_references?: Record<string, unknown>;
+}
+
+export interface BciExtractionMetadata {
+  prompt_version?: string;
+  model_used?: string;
+  extracted_at?: string;
+  latency_ms?: number;
+  business_case_status?: string;
+  is_approved?: boolean;
+  reliability_warning?: string | null;
+  calculation_status?: string;
+  has_valid_financial_run?: boolean;
+  source_record_counts?: Record<string, number>;
+}
+
+export interface BciIntegrationRecord {
+  id?: string;
+  pipeline_id: string;
+  org_id?: string | null;
+  is_enabled: boolean;
+  ve_project_id?: string | null;
+  ve_business_case_id?: string | null;
+  ve_business_case_version_id?: string | null;
+  ve_business_case_version_number?: number | null;
+  ve_calculation_run_id?: string | null;
+  business_case_name?: string | null;
+  business_case_status?: string | null;
+  customer_match_method?: BciCustomerMatchMethod | null;
+  source_fingerprint?: string | null;
+  extracted_intelligence?: BciExtractedIntelligence | Record<string, unknown>;
+  extraction_metadata?: BciExtractionMetadata | Record<string, unknown>;
+  is_stale?: boolean;
+  stale_reason?: string | null;
+  extracted_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface BciStalenessInfo {
+  available: boolean;
+  ve_access_revoked: boolean;
+  is_stale: boolean;
+  stale_reason?: string | null;
+  live_fingerprint?: string | null;
+  latest_version_number?: number | null;
+  latest_version_id?: string | null;
+  latest_calculation_run_id?: string | null;
+  latest_calculation_status?: string | null;
+  reliability_warning?: string | null;
+}
+
+export interface BciBvaDimensionResult {
+  dimension_id: 'BVA-01' | 'BVA-02' | 'BVA-03' | 'BVA-04' | 'BVA-05' | 'BVA-06' | string;
+  dimension_name: string;
+  confidence: 'High' | 'Medium' | 'Low' | 'Unknown' | 'high' | 'medium' | 'low' | string;
+  finding: string;
+  strengths?: string[];
+  weaknesses?: string[];
+  evidence_references?: string[];
+  assumptions?: string[];
+  supporting_evidence_ids?: string[];
+  ve_reference_ids?: string[];
+  information_gaps: string[];
+  strategic_implications?: string[];
+  financial_calculation_run_id?: string | null;
+  authoritative_financial_summary?: BciAuthoritativeFinancialSummary;
+}
+
+export interface BciBvaSummary {
+  prompt_module_id?: string;
+  prompt_module_version?: string;
+  overall_alignment_summary: string;
+  alignment_confidence: string;
+  key_value_strengths: string[];
+  key_value_weaknesses: string[];
+  critical_validation_requirements: string[];
+  evidence_conflicts: string[];
+  authoritative_financial_summary?: BciAuthoritativeFinancialSummary | null;
+  dimensions: BciBvaDimensionResult[];
+}
+
+export interface BciProvenanceSummary {
+  snapshot_id?: string | null;
+  reasoning_mode?: PipelineReasoningMode;
+  business_case_used?: boolean;
+  ve_project_id?: string | null;
+  ve_project_name?: string | null;
+  ve_business_case_id?: string | null;
+  business_case_id?: string | null;
+  business_case_name?: string | null;
+  ve_business_case_version_id?: string | null;
+  ve_business_case_version_number?: number | null;
+  business_case_version?: string | number | null;
+  business_case_status?: string | null;
+  ve_calculation_run_id?: string | null;
+  customer_match_method?: BciCustomerMatchMethod | null;
+  source_fingerprint?: string | null;
+  prompt_module_version?: string | null;
+  extracted_at?: string | null;
+  captured_at?: string | null;
+  reliability_warning?: string | null;
+  bva_summary?: BciBvaSummary | null;
+  authoritative_financial_summary?: BciAuthoritativeFinancialSummary | null;
+  verified_evidence_references?: Record<string, unknown>;
+  snapshot_note?: string;
+}
+
+export interface PipelineBusinessCaseSnapshotRecord {
+  id: string;
+  pipeline_id?: string;
+  assessment_id: string;
+  ve_project_id?: string | null;
+  ve_business_case_id?: string | null;
+  ve_business_case_version_id?: string | null;
+  ve_business_case_version_number?: number | null;
+  ve_calculation_run_id?: string | null;
+  business_case_name?: string | null;
+  business_case_status?: string | null;
+  reasoning_mode: PipelineReasoningMode | string;
+  prompt_module_version?: string | null;
+  source_fingerprint?: string | null;
+  intelligence_payload?: BciExtractedIntelligence | null;
+  bva_findings?: BciBvaDimensionResult[] | null;
+  provenance_summary?: BciProvenanceSummary | null;
+  captured_at: string;
+}
+
+export interface BciCustomerIdentity {
+  customer_id: string | null;
+  customer_name: string;
+}
+
+export interface ListEligibleBusinessCasesResponse {
+  status: string;
+  pipeline_id: string;
+  customer: BciCustomerIdentity;
+  eligible_business_cases: EligibleVeBusinessCaseItem[];
+  excluded_count: number;
+  diagnostic_summary?: {
+    accessible_matching_projects: number;
+    excluded_deleted_or_archived_projects: number;
+    excluded_ineligible_business_cases: number;
+  };
+}
+
+export interface GetBusinessCaseIntegrationResponse {
+  status: string;
+  pipeline_id: string;
+  customer: BciCustomerIdentity;
+  integration: BciIntegrationRecord;
+  staleness: BciStalenessInfo;
+  snapshots: PipelineBusinessCaseSnapshotRecord[];
+}
+
+export interface SaveBusinessCaseSelectionResponse {
+  status: string;
+  pipeline_id: string;
+  selection_changed?: boolean;
+  integration: BciIntegrationRecord;
+  eligibility?: {
+    status: VeBusinessCaseStatus;
+    isApproved: boolean;
+    reliabilityWarning?: string | null;
+    calculationStatus: string;
+    hasValidFinancialRun: boolean;
+  };
+}
+
+export interface ExtractBusinessCaseIntelligenceResponse {
+  status: string;
+  action: string;
+  pipeline_id: string;
+  integration: BciIntegrationRecord;
+  extracted_intelligence: BciExtractedIntelligence;
+  extraction_metadata: BciExtractionMetadata;
+  eligibility?: {
+    status: VeBusinessCaseStatus;
+    isApproved: boolean;
+    reliabilityWarning?: string | null;
+    calculationStatus: string;
+    hasValidFinancialRun: boolean;
+  };
+  staleness: BciStalenessInfo;
+  usage_recorded?: Record<string, unknown>;
+}
+
 

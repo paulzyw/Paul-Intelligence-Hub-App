@@ -37,9 +37,9 @@ const CANONICAL_FEATURE_CATALOG = [
   { id: 'LEAD-000', feature_key: 'lead_qualification', feature_name: 'Lead Qualification Engine', category: 'Functional Engine', display_order: 2 },
   { id: 'PIPE-000', feature_key: 'pipeline_assessment', feature_name: 'Pipeline Assessment Engine', category: 'Functional Engine', display_order: 3 },
 
-  // Advanced Engines (4, 28)
+  // Advanced Engines (4, 29)
   { id: 'REV-000', feature_key: 'revenue_intelligence', feature_name: 'Revenue Intelligence Engine', category: 'Advanced Engine', display_order: 4 },
-  { id: 'T-VE-000', feature_key: 'value_engineering', feature_name: 'Value Engineering', category: 'Advanced Engine', display_order: 28 },
+  { id: 'T-VE-000', feature_key: 'value_engineering', feature_name: 'Value Engineering', category: 'Advanced Engine', display_order: 29 },
 
   // Advanced Features - GTMOS (5-18)
   { id: 'GTMOS-001', feature_key: 'gtmos.ai_auto_enrich', feature_name: 'AI Auto-Enrich Category', category: 'Advanced Feature', display_order: 5 },
@@ -63,16 +63,17 @@ const CANONICAL_FEATURE_CATALOG = [
   { id: 'LEAD-003', feature_key: 'lead.oq_signal_audits', feature_name: 'OQ Detailed Question-Level AI Signal Audits', category: 'Advanced Feature', display_order: 21 },
   { id: 'LEAD-004', feature_key: 'lead.executive_insights', feature_name: 'Qualification Intelligence - Executive Insights', category: 'Advanced Feature', display_order: 22 },
 
-  // Advanced Features - Pipeline Assessment (23-27)
+  // Advanced Features - Pipeline Assessment (23-28)
   { id: 'PIPE-001', feature_key: 'pipe.swot', feature_name: 'SWOT Intelligence', category: 'Advanced Feature', display_order: 23 },
   { id: 'PIPE-002', feature_key: 'pipe.tows_actions', feature_name: 'TOWS & Actions', category: 'Advanced Feature', display_order: 24 },
   { id: 'PIPE-003', feature_key: 'pipe.winning_strategy', feature_name: 'Winning Strategy', category: 'Advanced Feature', display_order: 25 },
   { id: 'PIPE-004', feature_key: 'pipe.signal_audits', feature_name: 'Detailed Question-Level AI Signal Audits', category: 'Advanced Feature', display_order: 26 },
   { id: 'PIPE-005', feature_key: 'pipe.revenue_intelligence_insights', feature_name: 'Revenue Intelligence Insights', category: 'Advanced Feature', display_order: 27 },
+  { id: 'PIPE-006', feature_key: 'pipe.business_case_intelligence', feature_name: 'Business Case Intelligence', category: 'Advanced Feature', display_order: 28 },
 
-  // Platform Admin (29-30)
-  { id: 'PA-001', feature_key: 'platform.admin_panel', feature_name: 'Admin Panel', category: 'Platform Admin', display_order: 29 },
-  { id: 'PA-002', feature_key: 'platform.revos_console', feature_name: 'RevOS Console', category: 'Platform Admin', display_order: 30 }
+  // Platform Admin (30-31)
+  { id: 'PA-001', feature_key: 'platform.admin_panel', feature_name: 'Admin Panel', category: 'Platform Admin', display_order: 30 },
+  { id: 'PA-002', feature_key: 'platform.revos_console', feature_name: 'RevOS Console', category: 'Platform Admin', display_order: 31 }
 ];
 
 const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
@@ -83,7 +84,7 @@ const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
     'GTMOS-009': false, 'GTMOS-010': false, 'GTMOS-011': false, 'GTMOS-012': false,
     'GTMOS-013': false, 'GTMOS-014': false,
     'LEAD-001': false, 'LEAD-002': false, 'LEAD-003': false, 'LEAD-004': false,
-    'PIPE-001': false, 'PIPE-002': false, 'PIPE-003': false, 'PIPE-004': false, 'PIPE-005': false,
+    'PIPE-001': false, 'PIPE-002': false, 'PIPE-003': false, 'PIPE-004': false, 'PIPE-005': false, 'PIPE-006': false,
     'T-VE-000': true, 'PA-001': false, 'PA-002': false
   },
   paid_user: {
@@ -93,7 +94,7 @@ const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
     'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': false, 'GTMOS-012': false,
     'GTMOS-013': false, 'GTMOS-014': false,
     'LEAD-001': false, 'LEAD-002': false, 'LEAD-003': false, 'LEAD-004': false,
-    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': false, 'PIPE-004': false, 'PIPE-005': false,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': false, 'PIPE-004': false, 'PIPE-005': false, 'PIPE-006': true,
     'T-VE-000': true, 'PA-001': false, 'PA-002': false
   },
   super_paid_user: {
@@ -103,7 +104,7 @@ const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
     'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
     'GTMOS-013': true, 'GTMOS-014': true,
     'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
-    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true, 'PIPE-006': true,
     'T-VE-000': true, 'PA-001': false, 'PA-002': false
   },
   enterprise_user: {
@@ -113,7 +114,7 @@ const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
     'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
     'GTMOS-013': true, 'GTMOS-014': true,
     'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
-    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true, 'PIPE-006': true,
     'T-VE-000': true, 'PA-001': false, 'PA-002': false
   },
   strategic_partner: {
@@ -123,7 +124,7 @@ const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
     'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
     'GTMOS-013': true, 'GTMOS-014': true,
     'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
-    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true, 'PIPE-006': true,
     'T-VE-000': true, 'PA-001': false, 'PA-002': false
   },
   revos_admin: {
@@ -133,7 +134,7 @@ const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
     'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
     'GTMOS-013': true, 'GTMOS-014': true,
     'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
-    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true, 'PIPE-006': true,
     'T-VE-000': true, 'PA-001': true, 'PA-002': false
   },
   super_admin: {
@@ -143,7 +144,7 @@ const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
     'GTMOS-009': true, 'GTMOS-010': true, 'GTMOS-011': true, 'GTMOS-012': true,
     'GTMOS-013': true, 'GTMOS-014': true,
     'LEAD-001': true, 'LEAD-002': true, 'LEAD-003': true, 'LEAD-004': true,
-    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true,
+    'PIPE-001': true, 'PIPE-002': true, 'PIPE-003': true, 'PIPE-004': true, 'PIPE-005': true, 'PIPE-006': true,
     'T-VE-000': true, 'PA-001': true, 'PA-002': true
   }
 };

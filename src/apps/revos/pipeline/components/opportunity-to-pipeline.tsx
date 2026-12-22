@@ -34,6 +34,7 @@ import { PipelineAssessmentForm } from './PipelineAssessmentForm';
 import { PipelineIntelligenceWorkspace } from './PipelineIntelligenceWorkspace';
 import { OpportunityHandoverDetail } from './OpportunityHandoverDetail';
 import { InitialOpportunityContextSummary } from './InitialOpportunityContextSummary';
+import { BusinessCaseIntelligenceSection } from './BusinessCaseIntelligenceSection';
 import { PipelineForm } from './PipelineForm';
 import { isCreatedOpportunitySource } from '../utils/sourceCategory';
 
@@ -853,6 +854,13 @@ export const OpportunityToPipeline: React.FC<OpportunityToPipelineProps> = ({
           )}
         </>
       )}
+
+      {/* Business Case Intelligence (Value Engineering -> Pipeline Assessment Integration) */}
+      <BusinessCaseIntelligenceSection
+        opportunity={pipelineOpp}
+        latestAssessment={latestAssessment}
+        lastRunSummary={lastRunSummary}
+      />
 
       {/* Pipeline Form (After Active 16 SWOT Factor Matrix — Supabase Persistence) */}
       <PipelineForm

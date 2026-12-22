@@ -26,6 +26,17 @@ import {
   WinningStrategyExecutionStatus
 } from '../../types/pipeline';
 import { PipelineDataService } from '../services/PipelineDataService';
+import {
+  classifyWinningStrategyBciAttribution,
+  ResolvedAssessmentBciState
+} from './bci/bciAttribution';
+import { BciAttributionInline } from './bci/BciAttributionInline';
+import {
+  formatAuthoritativePayback,
+  formatAuthoritativePercent,
+  getBcStatusPresentation,
+  getBvaConfidenceTextClass
+} from './bci/bciFormatters';
 
 export interface WinningStrategyViewProps {
   opportunity: PipelineOpportunity;
@@ -35,6 +46,7 @@ export interface WinningStrategyViewProps {
   risks: PipelineRisk[];
   towsStrategies: PipelineStrategy[];
   evidence: PipelineEvidence[];
+  bciState?: ResolvedAssessmentBciState | null;
   onAssessmentUpdated?: (updated: PipelineAssessment) => void;
   onTriggerReassessment?: () => void;
 }
@@ -89,6 +101,7 @@ export const WinningStrategyView: React.FC<WinningStrategyViewProps> = ({
   risks,
   towsStrategies,
   evidence,
+  bciState = null,
   onAssessmentUpdated,
   onTriggerReassessment
 }) => {
@@ -330,6 +343,63 @@ export const WinningStrategyView: React.FC<WinningStrategyViewProps> = ({
           <ArrowRight className="h-3 w-3 text-text-secondary/70" />
           <span>Execution Actions</span>
         </div>
+
+        {/* Business Case Value Alignment Synthesis Strip (Enhanced Mode Only) */}
+        {bciState?.bciActive && (
+          <div className="pt-3 border-t border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono tabular-nums text-text-secondary">
+              <span className="text-sky-400 font-semibold">VE Business Case Grounded:</span>
+              <span className="text-text-primary font-medium">
+                {bciState.provenance?.business_case_name || 'Linked Business Case'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span
+                className={
+                  getBcStatusPresentation(bciState.provenance?.business_case_status).textClass
+                }
+              >
+                {getBcStatusPresentation(bciState.provenance?.business_case_status).label}
+              </span>
+              {(bciState.provenance?.ve_business_case_version_number ??
+                bciState.provenance?.business_case_version) != null && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    v
+                    {bciState.provenance?.ve_business_case_version_number ??
+                      bciState.provenance?.business_case_version}
+                  </span>
+                </>
+              )}
+              {bciState.authoritativeFinancials?.calculation_status === 'valid' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-accent">
+                    ROI {formatAuthoritativePercent(bciState.authoritativeFinancials.roi)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Payback{' '}
+                    {formatAuthoritativePayback(bciState.authoritativeFinancials.payback_period)}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {bciState.bvaSummary?.alignment_confidence && (
+              <div className="text-xs font-mono shrink-0">
+                <span className="text-text-secondary mr-1.5">BVA Confidence:</span>
+                <span
+                  className={`font-semibold uppercase ${getBvaConfidenceTextClass(
+                    bciState.bvaSummary.alignment_confidence
+                  )}`}
+                >
+                  {bciState.bvaSummary.alignment_confidence}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Strategy Cards */}
@@ -382,6 +452,14 @@ export const WinningStrategyView: React.FC<WinningStrategyViewProps> = ({
                       <span className="text-text-secondary font-normal mr-1.5">Strategic Objective:</span>
                       {ws.strategic_objective}
                     </div>
+
+                    {bciState?.bciActive && (
+                      <div className="pt-1">
+                        <BciAttributionInline
+                          attribution={classifyWinningStrategyBciAttribution(ws, bciState, evidence)}
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Working Execution Status Control */}
@@ -646,6 +724,35 @@ export const WinningStrategyView: React.FC<WinningStrategyViewProps> = ({
                     )}
                   </div>
                 </div>
+
+                {/* VE Business Case Grounding & BVA Cross-Source Alignment (Enhanced Mode Only) */}
+                {bciState?.bciActive && (() => {
+                  const wsAttr = classifyWinningStrategyBciAttribution(ws, bciState, evidence);
+                  if (!wsAttr || (wsAttr.veReferences.length === 0 && wsAttr.bvaDimensionIds.length === 0)) {
+                    return null;
+                  }
+                  return (
+                    <div className="pt-3 border-t border-border/50 space-y-1.5 text-xs">
+                      <div className="text-[11px] font-semibold text-sky-400">
+                        VE Business Case Value Grounding ({wsAttr.sourceType})
+                      </div>
+                      <p className="text-[11px] text-text-secondary leading-relaxed">
+                        {wsAttr.rationale}
+                      </p>
+                      {wsAttr.veReferences.length > 0 && (
+                        <ul className="space-y-1 text-[11px]">
+                          {wsAttr.veReferences.slice(0, 4).map((ref) => (
+                            <li key={ref.refId} className="text-text-secondary leading-snug">
+                              <span className="font-mono text-accent mr-1.5">{ref.refId}</span>
+                              <span className="text-text-primary font-medium">{ref.label}</span>
+                              <span className="text-text-secondary/80 ml-1.5">({ref.category})</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Connected Causal Chain Trace (7 Sequential Nodes) */}
                 {ws.causal_chain && (

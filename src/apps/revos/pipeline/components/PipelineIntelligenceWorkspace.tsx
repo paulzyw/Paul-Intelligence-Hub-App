@@ -34,6 +34,7 @@ import {
   PipelineEvidence,
   PipelineEvidenceRelationship,
   PipelineAssessmentSnapshot,
+  PipelineBusinessCaseSnapshotRecord,
   PADFDimensionId
 } from '../../types/pipeline';
 import { PipelineDataService } from '../services/PipelineDataService';
@@ -47,6 +48,7 @@ import { PipelineAssessmentForm } from './PipelineAssessmentForm';
 import { PipelineGovernanceAuditPanel } from './PipelineGovernanceAuditPanel';
 import { WinningStrategyView } from './WinningStrategyView';
 import { FeatureGate, useFeatureAccess } from '../../components/FeatureGate';
+import { resolveAssessmentBciState } from './bci/bciAttribution';
 
 export type WorkspaceTabKey =
   | 'overview'
@@ -110,6 +112,12 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
     initialResult?.evidence_relationships ?? []
   );
   const [snapshots, setSnapshots] = useState<PipelineAssessmentSnapshot[]>([]);
+  const [bciSnapshot, setBciSnapshot] = useState<PipelineBusinessCaseSnapshotRecord | null>(
+    initialResult?.business_case_snapshot ?? null
+  );
+  const [bciSnapshots, setBciSnapshots] = useState<PipelineBusinessCaseSnapshotRecord[]>(
+    Array.isArray(initialResult?.business_case_snapshots) ? initialResult.business_case_snapshots : []
+  );
 
   const [showInheritanceModal, setShowInheritanceModal] = useState(false);
   const [showClosureModal, setShowClosureModal] = useState<'CLOSED_WON' | 'CLOSED_LOST' | null>(null);
@@ -153,6 +161,12 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
       if (Array.isArray(initialResult.evidence_relationships)) {
         setEvidenceRelationships(initialResult.evidence_relationships);
       }
+      if ('business_case_snapshot' in initialResult) {
+        setBciSnapshot(initialResult.business_case_snapshot ?? null);
+      }
+      if (Array.isArray(initialResult.business_case_snapshots)) {
+        setBciSnapshots(initialResult.business_case_snapshots);
+      }
       setLoadingData(false);
     }
   }, [initialResult]);
@@ -179,7 +193,9 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
         setRisks(latest.risks);
         setStrategies(latest.strategies);
         setActions(latest.actions);
+        setBciSnapshot(latest.business_case_snapshot ?? null);
       }
+      setBciSnapshots(latest.business_case_snapshots ?? []);
       setEvidence(evList);
       setEvidenceRelationships(activeRels);
       setSnapshots(snapList);
@@ -193,6 +209,16 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
   useEffect(() => {
     hydrateWorkspace(opportunity.pipeline_id, Boolean(initialResult?.assessment));
   }, [opportunity.pipeline_id, hydrateWorkspace, initialResult?.assessment]);
+
+  const bciState = React.useMemo(
+    () =>
+      resolveAssessmentBciState({
+        assessment,
+        bciSnapshot,
+        bciSnapshots
+      }),
+    [assessment, bciSnapshot, bciSnapshots]
+  );
 
   const reassessmentAudit = PipelineDataService.evaluateReassessmentNeeds({
     opportunity,
@@ -734,6 +760,8 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
           strategies={strategies}
           actions={actions}
           snapshots={snapshots}
+          bciState={bciState}
+          bciSnapshots={bciSnapshots}
           reassessmentAudit={reassessmentAudit}
           onInheritanceRevalidated={(updated) => setInheritance(updated)}
           onTriggerReassessment={() => {
@@ -782,6 +810,7 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
           evidence={evidence}
           evidenceRelationships={evidenceRelationships}
           snapshots={snapshots}
+          bciState={bciState}
           onEditDimensionEvidence={(dimId) => {
             if (embedded && onRequestEditDimensionEvidence) {
               onRequestEditDimensionEvidence(dimId as PADFDimensionId);
@@ -809,6 +838,7 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
             evidenceRelationships={evidenceRelationships}
             revenueMotionId={opportunity.revenue_motion_id}
             industryId={opportunity.industry_id}
+            bciState={bciState}
           />
         ) : (
           <div className="p-10 rounded-2xl border border-amber-500/30 bg-bg-surface text-center space-y-3 max-w-lg mx-auto my-6">
@@ -831,6 +861,8 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
           <TOWSStrategyCanvas
             strategies={strategies}
             actions={actions}
+            evidence={evidence}
+            bciState={bciState}
             onStrategyUpdated={(updated) =>
               setStrategies((prev) =>
                 prev.map((s) =>
@@ -861,6 +893,7 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
             risks={risks}
             towsStrategies={strategies}
             evidence={evidence}
+            bciState={bciState}
             onAssessmentUpdated={async (updatedAssessment) => {
               setAssessment(updatedAssessment);
               const snapList = await PipelineDataService.getAssessmentSnapshots(opportunity.pipeline_id);
@@ -883,7 +916,7 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
           </div>
         )
       ) : (
-        <PipelineEvolutionTimeline snapshots={snapshots} />
+        <PipelineEvolutionTimeline snapshots={snapshots} bciSnapshots={bciSnapshots} />
       )}
 
       {/* PADIF Upstream Inheritance Inspection Modal */}

@@ -42,12 +42,12 @@ const ROLES_ORDER: RoleColumnDef[] = [
   { key: 'super_admin', label: 'Super Admin', shortLabel: 'Super Admin', badgeClass: 'text-red-400 bg-red-500/10 border-red-500/20' }
 ];
 
-const CATEGORIES: Array<{ key: 'ALL' | FeatureCategory; label: string }> = [
-  { key: 'ALL', label: 'All Features (30)' },
-  { key: 'Functional Engine', label: 'Functional Engines (3)' },
-  { key: 'Advanced Engine', label: 'Advanced Engines (2)' },
-  { key: 'Advanced Feature', label: 'Advanced Features (23)' },
-  { key: 'Platform Admin', label: 'Platform Admin (2)' }
+const CATEGORY_DEFINITIONS: Array<{ key: 'ALL' | FeatureCategory; baseLabel: string }> = [
+  { key: 'ALL', baseLabel: 'All Features' },
+  { key: 'Functional Engine', baseLabel: 'Functional Engines' },
+  { key: 'Advanced Engine', baseLabel: 'Advanced Engines' },
+  { key: 'Advanced Feature', baseLabel: 'Advanced Features' },
+  { key: 'Platform Admin', baseLabel: 'Platform Admin' }
 ];
 
 export const FeatureAccessMatrixManager: React.FC<{
@@ -168,8 +168,9 @@ export const FeatureAccessMatrixManager: React.FC<{
       await restoreCanonicalFeatureMatrixBackend();
       setIsConfirmRestoreOpen(false);
       await loadMatrixData();
+      const totalCellCount = (matrixRows.length || CANONICAL_FEATURE_CATALOG.length) * ROLES_ORDER.length;
       setStatusMessage({
-        text: 'Successfully restored all 210 matrix cells to canonical RevOS defaults in database.',
+        text: `Successfully restored all ${totalCellCount} matrix cells to canonical RevOS defaults in database.`,
         type: 'success'
       });
       if (onMatrixSaved) onMatrixSaved();
@@ -206,6 +207,21 @@ export const FeatureAccessMatrixManager: React.FC<{
     });
   }, [matrixRows, searchQuery, selectedCategory]);
 
+  const categoryCounts = useMemo(() => {
+    const source = matrixRows.length > 0 ? matrixRows : CANONICAL_FEATURE_CATALOG;
+    return CATEGORY_DEFINITIONS.map((def) => ({
+      key: def.key,
+      label: `${def.baseLabel} (${
+        def.key === 'ALL'
+          ? source.length
+          : source.filter((f) => f.category === def.key).length
+      })`
+    }));
+  }, [matrixRows]);
+
+  const totalFeaturesCount = matrixRows.length || CANONICAL_FEATURE_CATALOG.length;
+  const totalCellsCount = totalFeaturesCount * ROLES_ORDER.length;
+
   return (
     <div className="rounded-2xl border border-border/80 bg-bg-surface overflow-hidden shadow-2xl space-y-0 animate-fade-in">
       {/* Top Banner & Header */}
@@ -231,7 +247,7 @@ export const FeatureAccessMatrixManager: React.FC<{
                 </span>
               </div>
               <p className="text-xs text-text-secondary mt-0.5">
-                Role-based feature access matrix across all 30 RevOS functional engines and advanced capabilities. Click any cell to toggle access (1 = Enabled, 0 = Disabled).
+                Role-based feature access matrix across all {totalFeaturesCount} RevOS functional engines and advanced capabilities. Click any cell to toggle access (1 = Enabled, 0 = Disabled).
               </p>
             </div>
           </div>
@@ -320,7 +336,7 @@ export const FeatureAccessMatrixManager: React.FC<{
       <div className="p-3.5 sm:p-4 border-b border-border/70 bg-bg-primary/40 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
         {/* Category Filter Pills */}
         <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
-          {CATEGORIES.map((cat) => {
+          {categoryCounts.map((cat) => {
             const isSelected = selectedCategory === cat.key;
             return (
               <button
@@ -518,7 +534,7 @@ export const FeatureAccessMatrixManager: React.FC<{
               </h4>
             </div>
             <p className="text-xs text-text-secondary leading-relaxed">
-              This action will reset all 30 features and 210 role cells back to the canonical RevOS matrix defined in the master spreadsheet (including confirmed adjustments for PIPE-002, REV-000, and Platform Admin). All customized database overrides in <code className="font-mono text-accent">public.role_feature_matrix</code> will be overwritten.
+              This action will reset all {totalFeaturesCount} features and {totalCellsCount} role cells back to the canonical RevOS matrix defined in the master specification (including PIPE-006 Business Case Intelligence and confirmed defaults for PIPE-002, REV-000, and Platform Admin). All customized database overrides in <code className="font-mono text-accent">public.role_feature_matrix</code> will be overwritten.
             </p>
             <div className="flex justify-end gap-2.5 pt-2">
               <button
