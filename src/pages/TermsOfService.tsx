@@ -40,7 +40,7 @@ export function TermsOfService() {
     { id: 'eligibility', title: '3. Eligibility & Authority' },
     { id: 'account-security', title: '4. Account Registration & Security' },
     { id: 'services-scope', title: '5. RevOS Services & Features' },
-    { id: 'fees-billing', title: '6. Subscriptions, Fees & Payments' },
+    { id: 'fees-billing', title: '6. Subscription Plans, Account Types, Billing Arrangements, and Fees and Payments' },
     { id: 'acceptable-use', title: '7. Acceptable Use & Restrictions' },
     { id: 'customer-content', title: '8. Customer Content & Responsibilities' },
     { id: 'intellectual-property', title: '9. Intellectual Property Rights' },
@@ -230,19 +230,361 @@ export function TermsOfService() {
             <hr className="border-border/60" />
 
             {/* SECTION 6 */}
-            <section id="fees-billing" aria-labelledby="fees-heading" className="space-y-4">
+            <section id="fees-billing" aria-labelledby="fees-heading" className="space-y-6">
               <h2 id="fees-heading" className="text-2xl font-bold tracking-tight text-text-primary">
-                6. Subscription Plans, Fees and Payments
+                6. Subscription Plans, Account Types, Billing Arrangements, and Fees and Payments
               </h2>
-              <p>
-                <strong>Current Platform Stage:</strong> RevOS is currently provided under early commercial access, pilot evaluations, or free sandbox access ("<strong>Free Tier</strong>"). No credit card is required to register, and no fees are charged for standard exploratory usage.
-              </p>
-              <p>
-                <strong>Future Commercial Tiers:</strong> When paid commercial plans (e.g. Paid User, Enterprise Executive, or Workspace Governance) are introduced, applicable subscription fees, billing cycles, quotas, and renewal terms will be clearly presented prior to activation. You will never be billed without your explicit prior authorization and agreement to an applicable order form or checkout schedule.
-              </p>
-              <p>
-                <strong>Usage Quotas:</strong> To maintain platform stability and protect backend AI infrastructure, RevOS may apply reasonable monthly API reasoning quotas (e.g. standard monthly query allotments associated with user roles).
-              </p>
+
+              {/* 6.1 */}
+              <div className="space-y-4">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.1 Account Categories
+                </h3>
+                <p>
+                  RevOS offers different account categories designed to accommodate individual users, sales professionals, commercial teams, and enterprise organizations.
+                </p>
+                <p>
+                  Depending on the account category, users may access different product functionalities, AI-powered capabilities, usage allowances, data storage facilities, and other services.
+                </p>
+                <p>RevOS currently provides the following account categories:</p>
+
+                <div className="space-y-4 pt-1">
+                  <div className="p-5 rounded-2xl border border-border bg-bg-surface space-y-2 text-xs sm:text-sm">
+                    <h4 className="font-bold text-text-primary text-base">(a) Free Account</h4>
+                    <p>
+                      A Free Account provides access to selected RevOS functionalities at no subscription charge. It is intended to allow individuals to explore and use the platform&apos;s basic capabilities.
+                    </p>
+                    <p>
+                      Free Accounts are subject to the applicable feature availability, usage quotas, AI consumption allowances, data retention periods, and other limitations established by RevOS.
+                    </p>
+                    <p>
+                      A Free Account does not require a paid subscription or recurring payment. However, access to certain functionalities may require an upgrade to a Paid or Super Paid Account.
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-2xl border border-border bg-bg-surface space-y-2 text-xs sm:text-sm">
+                    <h4 className="font-bold text-text-primary text-base">(b) Paid Account</h4>
+                    <p>
+                      A Paid Account provides access to an enhanced range of RevOS functionalities, tools, and AI-powered capabilities beyond those available under the Free Account.
+                    </p>
+                    <p>
+                      Paid Accounts are intended primarily for individual sales professionals and business users who require additional functionality and usage capacity to support their revenue management and commercial activities.
+                    </p>
+                    <p>
+                      Paid Account subscriptions are available through the payment arrangements described in Section 6.2.
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-2xl border border-border bg-bg-surface space-y-2 text-xs sm:text-sm">
+                    <h4 className="font-bold text-text-primary text-base">(c) Super Paid Account</h4>
+                    <p>
+                      A Super Paid Account provides access to an extended range of RevOS functionalities, advanced analytical capabilities, and premium AI-powered features.
+                    </p>
+                    <p>
+                      It is designed for professional users and commercial leaders who require more extensive capabilities, higher usage allowances, and access to advanced revenue intelligence and business analysis functionalities.
+                    </p>
+                    <p>
+                      Super Paid Account subscriptions are available through the payment arrangements described in Section 6.2.
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-2xl border border-border bg-bg-surface space-y-2 text-xs sm:text-sm">
+                    <h4 className="font-bold text-text-primary text-base">(d) Enterprise Account</h4>
+                    <p>
+                      An Enterprise Account is designed for organizations that intend to deploy RevOS across multiple users, teams, departments, or organizational entities.
+                    </p>
+                    <p>
+                      Enterprise Accounts may include organization-level account administration, centralized user management, organizational data management, hierarchical access controls, enterprise-level usage entitlements, and other capabilities made available under the applicable Enterprise arrangement.
+                    </p>
+                    <p>
+                      Enterprise subscriptions are established through a separate commercial agreement, quotation, order form, or other written arrangement agreed between RevOS and the relevant customer organization.
+                    </p>
+                    <p>
+                      The organization purchasing an Enterprise subscription is responsible for administering its authorized users and ensuring that their access and use of RevOS comply with these Terms of Service and the applicable Enterprise agreement.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* 6.2 */}
+              <div className="space-y-4">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.2 Subscription and Payment Arrangements
+                </h3>
+                <p>
+                  Paid and Super Paid Accounts may be purchased through the following payment arrangements, subject to availability and the applicable pricing displayed at the time of purchase.
+                </p>
+
+                <div className="space-y-4 pt-1">
+                  <div className="p-5 rounded-2xl border border-border bg-bg-surface space-y-2 text-xs sm:text-sm">
+                    <h4 className="font-bold text-text-primary text-base">(a) Monthly Subscription</h4>
+                    <p>
+                      Customers may purchase a monthly subscription for either a Paid Account or a Super Paid Account.
+                    </p>
+                    <p>
+                      Monthly subscriptions are billed in advance for each monthly billing period and automatically renew at the end of each billing period unless cancelled before the next renewal.
+                    </p>
+                    <p>
+                      The applicable monthly subscription price will be displayed during the purchase process.
+                    </p>
+                    <p>
+                      By completing a monthly subscription purchase, the customer authorizes recurring payments at the applicable subscription price until the subscription is cancelled.
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-2xl border border-border bg-bg-surface space-y-2 text-xs sm:text-sm">
+                    <h4 className="font-bold text-text-primary text-base">(b) 12-Month Subscription with Automatic Renewal</h4>
+                    <p>
+                      Customers may purchase a 12-month subscription at a discounted price compared with the equivalent monthly subscription arrangement.
+                    </p>
+                    <p>
+                      Under this option, the subscription automatically renews for successive 12-month periods at the applicable renewal price unless cancelled before the next renewal date.
+                    </p>
+                    <p>
+                      The applicable 12-month subscription price and renewal conditions will be disclosed during the purchase process.
+                    </p>
+                    <p>
+                      By selecting this arrangement, the customer authorizes recurring payments at the applicable 12-month renewal price until the subscription is cancelled.
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-2xl border border-border bg-bg-surface space-y-2 text-xs sm:text-sm">
+                    <h4 className="font-bold text-text-primary text-base">(c) 12-Month Prepaid Subscription with Manual Renewal</h4>
+                    <p>
+                      Customers may alternatively purchase a 12-month prepaid subscription at a discounted price compared with the equivalent monthly subscription arrangement.
+                    </p>
+                    <p>
+                      Under this option, the customer pays in advance for access to the applicable account category and its associated functionalities for a 12-month period.
+                    </p>
+                    <p>
+                      The prepaid subscription does not automatically renew.
+                    </p>
+                    <p>
+                      Upon expiration, the subscription and associated paid entitlements will expire unless the customer manually purchases a new subscription.
+                    </p>
+                    <p>
+                      Customers wishing to continue using the relevant paid functionalities must complete the renewal purchase before or after expiration, subject to the applicable account and entitlement arrangements.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* 6.3 */}
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.3 Enterprise Subscription Arrangements
+                </h3>
+                <p>
+                  Enterprise Accounts are subject to separately agreed commercial and subscription arrangements.
+                </p>
+                <p>
+                  Depending on the commercial agreement, Enterprise subscriptions may be structured on a monthly, annual, multi-year, or other mutually agreed contractual basis.
+                </p>
+                <p>
+                  The applicable subscription fees, billing frequency, payment terms, subscription duration, renewal arrangements, authorized user capacity, usage allowances, and included functionalities will be specified in the relevant Enterprise agreement or order form.
+                </p>
+                <p>
+                  Unless otherwise agreed in writing, Enterprise subscriptions will not automatically renew unless the applicable Enterprise agreement expressly provides for automatic renewal.
+                </p>
+                <p>
+                  Enterprise customers are responsible for ensuring that payments are made in accordance with the agreed commercial terms.
+                </p>
+                <p>
+                  Where an Enterprise agreement contains provisions that differ from these general subscription terms, the specific provisions of the applicable Enterprise agreement will prevail to the extent of the inconsistency.
+                </p>
+              </div>
+
+              {/* 6.4 */}
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.4 Account Registration and Subscription Activation
+                </h3>
+                <p>
+                  Users must register for a RevOS account and complete the applicable account verification procedures before accessing the platform.
+                </p>
+                <p>
+                  Free Account registration and authentication are subject to the registration and verification procedures established by RevOS.
+                </p>
+                <p>
+                  For Paid and Super Paid Accounts, paid subscription entitlements will be activated following confirmation of the applicable payment transaction.
+                </p>
+                <p>
+                  For Enterprise Accounts, account activation and organizational access will be established in accordance with the applicable Enterprise agreement and organizational onboarding procedures.
+                </p>
+                <p>
+                  RevOS reserves the right to verify payment status and account eligibility before activating, upgrading, or continuing access to paid functionalities.
+                </p>
+              </div>
+
+              {/* 6.5 */}
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.5 Subscription Renewal and Cancellation
+                </h3>
+                <p>
+                  Customers with automatically renewing monthly or 12-month subscriptions may cancel their subscriptions at any time through the available subscription management facilities.
+                </p>
+                <p>
+                  Unless otherwise required by applicable law or expressly agreed otherwise, cancellation will take effect at the end of the current paid subscription period.
+                </p>
+                <p>Following cancellation:</p>
+                <ul className="list-disc pl-6 space-y-1.5">
+                  <li>No further recurring subscription payments will be initiated for the cancelled subscription.</li>
+                  <li>The customer will normally retain access to the applicable paid functionalities until the end of the current paid subscription period.</li>
+                  <li>Upon expiration, the customer&apos;s account will be transitioned to the applicable Free Account status, where available, unless another paid subscription or account arrangement has been activated.</li>
+                </ul>
+                <p>
+                  For 12-month prepaid subscriptions with manual renewal, the subscription will expire automatically at the end of the purchased term unless a new subscription is purchased.
+                </p>
+                <p>
+                  Enterprise subscription cancellation, termination, and renewal will be governed by the applicable Enterprise agreement.
+                </p>
+              </div>
+
+              {/* 6.6 */}
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.6 Account Upgrades and Downgrades
+                </h3>
+                <p>
+                  Customers may upgrade or change their account category, subject to the availability of the relevant subscription options and the applicable payment arrangements.
+                </p>
+                <p>
+                  An upgrade from Free to Paid or Super Paid, or from Paid to Super Paid, may require payment of the applicable subscription fee.
+                </p>
+                <p>
+                  Changes to subscription categories and billing arrangements will be subject to the applicable checkout process and payment confirmation requirements.
+                </p>
+                <p>
+                  The effective date of an upgrade or downgrade, together with any applicable payment adjustments, will be determined by the relevant subscription management arrangements disclosed to the customer.
+                </p>
+                <p>
+                  For Enterprise Accounts, changes to account scope, authorized users, organizational structure, or subscription entitlements will be subject to the applicable Enterprise agreement and administrative procedures.
+                </p>
+              </div>
+
+              {/* 6.7 */}
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.7 Subscription Expiration and Account Entitlements
+                </h3>
+                <p>
+                  Access to RevOS functionalities is determined by the account category, active subscription status, and applicable feature entitlements assigned to the account.
+                </p>
+                <p>
+                  Upon expiration, cancellation, non-renewal, or termination of a paid subscription, the customer&apos;s access to paid functionalities and associated usage allowances may be reduced, suspended, or withdrawn.
+                </p>
+                <p>
+                  Where available, the customer&apos;s account may revert to the Free Account category, subject to the applicable Free Account limitations.
+                </p>
+                <p>
+                  For Enterprise Accounts, the continued availability of organizational data, user access, and associated services following subscription expiration or termination will be governed by the applicable Enterprise agreement and RevOS data retention policies.
+                </p>
+                <p>
+                  Customers acknowledge that different account categories may have different limitations regarding AI consumption, usage quotas, data retention, storage capacity, and access to specific functionalities.
+                </p>
+                <p>
+                  The applicable entitlements and usage limitations will be communicated through the RevOS platform, subscription descriptions, or relevant commercial agreements.
+                </p>
+              </div>
+
+              {/* 6.8 */}
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.8 Changes to Subscription Plans and Pricing
+                </h3>
+                <p>
+                  RevOS reserves the right to introduce new account categories, modify existing subscription plans, adjust feature availability, establish new usage limits, or revise subscription pricing from time to time.
+                </p>
+                <p>
+                  Any changes to subscription pricing will not retrospectively alter payments already completed.
+                </p>
+                <p>
+                  For existing automatically renewing subscriptions, changes to applicable renewal prices will be communicated in advance where required by applicable law or contractual arrangements.
+                </p>
+                <p>
+                  Customers may cancel their subscriptions before the effective date of a revised renewal price if they do not wish to continue under the revised pricing arrangements.
+                </p>
+                <p>
+                  Enterprise subscription pricing and contractual adjustments will be governed by the applicable Enterprise agreement.
+                </p>
+              </div>
+
+              {/* 6.9 */}
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.9 Payment Processing
+                </h3>
+                <p>
+                  Payments for Paid and Super Paid subscriptions purchased through the RevOS online checkout system are processed by Paddle.com, which acts as the Merchant of Record for applicable transactions.
+                </p>
+                <p>
+                  Paddle is responsible for processing payments, handling applicable transaction taxes, issuing relevant payment documentation, and administering payment-related matters in accordance with its applicable terms and policies.
+                </p>
+                <p>
+                  Enterprise payments may be handled through Paddle or another mutually agreed payment arrangement, as specified in the applicable Enterprise agreement.
+                </p>
+                <p>
+                  Customers agree to comply with the applicable payment terms and conditions associated with their purchases.
+                </p>
+              </div>
+
+              {/* 6.10 */}
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.10 Account Suspension and Termination
+                </h3>
+                <p>
+                  RevOS reserves the right to suspend or terminate account access in accordance with these Terms of Service where a customer breaches applicable terms, engages in prohibited activities, fails to meet payment obligations, or otherwise creates a material risk to the platform or its users.
+                </p>
+                <p>
+                  For Enterprise Accounts, suspension and termination rights will also be governed by the applicable Enterprise agreement.
+                </p>
+                <p>
+                  Any suspension or termination will be handled in accordance with applicable law and the relevant contractual provisions.
+                </p>
+              </div>
+
+              {/* 6.11 */}
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.11 Relationship with Other Policies
+                </h3>
+                <p>
+                  All subscriptions, account categories, and payment arrangements are subject to these Terms of Service, the{' '}
+                  <Link to="/privacy-policy" className="text-accent hover:underline font-semibold">
+                    RevOS Privacy Policy
+                  </Link>
+                  , the{' '}
+                  <Link to="/refund-policy" className="text-accent hover:underline font-semibold">
+                    RevOS Refund &amp; Cancellation Policy
+                  </Link>
+                  , and any additional applicable commercial agreements.
+                </p>
+                <p>
+                  In the event of any inconsistency, mandatory applicable laws will prevail. Specific Enterprise contractual provisions will prevail over these general subscription provisions to the extent expressly agreed and legally permissible.
+                </p>
+              </div>
+
+              {/* 6.12 */}
+              <div className="p-5 rounded-2xl border border-border bg-bg-surface space-y-2 text-xs sm:text-sm">
+                <h3 className="font-bold text-text-primary text-base">
+                  6.12 Payment Processing &amp; Merchant of Record
+                </h3>
+                <p>
+                  Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders. Paddle provides all customer service inquiries and handles returns.
+                </p>
+              </div>
+
+              {/* 6.13 */}
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-text-primary">
+                  6.13 Usage Quotas and Consumption Limits
+                </h3>
+                <p>
+                  RevOS provides different levels of platform usage capacity, AI processing allowances, and resource entitlements according to the applicable account category, including Free, Paid, Super Paid, and Enterprise Accounts. Each account is subject to specific usage quotas and consumption limits, which may include limits on the number of GTM initiatives or campaigns, leads, opportunities, AI credits, AI requests, data storage, and retention periods. These quotas are established and administered through RevOS&apos;s entitlement management system and may vary depending on the customer&apos;s subscription plan, organizational arrangements, and applicable commercial agreement. Customers are responsible for monitoring their usage and ensuring that their consumption remains within the applicable limits. Where an account reaches its permitted usage limits, RevOS may restrict the relevant functionality or resource consumption until the applicable allowance is reset, additional capacity is authorized, or the account is upgraded. The applicable usage quotas and entitlements are communicated through the RevOS platform, Pricing page, or relevant Enterprise agreement and may be updated from time to time in accordance with these Terms of Service.
+                </p>
+              </div>
             </section>
 
             <hr className="border-border/60" />

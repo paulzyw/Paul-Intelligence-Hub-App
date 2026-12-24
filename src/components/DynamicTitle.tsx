@@ -86,6 +86,9 @@ export function getPageTitle(pathname: string): string {
   if (path === '/terms-of-service') {
     return 'Legal | Terms of Service';
   }
+  if (path === '/refund-policy') {
+    return 'Legal | Refund & Cancellation Policy';
+  }
   if (path === '/cookie-policy') {
     return 'Legal | Cookie Policy';
   }

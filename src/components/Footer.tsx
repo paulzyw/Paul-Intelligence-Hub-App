@@ -373,6 +373,13 @@ export function Footer() {
             </Link>
 
             <Link
+              to="/refund-policy"
+              className="text-xs text-text-hero-secondary hover:text-accent transition-colors py-1 px-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent rounded"
+            >
+              Refund &amp; Cancellation Policy
+            </Link>
+
+            <Link
               to="/cookie-policy"
               className="text-xs text-text-hero-secondary hover:text-accent transition-colors py-1 px-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent rounded"
             >

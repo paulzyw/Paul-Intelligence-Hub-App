@@ -101,6 +101,7 @@ const RevOSApp = lazyWithRetry(() => import('./apps/revos/RevOSApp').then(m => (
 const CookiePolicy = lazyWithRetry(() => import('./pages/CookiePolicy').then(m => ({ default: m.CookiePolicy })));
 const PrivacyPolicy = lazyWithRetry(() => import('./pages/PrivacyPolicy').then(m => ({ default: m.PrivacyPolicy })));
 const TermsOfService = lazyWithRetry(() => import('./pages/TermsOfService').then(m => ({ default: m.TermsOfService })));
+const RefundPolicy = lazyWithRetry(() => import('./pages/RefundPolicy').then(m => ({ default: m.RefundPolicy })));
 const AiDisclaimer = lazyWithRetry(() => import('./pages/AiDisclaimer').then(m => ({ default: m.AiDisclaimer })));
 
 export default function App() {
@@ -176,6 +177,9 @@ export default function App() {
                   <Route path="privacy" element={<Navigate to="/privacy-policy" replace />} />
                   <Route path="terms-of-service" element={<TermsOfService />} />
                   <Route path="terms" element={<Navigate to="/terms-of-service" replace />} />
+                  <Route path="refund-policy" element={<RefundPolicy />} />
+                  <Route path="refund-cancellation-policy" element={<Navigate to="/refund-policy" replace />} />
+                  <Route path="refund" element={<Navigate to="/refund-policy" replace />} />
                   <Route path="ai-disclaimer" element={<AiDisclaimer />} />
                   <Route path="ai-notice" element={<Navigate to="/ai-disclaimer" replace />} />
                   
