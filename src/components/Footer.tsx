@@ -126,7 +126,13 @@ export function Footer() {
                 Lead Qualification
               </Link>
               <Link to="#" onClick={(e) => e.preventDefault()} className="text-xs text-text-hero-secondary hover:text-accent transition-colors">
-                Pipeline Qualification
+                Pipeline Assessment
+              </Link>
+              <Link to="#" onClick={(e) => e.preventDefault()} className="text-xs text-text-hero-secondary hover:text-accent transition-colors">
+                Revenue Intelligence
+              </Link>
+              <Link to="#" onClick={(e) => e.preventDefault()} className="text-xs text-text-hero-secondary hover:text-accent transition-colors">
+                Value Engineering
               </Link>
               <Link to="#" onClick={(e) => e.preventDefault()} className="text-xs text-text-hero-secondary hover:text-accent transition-colors">
                 Structured Methodologies

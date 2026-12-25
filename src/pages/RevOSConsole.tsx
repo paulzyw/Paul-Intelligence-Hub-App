@@ -1204,7 +1204,7 @@ export function RevOSConsole() {
                       }`}
                     >
                       <Database size={16} className="shrink-0" />
-                      <span className="flex-1 text-left truncate">Enterprise Orgs</span>
+                      <span className="flex-1 text-left truncate">Pricing Management</span>
                       <ChevronRight size={14} className="ml-auto opacity-70 shrink-0" />
                     </button>
 
@@ -1218,7 +1218,7 @@ export function RevOSConsole() {
                       }`}
                     >
                       <Sliders size={16} className="shrink-0" />
-                      <span className="flex-1 text-left truncate">Licenses & Quotas</span>
+                      <span className="flex-1 text-left truncate">Usage Monitoring</span>
                       <ChevronRight size={14} className="ml-auto opacity-70 shrink-0" />
                     </button>
 
@@ -1294,8 +1294,8 @@ export function RevOSConsole() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('orgs')}
-                    title="Enterprise Orgs"
-                    aria-label="Enterprise Orgs"
+                    title="Pricing Management"
+                    aria-label="Pricing Management"
                     className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
                       activeTab === 'orgs'
                         ? 'bg-accent text-black shadow-md shadow-accent/20'
@@ -1308,8 +1308,8 @@ export function RevOSConsole() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('licenses')}
-                    title="Licenses & Quotas"
-                    aria-label="Licenses & Quotas"
+                    title="Usage Monitoring"
+                    aria-label="Usage Monitoring"
                     className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
                       activeTab === 'licenses'
                         ? 'bg-accent text-black shadow-md shadow-accent/20'
@@ -2143,7 +2143,7 @@ export function RevOSConsole() {
               </div>
             )}
 
-            {/* 3. ENTERPRISE ORGS WORKSPACE (Placeholder) */}
+            {/* 3. PRICING MANAGEMENT WORKSPACE (Placeholder) */}
             {activeTab === 'orgs' && (
               <div className="p-8 sm:p-10 rounded-2xl border border-border bg-bg-surface shadow-sm text-center space-y-3">
                 <div className="w-12 h-12 rounded-2xl bg-accent/10 border border-accent/25 text-accent flex items-center justify-center mx-auto">
@@ -2154,7 +2154,7 @@ export function RevOSConsole() {
                     Placeholder
                   </div>
                   <h2 className="text-lg sm:text-xl font-black uppercase tracking-wider text-text-primary">
-                    Enterprise Orgs &amp; Policies
+                    Pricing Management
                   </h2>
                   <p className="text-xs text-text-secondary leading-relaxed">
                     This workspace is reserved as a placeholder. Enterprise organizations and policies are managed directly in User Role Management.
@@ -2163,7 +2163,7 @@ export function RevOSConsole() {
               </div>
             )}
 
-            {/* 4. LICENSES & QUOTAS WORKSPACE (Placeholder) */}
+            {/* 4. USAGE MONITORING WORKSPACE (Placeholder) */}
             {activeTab === 'licenses' && (
               <div className="p-8 sm:p-10 rounded-2xl border border-border bg-bg-surface shadow-sm text-center space-y-3">
                 <div className="w-12 h-12 rounded-2xl bg-accent/10 border border-accent/25 text-accent flex items-center justify-center mx-auto">
@@ -2174,7 +2174,7 @@ export function RevOSConsole() {
                     Placeholder
                   </div>
                   <h2 className="text-lg sm:text-xl font-black uppercase tracking-wider text-text-primary">
-                    Licenses &amp; Quotas
+                    Usage Monitoring
                   </h2>
                   <p className="text-xs text-text-secondary leading-relaxed">
                     This workspace is reserved as a placeholder. Seat capacity and user entitlements are managed directly in User Role Management.
