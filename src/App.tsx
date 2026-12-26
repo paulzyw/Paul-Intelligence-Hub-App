@@ -96,6 +96,7 @@ const FounderResearch = lazyWithRetry(() => import('./pages/founderResearch').th
 const ResearchDetail = lazyWithRetry(() => import('./pages/ResearchDetail').then(m => ({ default: m.ResearchDetail })));
 const FounderImpact = lazyWithRetry(() => import('./pages/founderImpact').then(m => ({ default: m.FounderImpact })));
 const ProductOverviewRevos = lazyWithRetry(() => import('./pages/ProductOverviewRevos').then(m => ({ default: m.ProductOverviewRevos })));
+const Pricing = lazyWithRetry(() => import('./pages/Pricing').then(m => ({ default: m.Pricing })));
 const Auth = lazyWithRetry(() => import('./pages/Auth').then(m => ({ default: m.Auth })));
 const RevOSApp = lazyWithRetry(() => import('./apps/revos/RevOSApp').then(m => ({ default: m.RevOSApp })));
 const CookiePolicy = lazyWithRetry(() => import('./pages/CookiePolicy').then(m => ({ default: m.CookiePolicy })));
@@ -145,6 +146,7 @@ export default function App() {
                   <Route path="product/overview" element={<Navigate to="/product/overview/revos" replace />} />
                   <Route path="product/feature" element={<Navigate to="/product/overview/revos" replace />} />
                   <Route path="product/overview/revos" element={<ProductOverviewRevos />} />
+                  <Route path="pricing" element={<Pricing />} />
                   
                   {/* RevOS App Protected Routes */}
                   <Route 

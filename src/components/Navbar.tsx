@@ -204,6 +204,7 @@ export function Navbar() {
   );
   const isProductActive = location.pathname.startsWith('/product');
   const isSolutionsActive = location.pathname.startsWith('/solutions');
+  const isPricingActive = location.pathname === '/pricing' || location.pathname.startsWith('/pricing/');
   const isResourcesActive = [
     '/resources',
     '/resources/insights'
@@ -289,9 +290,11 @@ export function Navbar() {
               </button>
 
               <Link
-                to="#"
-                onClick={(e) => e.preventDefault()}
-                className="text-sm font-medium transition-colors hover:text-accent text-text-secondary cursor-pointer"
+                to="/pricing"
+                className={cn(
+                  "text-sm font-medium transition-colors hover:text-accent cursor-pointer",
+                  isPricingActive ? "text-accent font-semibold" : "text-text-secondary"
+                )}
               >
                 Pricing
               </Link>
@@ -584,11 +587,14 @@ export function Navbar() {
             </div>
 
             <Link
-              to="#"
-              onClick={(e) => {
-                e.preventDefault();
-              }}
-              className="block rounded-md px-3 py-2 text-base font-medium text-text-secondary hover:bg-bg-primary hover:text-accent cursor-pointer"
+              to="/pricing"
+              onClick={() => setIsMobileMenuOpen(false)}
+              className={cn(
+                "block rounded-md px-3 py-2 text-base font-medium transition-colors cursor-pointer",
+                isPricingActive
+                  ? "text-accent font-semibold bg-bg-primary/60"
+                  : "text-text-secondary hover:bg-bg-primary hover:text-accent"
+              )}
             >
               Pricing
             </Link>

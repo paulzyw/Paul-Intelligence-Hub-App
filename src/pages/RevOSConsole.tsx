@@ -44,6 +44,7 @@ import { AiCreditDefinitionSection } from '../apps/revos/components/AiCreditDefi
 import { EntitlementAccessMatrixManager } from '../apps/revos/components/EntitlementAccessMatrixManager';
 import { FeatureAccessMatrixManager } from '../apps/revos/components/FeatureAccessMatrixManager';
 import { FeatureEntitlementsSelector } from '../apps/revos/components/FeatureEntitlementsSelector';
+import { PricingManagementWorkspace } from '../apps/revos/components/pms/PricingManagementWorkspace';
 import {
   BackendAdminIdentity,
   CANONICAL_FEATURE_CATALOG,
@@ -2143,24 +2144,13 @@ export function RevOSConsole() {
               </div>
             )}
 
-            {/* 3. PRICING MANAGEMENT WORKSPACE (Placeholder) */}
+            {/* 3. PRICING MANAGEMENT WORKSPACE */}
             {activeTab === 'orgs' && (
-              <div className="p-8 sm:p-10 rounded-2xl border border-border bg-bg-surface shadow-sm text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-accent/10 border border-accent/25 text-accent flex items-center justify-center mx-auto">
-                  <Database size={22} />
-                </div>
-                <div className="space-y-1.5 max-w-md mx-auto">
-                  <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-bg-primary border border-border text-text-secondary">
-                    Placeholder
-                  </div>
-                  <h2 className="text-lg sm:text-xl font-black uppercase tracking-wider text-text-primary">
-                    Pricing Management
-                  </h2>
-                  <p className="text-xs text-text-secondary leading-relaxed">
-                    This workspace is reserved as a placeholder. Enterprise organizations and policies are managed directly in User Role Management.
-                  </p>
-                </div>
-              </div>
+              <PricingManagementWorkspace
+                onPricingUpdated={() => {
+                  void loadData();
+                }}
+              />
             )}
 
             {/* 4. USAGE MONITORING WORKSPACE (Placeholder) */}

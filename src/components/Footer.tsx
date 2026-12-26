@@ -146,6 +146,9 @@ export function Footer() {
               <Link to="#" onClick={(e) => e.preventDefault()} className="text-xs text-text-hero-secondary hover:text-accent transition-colors">
                 RevOS Workflow
               </Link>
+              <Link to="/pricing" className="text-xs text-text-hero-secondary hover:text-accent transition-colors">
+                Pricing
+              </Link>
             </nav>
           </div>
 

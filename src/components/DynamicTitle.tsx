@@ -18,6 +18,9 @@ export function getPageTitle(pathname: string): string {
   }
 
   // 2. Product & RevOS Suite
+  if (path === '/pricing') {
+    return 'RevOS | Pricing';
+  }
   if (path === '/product/overview/revos') {
     return 'Platform Overview | RevOS';
   }

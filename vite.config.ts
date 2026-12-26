@@ -33,37 +33,8 @@ export default defineConfig(({ mode }) => {
         'lucide-react',
         '@supabase/supabase-js',
         'ogl',
-        'recharts',
-        'date-fns',
-        'dompurify',
         'clsx',
         'tailwind-merge',
-        'react-markdown',
-        'papaparse',
-        'pagedjs',
-        'react-textarea-autosize',
-        '@emailjs/browser',
-        'highlight.js',
-        'lowlight',
-        '@tiptap/react',
-        '@tiptap/starter-kit',
-        '@tiptap/extension-code-block-lowlight',
-        '@tiptap/extension-color',
-        '@tiptap/extension-font-family',
-        '@tiptap/extension-highlight',
-        '@tiptap/extension-image',
-        '@tiptap/extension-link',
-        '@tiptap/extension-placeholder',
-        '@tiptap/extension-table',
-        '@tiptap/extension-table-cell',
-        '@tiptap/extension-table-header',
-        '@tiptap/extension-table-row',
-        '@tiptap/extension-task-item',
-        '@tiptap/extension-task-list',
-        '@tiptap/extension-text-align',
-        '@tiptap/extension-text-style',
-        '@tiptap/extension-typography',
-        '@tiptap/extension-underline',
       ],
     },
     
@@ -79,13 +50,11 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (id.includes('node_modules')) {
-              // Heavy editor dependencies (TipTap, TinyMCE, lowlight syntax highlighting)
+              // Heavy editor dependencies (TipTap, lowlight syntax highlighting)
               if (
                 id.includes('@tiptap') || 
-                id.includes('@tinymce') || 
                 id.includes('lowlight') || 
-                id.includes('highlight.js') ||
-                id.includes('react-quill')
+                id.includes('highlight.js')
               ) {
                 return 'vendor-editor';
               }
@@ -132,6 +101,9 @@ export default defineConfig(({ mode }) => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
+      watch: {
+        ignored: ['**/.aistudio/**', '**/supabase/**', '**/tests/**'],
+      },
     },
   };
 });
