@@ -45,6 +45,7 @@ import { EntitlementAccessMatrixManager } from '../apps/revos/components/Entitle
 import { FeatureAccessMatrixManager } from '../apps/revos/components/FeatureAccessMatrixManager';
 import { FeatureEntitlementsSelector } from '../apps/revos/components/FeatureEntitlementsSelector';
 import { PricingManagementWorkspace } from '../apps/revos/components/pms/PricingManagementWorkspace';
+import { EntitlementMonitoringWorkspace } from '../apps/revos/monitoring/EntitlementMonitoringWorkspace';
 import {
   BackendAdminIdentity,
   CANONICAL_FEATURE_CATALOG,
@@ -1219,7 +1220,7 @@ export function RevOSConsole() {
                       }`}
                     >
                       <Sliders size={16} className="shrink-0" />
-                      <span className="flex-1 text-left truncate">Usage Monitoring</span>
+                      <span className="flex-1 text-left truncate">Entitlement Monitoring</span>
                       <ChevronRight size={14} className="ml-auto opacity-70 shrink-0" />
                     </button>
 
@@ -1228,14 +1229,13 @@ export function RevOSConsole() {
                       onClick={() => setActiveTab('compliance')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all ${
                         activeTab === 'compliance' 
-                          ? 'bg-accent text-black' 
-                          : 'text-text-secondary opacity-60 cursor-not-allowed hover:bg-transparent'
+                          ? 'bg-accent text-black shadow-md shadow-accent/20' 
+                          : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
                       }`}
-                      disabled
                     >
                       <Activity size={16} className="shrink-0" />
-                      <span className="flex-1 text-left truncate">GTM Compliance</span>
-                      <span className="text-[8px] tracking-wide bg-border px-1.5 py-0.5 rounded uppercase font-black shrink-0">Hold</span>
+                      <span className="flex-1 text-left truncate">Feature Monitoring</span>
+                      <ChevronRight size={14} className="ml-auto opacity-70 shrink-0" />
                     </button>
                   </nav>
                 </div>
@@ -1309,8 +1309,8 @@ export function RevOSConsole() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('licenses')}
-                    title="Usage Monitoring"
-                    aria-label="Usage Monitoring"
+                    title="Entitlement Monitoring"
+                    aria-label="Entitlement Monitoring"
                     className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
                       activeTab === 'licenses'
                         ? 'bg-accent text-black shadow-md shadow-accent/20'
@@ -1323,14 +1323,13 @@ export function RevOSConsole() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('compliance')}
-                    title="GTM Compliance (Hold)"
-                    aria-label="GTM Compliance (Hold)"
+                    title="Feature Monitoring"
+                    aria-label="Feature Monitoring"
                     className={`p-3 rounded-xl transition-all flex items-center justify-center lg:w-full ${
                       activeTab === 'compliance'
-                        ? 'bg-accent text-black'
-                        : 'text-text-secondary opacity-50 cursor-not-allowed hover:bg-transparent'
+                        ? 'bg-accent text-black shadow-md shadow-accent/20'
+                        : 'text-text-secondary hover:text-text-primary hover:bg-bg-primary'
                     }`}
-                    disabled
                   >
                     <Activity size={16} />
                   </button>
@@ -2153,22 +2152,26 @@ export function RevOSConsole() {
               />
             )}
 
-            {/* 4. USAGE MONITORING WORKSPACE (Placeholder) */}
+            {/* 4. ENTITLEMENT MONITORING WORKSPACE */}
             {activeTab === 'licenses' && (
-              <div className="p-8 sm:p-10 rounded-2xl border border-border bg-bg-surface shadow-sm text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-accent/10 border border-accent/25 text-accent flex items-center justify-center mx-auto">
-                  <Sliders size={22} />
-                </div>
-                <div className="space-y-1.5 max-w-md mx-auto">
-                  <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-bg-primary border border-border text-text-secondary">
-                    Placeholder
+              <EntitlementMonitoringWorkspace />
+            )}
+
+            {/* 5. FEATURE MONITORING WORKSPACE (PLACEHOLDER) */}
+            {activeTab === 'compliance' && (
+              <div className="rounded-2xl border border-border bg-bg-surface/60 p-8 sm:p-10">
+                <div className="flex flex-col items-center justify-center text-center max-w-md mx-auto py-12 space-y-4">
+                  <div className="w-12 h-12 rounded-xl border border-border bg-bg-primary flex items-center justify-center text-accent">
+                    <Activity size={22} />
                   </div>
-                  <h2 className="text-lg sm:text-xl font-black uppercase tracking-wider text-text-primary">
-                    Usage Monitoring
-                  </h2>
-                  <p className="text-xs text-text-secondary leading-relaxed">
-                    This workspace is reserved as a placeholder. Seat capacity and user entitlements are managed directly in User Role Management.
-                  </p>
+                  <div className="space-y-1.5">
+                    <h2 className="text-lg sm:text-xl font-black tracking-tight text-text-primary">
+                      Feature Monitoring
+                    </h2>
+                    <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
+                      This workspace is reserved for platform-wide feature adoption, usage telemetry, and governance monitoring. Modules will be configured here in an upcoming release.
+                    </p>
+                  </div>
                 </div>
               </div>
             )}

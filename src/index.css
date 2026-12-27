@@ -432,6 +432,7 @@
   scrollbar-color: var(--accent) var(--border-color);
 }
 .custom-scrollbar-horizontal::-webkit-scrollbar {
+  width: 6px;
   height: 6px;
 }
 .custom-scrollbar-horizontal::-webkit-scrollbar-track {
@@ -445,6 +446,9 @@
 }
 .custom-scrollbar-horizontal::-webkit-scrollbar-thumb:hover {
   background-color: var(--amber);
+}
+.custom-scrollbar-horizontal::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .custom-scrollbar-vertical {

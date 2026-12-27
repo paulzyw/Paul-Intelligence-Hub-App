@@ -151,8 +151,8 @@ test('Phase 5 RevOSApp & Console: Workspace Settings, OrgSwitcherBar, Entitlemen
   assert.doesNotMatch(consoleSrc, /ConsoleOrgLicensesPanel/);
   assert.match(consoleSrc, /activeTab === 'orgs' &&[\s\S]*?Placeholder/);
   assert.match(consoleSrc, /activeTab === 'licenses' &&[\s\S]*?Placeholder/);
-  // Compliance tab remains on Hold; Users & Entitlements remain intact
-  assert.match(consoleSrc, /title="GTM Compliance \(Hold\)"/);
+  // Feature Monitoring placeholder tab; Users & Entitlements remain intact
+  assert.match(consoleSrc, /title="Feature Monitoring"/);
   assert.match(consoleSrc, /AiCreditDefinitionSection/);
 });
 
