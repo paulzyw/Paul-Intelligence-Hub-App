@@ -46,6 +46,7 @@ import { FeatureAccessMatrixManager } from '../apps/revos/components/FeatureAcce
 import { FeatureEntitlementsSelector } from '../apps/revos/components/FeatureEntitlementsSelector';
 import { PricingManagementWorkspace } from '../apps/revos/components/pms/PricingManagementWorkspace';
 import { EntitlementMonitoringWorkspace } from '../apps/revos/monitoring/EntitlementMonitoringWorkspace';
+import { FeatureUsageMonitoringWorkspace } from '../apps/revos/monitoring/fuim/FeatureUsageMonitoringWorkspace';
 import {
   BackendAdminIdentity,
   CANONICAL_FEATURE_CATALOG,
@@ -2157,23 +2158,9 @@ export function RevOSConsole() {
               <EntitlementMonitoringWorkspace />
             )}
 
-            {/* 5. FEATURE MONITORING WORKSPACE (PLACEHOLDER) */}
+            {/* 5. FEATURE USAGE INTELLIGENCE & MONITORING WORKSPACE */}
             {activeTab === 'compliance' && (
-              <div className="rounded-2xl border border-border bg-bg-surface/60 p-8 sm:p-10">
-                <div className="flex flex-col items-center justify-center text-center max-w-md mx-auto py-12 space-y-4">
-                  <div className="w-12 h-12 rounded-xl border border-border bg-bg-primary flex items-center justify-center text-accent">
-                    <Activity size={22} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <h2 className="text-lg sm:text-xl font-black tracking-tight text-text-primary">
-                      Feature Monitoring
-                    </h2>
-                    <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
-                      This workspace is reserved for platform-wide feature adoption, usage telemetry, and governance monitoring. Modules will be configured here in an upcoming release.
-                    </p>
-                  </div>
-                </div>
-              </div>
+              <FeatureUsageMonitoringWorkspace />
             )}
 
           </main>

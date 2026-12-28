@@ -33,6 +33,7 @@ import {
   LeadCanvasColumnCounts,
 } from '../../services/authAdminService';
 import { LeadQuotaExceededModal } from './LeadQuotaExceededModal';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 
 export interface SQLQualificationResultData {
   qualification_summary: {
@@ -359,7 +360,16 @@ export const SQLQualificationResult: React.FC<SQLQualificationResultProps> = ({
         <FeatureGate featureId="LEAD-002" block>
           <div 
             className="p-6 flex items-center justify-between cursor-pointer hover:bg-bg-primary/30 transition-colors"
-            onClick={() => setIsAuditsExpanded(!isAuditsExpanded)}
+            onClick={() => {
+              if (!isAuditsExpanded) {
+                trackFeatureEvent({
+                  featureId: 'LEAD-002',
+                  eventType: 'VIEW',
+                  actionName: 'sql_signal_audits_view'
+                });
+              }
+              setIsAuditsExpanded(!isAuditsExpanded);
+            }}
           >
             <div>
               <div className="flex items-center gap-2 mb-1">

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FeatureGate } from '../../components/FeatureGate';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 import { 
   ShieldCheck, 
   ChevronDown, 
@@ -985,7 +986,16 @@ export const OpportunityQualificaitonResult: React.FC<OpportunityQualificaitonRe
         <FeatureGate featureId="LEAD-003" block>
           <div 
             className="p-6 flex items-center justify-between cursor-pointer hover:bg-bg-primary/30 transition-colors"
-            onClick={() => setIsAuditsExpanded(!isAuditsExpanded)}
+            onClick={() => {
+              if (!isAuditsExpanded) {
+                trackFeatureEvent({
+                  featureId: 'LEAD-003',
+                  eventType: 'VIEW',
+                  actionName: 'opportunity_signal_audits_view'
+                });
+              }
+              setIsAuditsExpanded(!isAuditsExpanded);
+            }}
           >
             <div>
               <div className="flex items-center gap-2 mb-1">

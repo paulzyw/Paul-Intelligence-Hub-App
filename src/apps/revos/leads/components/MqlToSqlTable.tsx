@@ -6,6 +6,7 @@ import { PromotionDataService } from '../services/promotionDataService';
 import { supabase } from '@/src/lib/supabase';
 import { Search, Download, Trash, Trash2, RefreshCw, ArrowLeft } from 'lucide-react';
 import { getScopedStorageItem, setScopedStorageItem, subscribeRevOSUserChange } from '../../utils/userIsolation';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 
 const MiniScorePieChart: React.FC<{ score: number; status?: string }> = ({ score, status }) => {
   const roundedScore = Math.round(score);
@@ -370,6 +371,12 @@ export const MqlToSqlTable: React.FC<MqlToSqlTableProps> = ({ leads, campaigns, 
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    trackFeatureEvent({
+      featureId: 'LEAD-000',
+      eventType: 'EXPORT',
+      actionName: 'mql_to_sql_roster_csv_export',
+      metadata: { row_count: visibleRows.length }
+    });
   };
 
   // Badge stylings

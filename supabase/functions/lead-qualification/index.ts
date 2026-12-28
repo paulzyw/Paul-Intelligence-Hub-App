@@ -135,6 +135,82 @@ const CANONICAL_ROLE_FEATURE_MATRIX: Record<string, Record<string, boolean>> = {
   }
 };
 
+const logFuimEvent = async (
+  adminSupabase: any,
+  params: {
+    userId?: string | null;
+    featureIdentifier: string;
+    eventType: 'ACCESS' | 'VIEW' | 'EXECUTE' | 'EXPORT' | 'DENIED';
+    sourceSurface?: 'backend_edge' | 'client_verified' | 'db_trigger';
+    executionStatus?: 'success' | 'denied' | 'failed';
+    denialReason?: string | null;
+    actionName?: string | null;
+    organizationId?: string | null;
+    traceId?: string | null;
+    resourceId?: string | null;
+    durationMs?: number | null;
+    aiCreditsUsed?: number | null;
+    metadata?: Record<string, unknown>;
+  }
+): Promise<void> => {
+  try {
+    if (!adminSupabase || !params?.featureIdentifier) return;
+    const cleanUid = String(params.userId || '').trim();
+    if (!cleanUid || cleanUid === 'workspace_default') return;
+
+    const cleanOrgId = String(params.organizationId || '').trim() || null;
+    const cleanFeature = String(params.featureIdentifier || '').trim();
+    const cleanType = params.eventType || 'EXECUTE';
+    const cleanStatus = params.executionStatus || (cleanType === 'DENIED' ? 'denied' : 'success');
+    const cleanDuration =
+      typeof params.durationMs === 'number' && Number.isFinite(params.durationMs)
+        ? Math.max(0, Math.round(params.durationMs))
+        : null;
+    const cleanCredits =
+      typeof params.aiCreditsUsed === 'number' && Number.isFinite(params.aiCreditsUsed)
+        ? Math.max(0, params.aiCreditsUsed)
+        : 0;
+
+    if (typeof adminSupabase.rpc === 'function') {
+      const { data, error } = await adminSupabase.rpc('record_fuim_feature_event', {
+        p_user_id: cleanUid,
+        p_feature_identifier: cleanFeature,
+        p_event_type: cleanType,
+        p_source_surface: params.sourceSurface || 'backend_edge',
+        p_execution_status: cleanStatus,
+        p_denial_reason: params.denialReason ? String(params.denialReason).slice(0, 500) : null,
+        p_action_name: String(params.actionName || 'unknown').slice(0, 120),
+        p_organization_id: cleanOrgId,
+        p_trace_id: params.traceId ? String(params.traceId).slice(0, 120) : null,
+        p_resource_id: params.resourceId ? String(params.resourceId).slice(0, 120) : null,
+        p_duration_ms: cleanDuration,
+        p_ai_credits_used: cleanCredits,
+        p_metadata: params.metadata ?? {}
+      });
+      if (!error && data?.recorded === true) return;
+    }
+
+    await adminSupabase.from('feature_usage_events').insert({
+      user_id: cleanUid,
+      organization_id: cleanOrgId,
+      feature_id: cleanFeature,
+      feature_key: cleanFeature,
+      event_type: cleanType,
+      source_surface: params.sourceSurface || 'backend_edge',
+      execution_status: cleanStatus,
+      denial_reason: params.denialReason ? String(params.denialReason).slice(0, 500) : null,
+      action_name: String(params.actionName || 'unknown').slice(0, 120),
+      trace_id: params.traceId ? String(params.traceId).slice(0, 120) : null,
+      resource_id: params.resourceId ? String(params.resourceId).slice(0, 120) : null,
+      duration_ms: cleanDuration,
+      ai_credits_used: cleanCredits,
+      metadata: params.metadata ?? {}
+    });
+  } catch {
+    // Non-blocking telemetry
+  }
+};
+
 const verifyRevosAuthorizationChain = async (
   supabase: any,
   userId: string | null | undefined,
@@ -146,6 +222,7 @@ const verifyRevosAuthorizationChain = async (
     return { authorized: true, status: 200 };
   }
   const cleanRequestedOrgId = String(organizationId || '').trim() || null;
+  const verdict = await (async (): Promise<{ authorized: boolean; status: number; code?: string; error?: string; orgId?: string | null }> => {
   const cleanKey = String(featureKey || '').trim().toLowerCase();
   const strippedKey = cleanKey.replace(/^feature\./, '');
   const catItem = CANONICAL_CATALOG_LOOKUP.get(cleanKey) || CANONICAL_CATALOG_LOOKUP.get(strippedKey) || null;
@@ -408,6 +485,21 @@ const verifyRevosAuthorizationChain = async (
   }
 
   return { authorized: true, status: 200 };
+  })();
+  if (!verdict.authorized) {
+    void logFuimEvent(supabase, {
+      userId: uid,
+      featureIdentifier: featureKey,
+      eventType: 'DENIED',
+      sourceSurface: 'backend_edge',
+      executionStatus: 'denied',
+      denialReason: verdict.error || verdict.code || 'Authorization denied',
+      actionName: 'verify_revos_authorization',
+      organizationId: cleanRequestedOrgId,
+      metadata: { code: verdict.code || 'FORBIDDEN', status: verdict.status }
+    });
+  }
+  return verdict;
 };
 
 const requireAuthenticatedUser = async (
@@ -1633,6 +1725,15 @@ serve(async (req: Request) => {
     return new Response('ok', { headers: corsHeaders });
   }
 
+  const reqStartMs = Date.now();
+  let telemetrySupabase: any = null;
+  let telemetryUserId: string | null = null;
+  let telemetryOrgId: string | null = null;
+  let telemetryFeatureId = 'LEAD-000';
+  let telemetryEventType: 'EXECUTE' | 'EXPORT' = 'EXECUTE';
+  let telemetryAction = 'unknown';
+  let telemetryResourceId: string | null = null;
+
   try {
     const body = await req.json();
     const { action } = body;
@@ -1642,6 +1743,7 @@ serve(async (req: Request) => {
     const supabaseKey = getEnv('SUPABASE_SERVICE_ROLE_KEY') || getEnv('SUPABASE_ANON_KEY');
     if (!supabaseUrl || !supabaseKey) throw new Error('Supabase credentials not configured.');
     const supabase = createClient(supabaseUrl, supabaseKey);
+    telemetrySupabase = supabase;
 
     const authCheck = await requireAuthenticatedUser(req, supabase, requestedOrgId);
     if (!authCheck.authorized) {
@@ -1655,6 +1757,24 @@ serve(async (req: Request) => {
       ? (String(body?.actor_user_id || '').trim() || null)
       : authCheck.userId;
     const resolvedOrgId = authCheck.orgId ?? requestedOrgId;
+
+    const LEAD_EXEC_FEATURE_MAP: Record<string, string> = {
+      'generate-qualification-intelligence': 'LEAD-004',
+      'execute-sql-reasoning': 'LEAD-002',
+      'generate-sql-suggested-answers': 'LEAD-002',
+      'retrieve-sql-assessment-result': 'LEAD-002',
+      'execute-opportunity-reasoning': 'LEAD-003',
+      'generate-opportunity-suggested-answers': 'LEAD-003',
+      'retrieve-opportunity-qualification-result': 'LEAD-003',
+      'promote-sql-to-opportunity': 'LEAD-003',
+      'generate-sales-handover': 'LEAD-003'
+    };
+    telemetryAction = String(action || 'unknown').trim() || 'unknown';
+    telemetryFeatureId = LEAD_EXEC_FEATURE_MAP[telemetryAction] || 'LEAD-000';
+    telemetryEventType = telemetryAction === 'export-lead-archive' ? 'EXPORT' : 'EXECUTE';
+    telemetryUserId = callerUserId ?? null;
+    telemetryOrgId = resolvedOrgId;
+    telemetryResourceId = String(body?.leadId || body?.opportunity_id || body?.session_id || body?.assessment_id || '').trim() || null;
 
     const LEAD_ACTION_FEATURE_MAP: Record<string, string> = {
       'generate-qualification-intelligence': 'LEAD-004'
@@ -1671,6 +1791,7 @@ serve(async (req: Request) => {
       }
     }
 
+    const actionResponse = await (async (): Promise<Response> => {
     // ---------------------------------------------------------
     // LEAD QUALIFICATION MASTER ARCHIVE EXPORT / IMPORT / REMOVE
     // ---------------------------------------------------------
@@ -5129,12 +5250,70 @@ Produce an evidence-based executive synthesis adhering strictly to the JSON sche
     return new Response(JSON.stringify(savedResult || result), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
+    })();
+
+    if (telemetryUserId && actionResponse.status >= 200 && actionResponse.status < 300) {
+      void logFuimEvent(telemetrySupabase, {
+        userId: telemetryUserId,
+        featureIdentifier: telemetryFeatureId,
+        eventType: telemetryEventType,
+        sourceSurface: 'backend_edge',
+        executionStatus: 'success',
+        actionName: telemetryAction,
+        organizationId: telemetryOrgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
+    } else if (telemetryUserId && (actionResponse.status === 403 || actionResponse.status === 429)) {
+      void logFuimEvent(telemetrySupabase, {
+        userId: telemetryUserId,
+        featureIdentifier: telemetryFeatureId,
+        eventType: 'DENIED',
+        sourceSurface: 'backend_edge',
+        executionStatus: 'denied',
+        denialReason: `HTTP ${actionResponse.status} on ${telemetryAction}`,
+        actionName: telemetryAction,
+        organizationId: telemetryOrgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
+    }
+
+    return actionResponse;
 
   } catch (error: any) {
     if (error?.isQuotaOrLicenseBlock) {
+      if (telemetryUserId) {
+        void logFuimEvent(telemetrySupabase, {
+          userId: telemetryUserId,
+          featureIdentifier: telemetryFeatureId,
+          eventType: 'DENIED',
+          sourceSurface: 'backend_edge',
+          executionStatus: 'denied',
+          denialReason: error?.quotaPayload?.error || error?.message || 'Quota or license block',
+          actionName: telemetryAction,
+          organizationId: telemetryOrgId,
+          resourceId: telemetryResourceId,
+          durationMs: Date.now() - reqStartMs
+        });
+      }
       return new Response(JSON.stringify(error.quotaPayload || { error: error.message }), {
         status: error.httpStatus || 429,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
+    if (telemetryUserId) {
+      void logFuimEvent(telemetrySupabase, {
+        userId: telemetryUserId,
+        featureIdentifier: telemetryFeatureId,
+        eventType: telemetryEventType,
+        sourceSurface: 'backend_edge',
+        executionStatus: 'failed',
+        denialReason: error?.message ? String(error.message).slice(0, 500) : 'Execution error',
+        actionName: telemetryAction,
+        organizationId: telemetryOrgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
       });
     }
     console.error(error);

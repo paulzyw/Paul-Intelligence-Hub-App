@@ -46,6 +46,7 @@ import {
   LeadCanvasColumnCounts,
 } from '../../services/authAdminService';
 import { LeadQuotaExceededModal } from './LeadQuotaExceededModal';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 
 interface MQL_QualificationResultProps {
   result: MQLQualificationResult;
@@ -548,7 +549,17 @@ export const MQL_QualificationResult: React.FC<MQL_QualificationResultProps> = (
             <FeatureGate featureId="LEAD-001">
               <button
                 type="button"
-                onClick={() => setAuditExpanded(!auditExpanded)}
+                onClick={() => {
+                  if (!auditExpanded) {
+                    trackFeatureEvent({
+                      featureId: 'LEAD-001',
+                      eventType: 'VIEW',
+                      actionName: 'mql_signal_audits_view',
+                      resourceId: result?.lead_id || null
+                    });
+                  }
+                  setAuditExpanded(!auditExpanded);
+                }}
                 className="px-3.5 py-2 hover:bg-bg-primary border border-border text-text-secondary hover:text-text-primary rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors flex items-center gap-1.5 shrink-0 select-none font-sans"
               >
                 {auditExpanded ? (

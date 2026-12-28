@@ -14,6 +14,7 @@ import {
   X
 } from 'lucide-react';
 import { checkRevosQuantityQuotaBackend } from '../../services/authAdminService';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 import type { GTMOSProject } from '../types';
 import {
   buildGTMOSArchiveBundle,
@@ -129,6 +130,12 @@ export const GTMOSExportArchiveModal: React.FC<ExportModalProps> = ({
       const bundle = await buildGTMOSArchiveBundle(selectedProjects);
       const filename = buildGTMOSArchiveFilename(selectedProjects);
       triggerGTMOSArchiveDownload(bundle, filename);
+      trackFeatureEvent({
+        featureId: 'GTMOS-000',
+        eventType: 'EXPORT',
+        actionName: 'gtmos_archive_export',
+        metadata: { count: selectedProjects.length }
+      });
       setSuccessMsg(
         `Exported ${selectedProjects.length} campaign${selectedProjects.length === 1 ? '' : 's'} to ${filename}.`
       );

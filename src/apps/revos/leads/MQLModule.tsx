@@ -28,6 +28,7 @@ import { useRevOS } from '../context/RevOSContext';
 import { LeadQuotaExceededModal } from './components/LeadQuotaExceededModal';
 import { LeadExportArchiveModal, LeadImportArchiveModal } from './components/LeadArchiveModal';
 import { fetchLeadCanvasColumnCountsBackend, LeadCanvasColumnCounts } from '../services/authAdminService';
+import { trackFeatureEvent } from '../services/fuimTelemetryService';
 import { Plus, FolderOpen, Cpu, Users, Settings, PlusCircle, ArrowLeft, Bot, Sparkles, Activity, Check, ChevronDown, ChevronUp, Trash, Trash2, Download, Upload, RefreshCw, AlertTriangle, Target, CheckCircle2, Lock } from 'lucide-react';
 
 const MiniScorePieChart: React.FC<{ score: number; status?: string }> = ({ score, status }) => {
@@ -111,6 +112,14 @@ export const MQLModule: React.FC = () => {
   // High-level horizontal navigation: 'campaign' | 'lead_canvas' | 'lead' | 'dashboard' | 'sql_qualification' | 'opportunity_qualification'
   const [activeTab, setActiveTab] = useState<'campaign' | 'lead_canvas' | 'lead' | 'dashboard' | 'sql_qualification' | 'opportunity_qualification'>('campaign');
   const [returnTab, setReturnTab] = useState<'dashboard' | 'lead_canvas' | 'campaign' | null>(null);
+
+  useEffect(() => {
+    trackFeatureEvent({
+      featureId: 'LEAD-000',
+      eventType: 'VIEW',
+      actionName: `lead_tab_${activeTab}_view`
+    });
+  }, [activeTab]);
 
   // Campaign qualification results for the Lead Dashboard
   const [campaignQualResults, setCampaignQualResults] = useState<MQLQualificationResult[]>([]);
@@ -1085,6 +1094,12 @@ export const MQLModule: React.FC = () => {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        trackFeatureEvent({
+          featureId: 'LEAD-000',
+          eventType: 'EXPORT',
+          actionName: 'mql_leads_csv_export',
+          metadata: { row_count: leadsToExport.length }
+        });
       };
 
       const handleDeleteSelected = () => {

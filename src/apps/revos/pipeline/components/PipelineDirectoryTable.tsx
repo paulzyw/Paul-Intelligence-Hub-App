@@ -9,6 +9,7 @@ import {
   setScopedStorageItem,
   subscribeRevOSUserChange
 } from '../../utils/userIsolation';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 
 const MiniScorePieChart: React.FC<{ score: number; status?: string }> = ({ score, status }) => {
   const roundedScore = Math.round(score);
@@ -359,6 +360,12 @@ export const PipelineDirectoryTable: React.FC<PipelineDirectoryTableProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+    trackFeatureEvent({
+      featureId: 'PIPE-000',
+      eventType: 'EXPORT',
+      actionName: 'pipeline_directory_csv_export',
+      metadata: { row_count: visibleRows.length }
+    });
   };
 
   const getWinningPossibilityBadge = (label: string, assessed: boolean) => {

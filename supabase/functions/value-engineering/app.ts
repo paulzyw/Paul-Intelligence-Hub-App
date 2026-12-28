@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { GoogleGenAI, Type } from "npm:@google/genai";
 import { getVEConfigurationService } from "../_shared/ve-config/index.ts";
+import { logFuimEvent } from "../_shared/fuim-logger.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1668,6 +1669,16 @@ const verifyUserAndAuthorization = async (
   });
 
   if (authErr) {
+    void logFuimEvent(adminClient, {
+      userId: userData.user.id,
+      featureIdentifier: "T-VE-000",
+      eventType: "DENIED",
+      sourceSurface: "backend_edge",
+      executionStatus: "denied",
+      denialReason: `Authorization verification failed: ${authErr.message}`,
+      actionName: "verify_revos_authorization",
+      organizationId: cleanRequestedOrgId
+    });
     throw new VEAppError("VE_ACCESS_DENIED", 403, `Authorization verification failed: ${authErr.message}`);
   }
 
@@ -1675,6 +1686,17 @@ const verifyUserAndAuthorization = async (
     const rawCode = String(verdict?.code || "FORBIDDEN");
     const status = Number(verdict?.http_status || 403);
     const msg = String(verdict?.message || "Access denied for Value Engineering.");
+    void logFuimEvent(adminClient, {
+      userId: userData.user.id,
+      featureIdentifier: "T-VE-000",
+      eventType: "DENIED",
+      sourceSurface: "backend_edge",
+      executionStatus: "denied",
+      denialReason: msg,
+      actionName: "verify_revos_authorization",
+      organizationId: cleanRequestedOrgId,
+      metadata: { auth_code: rawCode, status }
+    });
     const code: VEErrorCode =
       rawCode.includes("FEATURE") || rawCode.includes("ENTITLEMENT") || rawCode.includes("ENGINE")
         ? "VE_FEATURE_NOT_ENTITLED"
@@ -12128,12 +12150,17 @@ serve(async (req: Request) => {
       return handleHealth(veConfig, requestId);
     }
 
+    const reqStartMs = Date.now();
     const authHeader = req.headers.get("Authorization") || "";
     const { adminClient, userClient } = getServiceAndUserClients(authHeader);
     const requestedOrgId = cleanString(body?.organization_id || body?.org_id) || null;
     const authCtx = await verifyUserAndAuthorization(adminClient, authHeader, requestedOrgId);
+    const telemetryResourceId =
+      cleanString(body?.ve_project_id || body?.business_case_id || body?.workshop_id || body?.opportunity_id) || null;
 
-    const response = await (async (): Promise<Response> => {
+    let response: Response;
+    try {
+      response = await (async (): Promise<Response> => {
       switch (action) {
         case "get_configurations":
           return handleGetConfigurations(veConfig, requestId);
@@ -12316,13 +12343,57 @@ serve(async (req: Request) => {
         default:
           return errResponse("VE_VALIDATION_ERROR", 400, `Unsupported Value Engineering action: '${action}'.`, requestId);
       }
-    })();
+      })();
+    } catch (execErr: any) {
+      const errMsg = execErr?.message || String(execErr);
+      const isQuotaErr = execErr instanceof VEAppError && execErr.httpStatus === 429;
+      void logFuimEvent(adminClient, {
+        userId: authCtx.user.id,
+        featureIdentifier: "T-VE-000",
+        eventType: isQuotaErr ? "DENIED" : action === "export_projects_archive" ? "EXPORT" : "EXECUTE",
+        sourceSurface: "backend_edge",
+        executionStatus: isQuotaErr ? "denied" : "failed",
+        denialReason: String(errMsg).slice(0, 500),
+        actionName: action,
+        organizationId: authCtx.orgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
+      throw execErr;
+    }
 
     if (response.status >= 200 && response.status < 300 && VE_PROJECT_TOUCH_ACTIONS.has(action)) {
       const targetProjectId = cleanString(body?.ve_project_id);
       if (targetProjectId) {
         await touchProjectUpdatedAt(adminClient, authCtx, targetProjectId);
       }
+    }
+
+    if (response.status >= 200 && response.status < 300) {
+      void logFuimEvent(adminClient, {
+        userId: authCtx.user.id,
+        featureIdentifier: "T-VE-000",
+        eventType: action === "export_projects_archive" ? "EXPORT" : "EXECUTE",
+        sourceSurface: "backend_edge",
+        executionStatus: "success",
+        actionName: action,
+        organizationId: authCtx.orgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
+    } else if (response.status === 403 || response.status === 429) {
+      void logFuimEvent(adminClient, {
+        userId: authCtx.user.id,
+        featureIdentifier: "T-VE-000",
+        eventType: "DENIED",
+        sourceSurface: "backend_edge",
+        executionStatus: "denied",
+        denialReason: `HTTP ${response.status} on ${action}`,
+        actionName: action,
+        organizationId: authCtx.orgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
     }
 
     return response;

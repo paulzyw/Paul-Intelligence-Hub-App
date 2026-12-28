@@ -82,6 +82,7 @@ import {
   materializeImportedGTMOSProjects
 } from './services/gtmosArchiveService';
 import ReactMarkdown from 'react-markdown';
+import { trackFeatureEvent } from '../services/fuimTelemetryService';
 
 import TextareaAutosize from 'react-textarea-autosize';
 
@@ -2171,6 +2172,58 @@ export function GTMOSModule() {
   const simStepAccess = useFeatureAccess('GTMOS-011');
   const execDashStepAccess = useFeatureAccess('GTMOS-013');
   const reportStepAccess = useFeatureAccess('GTMOS-014');
+
+  useEffect(() => {
+    if (!hasProjects || !currentProjectId) return;
+    if (activeStep === 14) {
+      if (simStepAccess.isAllowed) {
+        trackFeatureEvent({
+          featureId: 'GTMOS-011',
+          eventType: 'VIEW',
+          actionName: 'gtm_simulation_view',
+          resourceId: currentProjectId
+        });
+      }
+      return;
+    }
+    if (activeStep === 21) {
+      if (execDashStepAccess.isAllowed) {
+        trackFeatureEvent({
+          featureId: 'GTMOS-013',
+          eventType: 'VIEW',
+          actionName: 'executive_dashboard_view',
+          resourceId: currentProjectId
+        });
+      }
+      return;
+    }
+    if (activeStep === 22) {
+      if (reportStepAccess.isAllowed) {
+        trackFeatureEvent({
+          featureId: 'GTMOS-014',
+          eventType: 'VIEW',
+          actionName: 'gtm_report_view',
+          resourceId: currentProjectId
+        });
+      }
+      return;
+    }
+    if (activeStep >= 11 && activeStep <= 20) {
+      trackFeatureEvent({
+        featureId: 'GTMOS-000',
+        eventType: 'VIEW',
+        actionName: `gtmos_step_${activeStep}_view`,
+        resourceId: currentProjectId
+      });
+    }
+  }, [
+    hasProjects,
+    currentProjectId,
+    activeStep,
+    simStepAccess.isAllowed,
+    execDashStepAccess.isAllowed,
+    reportStepAccess.isAllowed
+  ]);
 
   return (
     <div ref={topRef} className="flex flex-col min-h-screen bg-bg-primary text-text-primary px-4 sm:px-6 md:px-8 py-6 max-w-7xl mx-auto space-y-6">

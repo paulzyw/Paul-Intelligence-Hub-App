@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, Printer, Check } from 'lucide-react';
 import { GTMOSProject } from '../types';
 import { GTMReportPrintLayout } from './GTMReportPrintLayout';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 
 interface Props {
   project: GTMOSProject;
@@ -47,6 +48,12 @@ export const GTMReportReviewModal: React.FC<Props> = ({ project, onClose }) => {
 
   const handlePrint = () => {
     try {
+      trackFeatureEvent({
+        featureId: 'GTMOS-014',
+        eventType: 'EXPORT',
+        actionName: 'gtm_report_print_export',
+        resourceId: project?.id || null
+      });
       window.print();
     } catch (e) {
       console.error("Print failed:", e);

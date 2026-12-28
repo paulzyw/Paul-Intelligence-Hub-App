@@ -7,6 +7,7 @@ import { OpportunityDataService } from '../services/opportunityDataService';
 import { SQLDataService } from '../services/sqlDataService';
 import { Search, Download, Trash, Trash2, RefreshCw, ArrowLeft } from 'lucide-react';
 import { getScopedStorageItem, setScopedStorageItem, subscribeRevOSUserChange } from '../../utils/userIsolation';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 
 const MiniScorePieChart: React.FC<{ score: number; status?: string }> = ({ score, status }) => {
   const roundedScore = Math.round(score);
@@ -495,6 +496,12 @@ export const SqlToOpportunityTable: React.FC<SqlToOpportunityTableProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    trackFeatureEvent({
+      featureId: 'LEAD-000',
+      eventType: 'EXPORT',
+      actionName: 'sql_to_opportunity_roster_csv_export',
+      metadata: { row_count: visibleRows.length }
+    });
   };
 
   const getOpportunityStatusBadge = (status: string) => {

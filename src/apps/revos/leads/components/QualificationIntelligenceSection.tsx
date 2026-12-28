@@ -29,7 +29,8 @@ import {
 } from '../services/qualificationIntelligenceService';
 import { SQLDataService } from '../services/sqlDataService';
 import { OpportunityDataService } from '../services/opportunityDataService';
-import { FeatureGate } from '../../components/FeatureGate';
+import { FeatureGate, useFeatureAccess } from '../../components/FeatureGate';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 
 interface QualificationIntelligenceSectionProps {
   campaigns: MQLCampaign[];
@@ -59,6 +60,17 @@ export const QualificationIntelligenceSection: React.FC<QualificationIntelligenc
   const [error, setError] = useState<string | null>(null);
   const [savedRecord, setSavedRecord] = useState<SavedQualificationInsightsRecord | null>(null);
   const [initialLoaded, setInitialLoaded] = useState(false);
+  const { isAllowed: leadIntelAllowed } = useFeatureAccess('LEAD-004');
+
+  useEffect(() => {
+    if (!leadIntelAllowed) return;
+    trackFeatureEvent({
+      featureId: 'LEAD-004',
+      eventType: 'VIEW',
+      actionName: 'qualification_intelligence_view',
+      resourceId: selectedCampaignId || 'all'
+    });
+  }, [leadIntelAllowed, selectedCampaignId]);
 
   // Active Scope definition based on Master Filter
   const currentScope: AnalysisScope = {

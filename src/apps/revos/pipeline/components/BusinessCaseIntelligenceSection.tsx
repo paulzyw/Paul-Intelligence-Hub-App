@@ -8,6 +8,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { useFeatureAccess } from '../../components/FeatureGate';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 import {
   BciCustomerIdentity,
   BciIntegrationRecord,
@@ -51,6 +52,16 @@ export const BusinessCaseIntelligenceSection: React.FC<BusinessCaseIntelligenceS
 
   const [expanded, setExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<BciSectionTab>('link_setup');
+
+  useEffect(() => {
+    if (!expanded || !featureAllowed || !pipelineId) return;
+    trackFeatureEvent({
+      featureId: 'PIPE-006',
+      eventType: 'VIEW',
+      actionName: `pipeline_bci_${activeTab}_view`,
+      resourceId: pipelineId
+    });
+  }, [expanded, featureAllowed, activeTab, pipelineId]);
 
   const [loadingIntegration, setLoadingIntegration] = useState(false);
   const [loadingDiscovery, setLoadingDiscovery] = useState(false);

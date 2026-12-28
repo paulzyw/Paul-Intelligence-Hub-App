@@ -29,6 +29,7 @@ import {
   VE_EXEC_AUDIENCE_OPTIONS,
   valueEngineeringService
 } from '../services/valueEngineeringService';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 import type {
   VEBusinessCaseRecord,
   VEBusinessCaseStatus,
@@ -396,6 +397,16 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '') || 'business-case';
       pdf.save(`${safeSlug}-v${activeCase?.current_version ?? 1}.pdf`);
+      trackFeatureEvent({
+        featureId: 'T-VE-000',
+        eventType: 'EXPORT',
+        actionName: 've_business_case_pdf_export',
+        resourceId: activeCase?.id || project.id,
+        metadata: {
+          version: activeCase?.current_version ?? 1,
+          pages: pageElements.length
+        }
+      });
       onNotice(`Downloaded ${pageElements.length}-page Business Case PDF.`);
     } catch (err: any) {
       console.error('PDF export failed:', err);
@@ -408,6 +419,15 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
 
   const handlePrintPdfStudio = () => {
     try {
+      trackFeatureEvent({
+        featureId: 'T-VE-000',
+        eventType: 'EXPORT',
+        actionName: 've_business_case_print_export',
+        resourceId: activeCase?.id || project.id,
+        metadata: {
+          version: activeCase?.current_version ?? 1
+        }
+      });
       window.print();
     } catch (err) {
       console.error('Print failed:', err);
@@ -1285,6 +1305,15 @@ export const VEBusinessCaseSynthesisView: React.FC<VEBusinessCaseSynthesisViewPr
     a.download = `${project.project_name.replace(/\s+/g, '_')}_Business_Case_v${activeCase?.current_version ?? 1}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    trackFeatureEvent({
+      featureId: 'T-VE-000',
+      eventType: 'EXPORT',
+      actionName: 've_business_case_json_export',
+      resourceId: activeCase?.id || project.id,
+      metadata: {
+        version: activeCase?.current_version ?? 1
+      }
+    });
   };
 
   const handleToggleStep13 = async () => {

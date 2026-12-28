@@ -44,21 +44,27 @@ const MONTH_NAMES = [
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
-interface MonitoringDateRangePickerProps {
-  dateRange: MonitoringDateRange;
+export type SharedDateRangePreset = MonitoringDateRange | 'today' | '1d';
+
+interface MonitoringDateRangePickerProps<T extends string = MonitoringDateRange> {
+  dateRange: T;
   startDate: string;
   endDate: string;
-  onSelectPreset: (nextRange: MonitoringDateRange) => void;
+  onSelectPreset: (nextRange: T) => void;
   onApplyCustomRange: (startDate: string, endDate: string) => void;
+  allowTodayPreset?: boolean;
+  align?: 'left' | 'right';
 }
 
-export const MonitoringDateRangePicker: React.FC<MonitoringDateRangePickerProps> = ({
+export function MonitoringDateRangePicker<T extends string = MonitoringDateRange>({
   dateRange,
   startDate,
   endDate,
   onSelectPreset,
-  onApplyCustomRange
-}) => {
+  onApplyCustomRange,
+  allowTodayPreset = false,
+  align = 'right'
+}: MonitoringDateRangePickerProps<T>) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [draftStart, setDraftStart] = useState(startDate);
   const [draftEnd, setDraftEnd] = useState(endDate);
@@ -159,7 +165,7 @@ export const MonitoringDateRangePicker: React.FC<MonitoringDateRangePickerProps>
       <select
         value={dateRange}
         onChange={(e) => {
-          const val = e.target.value as MonitoringDateRange;
+          const val = e.target.value as T;
           onSelectPreset(val);
           if (val === 'custom') {
             openPopover();
@@ -170,6 +176,7 @@ export const MonitoringDateRangePicker: React.FC<MonitoringDateRangePickerProps>
         aria-label="Observation Date Range"
         className="rounded-lg border border-border bg-bg-primary px-3 py-1.5 text-xs text-text-primary focus:outline-none focus:border-accent"
       >
+        {allowTodayPreset && <option value="today">Today (PT)</option>}
         <option value="7d">Last 7 Days (PT)</option>
         <option value="30d">Last 30 Days (PT)</option>
         <option value="90d">Last 90 Days (PT)</option>
@@ -199,7 +206,7 @@ export const MonitoringDateRangePicker: React.FC<MonitoringDateRangePickerProps>
         <div
           role="dialog"
           aria-label="Custom PT Date Range Calendar"
-          className="absolute right-0 top-full mt-2 z-50 w-[316px] sm:w-[336px] rounded-xl border border-border bg-bg-surface shadow-2xl p-4 space-y-3"
+          className={`absolute ${align === 'left' ? 'left-0' : 'right-0'} top-full mt-2 z-50 w-[316px] sm:w-[336px] rounded-xl border border-border bg-bg-surface shadow-2xl p-4 space-y-3`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-text-primary">Custom Date Range (PT)</span>

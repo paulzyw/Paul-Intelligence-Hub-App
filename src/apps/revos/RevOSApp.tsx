@@ -24,6 +24,7 @@ import { GeminiQuotaNoticeToast } from './components/GeminiQuotaNoticeToast';
 import { OrgSwitcherBar } from './components/OrgSwitcherBar';
 import { FloatingUsageMonitor } from './dashboard/components/FloatingUsageMonitor';
 import { FeatureGate, useFeatureAccess } from './components/FeatureGate';
+import { trackFeatureEvent } from './services/fuimTelemetryService';
 
 function lazyWithRetry<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
@@ -162,6 +163,49 @@ function RevOSContent() {
     profile?.role === 'revos_admin' ||
     adminPanelAccess.isAllowed ||
     consoleAccess.isAllowed;
+
+  useEffect(() => {
+    if (isLoading || error || !profile?.id) return;
+    const p = location.pathname.toLowerCase();
+    let mountedFeatureId: string | null = null;
+    if (p.includes('/product/revos/gtmos')) {
+      mountedFeatureId = engineEntitlements.gtmos !== false ? 'GTMOS-000' : null;
+    } else if (p.includes('/product/revos/leads')) {
+      mountedFeatureId = engineEntitlements.lead_qualification !== false ? 'LEAD-000' : null;
+    } else if (p.includes('/product/revos/pipeline')) {
+      mountedFeatureId = engineEntitlements.pipeline_assessment !== false ? 'PIPE-000' : null;
+    } else if (p.includes('/product/revos/revenue-intelligence')) {
+      mountedFeatureId =
+        engineEntitlements.revenue_intelligence !== false && revIntelAccess.isAllowed ? 'REV-000' : null;
+    } else if (p.includes('/product/revos/value-engineering')) {
+      mountedFeatureId = engineEntitlements.value_engineering !== false ? 'T-VE-000' : null;
+    } else if (p.includes('/product/revos/console')) {
+      mountedFeatureId =
+        consoleAccess.isAllowed || profile?.role === 'super_admin' ? 'PA-002' : null;
+    }
+
+    if (mountedFeatureId) {
+      trackFeatureEvent({
+        featureId: mountedFeatureId,
+        eventType: 'ACCESS',
+        actionName: 'engine_route_mount',
+        metadata: { route: location.pathname }
+      });
+    }
+  }, [
+    location.pathname,
+    isLoading,
+    error,
+    profile?.id,
+    profile?.role,
+    engineEntitlements.gtmos,
+    engineEntitlements.lead_qualification,
+    engineEntitlements.pipeline_assessment,
+    engineEntitlements.revenue_intelligence,
+    engineEntitlements.value_engineering,
+    revIntelAccess.isAllowed,
+    consoleAccess.isAllowed
+  ]);
 
   if (isLoading) {
     return (

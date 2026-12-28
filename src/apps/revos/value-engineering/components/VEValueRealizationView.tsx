@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 import {
   Activity,
   AlertTriangle,
@@ -357,6 +358,13 @@ export const VEValueRealizationView: React.FC<VEValueRealizationViewProps> = ({
     a.download = `${project.project_name.replace(/\s+/g, '_')}_Value_Realization.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    trackFeatureEvent({
+      featureId: 'T-VE-000',
+      eventType: 'EXPORT',
+      actionName: 've_value_realization_csv_export',
+      resourceId: project.id,
+      metadata: { row_count: measurements.length }
+    });
   };
 
   const handleToggleStep14 = async () => {

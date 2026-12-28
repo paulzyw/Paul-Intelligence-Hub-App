@@ -6,6 +6,7 @@ import {
   CANONICAL_FEATURE_CATALOG,
   CANONICAL_ROLE_FEATURE_MATRIX
 } from '../services/authAdminService';
+import { trackFeatureEvent } from '../services/fuimTelemetryService';
 
 const ROLE_LABELS: Record<string, string> = {
   free_user: 'Free User',
@@ -97,7 +98,7 @@ export const FeatureGate: React.FC<FeatureGateProps> = ({
   asInline = false,
   block = false
 }) => {
-  const { isAllowed, tooltipMessage } = useFeatureAccess(featureId);
+  const { isAllowed, tooltipMessage, featureId: resolvedFeatureId } = useFeatureAccess(featureId);
   const [showTooltip, setShowTooltip] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number; placeBelow: boolean }>({
     top: 0,
@@ -147,6 +148,12 @@ export const FeatureGate: React.FC<FeatureGateProps> = ({
     e.stopPropagation();
     updateCoords();
     setShowTooltip(true);
+    trackFeatureEvent({
+      featureId: resolvedFeatureId || featureId,
+      eventType: 'DENIED',
+      actionName: 'feature_gate_blocked_click',
+      denialReason: tooltipMessage
+    });
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     hideTimerRef.current = window.setTimeout(() => {
       setShowTooltip(false);

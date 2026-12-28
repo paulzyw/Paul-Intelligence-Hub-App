@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { FeatureGate } from '../../components/FeatureGate';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 import {
   ShieldCheck,
   ChevronDown,
@@ -1650,7 +1651,17 @@ export const PADFDimensionHealthView: React.FC<PADFDimensionHealthViewProps> = (
         <FeatureGate featureId="PIPE-004" block>
           <div
             className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer hover:bg-bg-primary/30 transition-colors"
-            onClick={() => setIsAuditsExpanded((prev) => !prev)}
+            onClick={() => {
+              if (!isAuditsExpanded) {
+                trackFeatureEvent({
+                  featureId: 'PIPE-004',
+                  eventType: 'VIEW',
+                  actionName: 'padf_signal_audits_view',
+                  resourceId: opportunity?.pipeline_id || null
+                });
+              }
+              setIsAuditsExpanded((prev) => !prev);
+            }}
           >
             <div>
               <div className="flex items-center gap-2 mb-1">

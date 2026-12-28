@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { GTMOSProject } from './types';
 import { supabase } from '../../../lib/supabase';
 import { getActiveRevOSOrganizationId } from '../utils/userIsolation';
-import { FeatureGate } from '../components/FeatureGate';
+import { FeatureGate, useFeatureAccess } from '../components/FeatureGate';
+import { trackFeatureEvent } from '../services/fuimTelemetryService';
 import {
   Sparkles,
   Bot,
@@ -93,6 +94,7 @@ export const GTMSimulationEngine: React.FC<GTMSimulationEngineProps> = ({
   syncWithCloud
 }) => {
   const [showGuide, setShowGuide] = useState<boolean>(true);
+  const { isAllowed: advisorAllowed } = useFeatureAccess('GTMOS-012');
   
   // Dynamically derive synced data reactively from onboarding input and revenue decomposition
   const syncedData = useMemo(() => {
@@ -521,6 +523,16 @@ export const GTMSimulationEngine: React.FC<GTMSimulationEngineProps> = ({
   const [aiRecommend, setAiRecommend] = useState<AIRecommendData | null>(null);
   const [isGeneratingAI, setIsGeneratingAI] = useState<boolean>(false);
   const [aiSuccessMsg, setAiSuccessMsg] = useState<string>('');
+
+  useEffect(() => {
+    if (!advisorAllowed || !aiRecommend) return;
+    trackFeatureEvent({
+      featureId: 'GTMOS-012',
+      eventType: 'VIEW',
+      actionName: 'gtm_ai_advisor_view',
+      resourceId: currentProject?.id || null
+    });
+  }, [advisorAllowed, aiRecommend, currentProject?.id]);
 
   const fetchAIRecommendations = async () => {
     setIsGeneratingAI(true);

@@ -326,6 +326,82 @@ const matchesFilter = (value: unknown, filterVal?: string): boolean => {
   return hay === needle || hay.includes(needle);
 };
 
+const logFuimEvent = async (
+  adminSupabase: any,
+  params: {
+    userId?: string | null;
+    featureIdentifier: string;
+    eventType: "ACCESS" | "VIEW" | "EXECUTE" | "EXPORT" | "DENIED";
+    sourceSurface?: "backend_edge" | "client_verified" | "db_trigger";
+    executionStatus?: "success" | "denied" | "failed";
+    denialReason?: string | null;
+    actionName?: string | null;
+    organizationId?: string | null;
+    traceId?: string | null;
+    resourceId?: string | null;
+    durationMs?: number | null;
+    aiCreditsUsed?: number | null;
+    metadata?: Record<string, unknown>;
+  }
+): Promise<void> => {
+  try {
+    if (!adminSupabase || !params?.featureIdentifier) return;
+    const cleanUid = String(params.userId || "").trim();
+    if (!cleanUid || cleanUid === "workspace_default") return;
+
+    const cleanOrgId = String(params.organizationId || "").trim() || null;
+    const cleanFeature = String(params.featureIdentifier || "").trim();
+    const cleanType = params.eventType || "EXECUTE";
+    const cleanStatus = params.executionStatus || (cleanType === "DENIED" ? "denied" : "success");
+    const cleanDuration =
+      typeof params.durationMs === "number" && Number.isFinite(params.durationMs)
+        ? Math.max(0, Math.round(params.durationMs))
+        : null;
+    const cleanCredits =
+      typeof params.aiCreditsUsed === "number" && Number.isFinite(params.aiCreditsUsed)
+        ? Math.max(0, params.aiCreditsUsed)
+        : 0;
+
+    if (typeof adminSupabase.rpc === "function") {
+      const { data, error } = await adminSupabase.rpc("record_fuim_feature_event", {
+        p_user_id: cleanUid,
+        p_feature_identifier: cleanFeature,
+        p_event_type: cleanType,
+        p_source_surface: params.sourceSurface || "backend_edge",
+        p_execution_status: cleanStatus,
+        p_denial_reason: params.denialReason ? String(params.denialReason).slice(0, 500) : null,
+        p_action_name: String(params.actionName || "unknown").slice(0, 120),
+        p_organization_id: cleanOrgId,
+        p_trace_id: params.traceId ? String(params.traceId).slice(0, 120) : null,
+        p_resource_id: params.resourceId ? String(params.resourceId).slice(0, 120) : null,
+        p_duration_ms: cleanDuration,
+        p_ai_credits_used: cleanCredits,
+        p_metadata: params.metadata ?? {}
+      });
+      if (!error && data?.recorded === true) return;
+    }
+
+    await adminSupabase.from("feature_usage_events").insert({
+      user_id: cleanUid,
+      organization_id: cleanOrgId,
+      feature_id: cleanFeature,
+      feature_key: cleanFeature,
+      event_type: cleanType,
+      source_surface: params.sourceSurface || "backend_edge",
+      execution_status: cleanStatus,
+      denial_reason: params.denialReason ? String(params.denialReason).slice(0, 500) : null,
+      action_name: String(params.actionName || "unknown").slice(0, 120),
+      trace_id: params.traceId ? String(params.traceId).slice(0, 120) : null,
+      resource_id: params.resourceId ? String(params.resourceId).slice(0, 120) : null,
+      duration_ms: cleanDuration,
+      ai_credits_used: cleanCredits,
+      metadata: params.metadata ?? {}
+    });
+  } catch {
+    // Non-blocking telemetry
+  }
+};
+
 /**
  * Mandatory RevOS JWT & Strict Per-User Auth Verification (Zero Role Bypass)
  */
@@ -343,11 +419,22 @@ const authenticateCaller = async (
   orgId?: string | null;
   isServiceRole?: boolean;
 }> => {
+  const cleanRequestedOrgId = String(body?.organization_id || "").trim() || null;
+  let verifiedUserId: string | null = null;
+  const authVerdict = await (async (): Promise<{
+    authorized: boolean;
+    status: number;
+    code?: string;
+    error?: string;
+    userId?: string;
+    email?: string | null;
+    orgId?: string | null;
+    isServiceRole?: boolean;
+  }> => {
   const authHeader = req.headers.get("authorization") || req.headers.get("Authorization") || "";
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
   const anonKey = getEnv("SUPABASE_ANON_KEY").trim();
   const serviceRoleKey = getEnv("SUPABASE_SERVICE_ROLE_KEY").trim();
-  const cleanRequestedOrgId = String(body?.organization_id || "").trim() || null;
 
   if (serviceRoleKey && token && token === serviceRoleKey) {
     const requestedActor = String(body?.actor_user_id || "").trim();
@@ -386,6 +473,7 @@ const authenticateCaller = async (
       error: "Unauthorized: invalid or expired authentication token."
     };
   }
+  verifiedUserId = user.id;
 
   // Reject any client attempt to spoof another user_id / created_by / workspace_default
   const suppliedUserId = String(body?.user_id || body?.created_by || "").trim();
@@ -659,6 +747,21 @@ const authenticateCaller = async (
     orgId: cleanRequestedOrgId,
     isServiceRole: false
   };
+  })();
+  if (!authVerdict.authorized && verifiedUserId) {
+    void logFuimEvent(supabase, {
+      userId: verifiedUserId,
+      featureIdentifier: "REV-000",
+      eventType: "DENIED",
+      sourceSurface: "backend_edge",
+      executionStatus: "denied",
+      denialReason: authVerdict.error || authVerdict.code || "Authorization denied",
+      actionName: "verify_revos_authorization",
+      organizationId: cleanRequestedOrgId,
+      metadata: { code: authVerdict.code || "FORBIDDEN", status: authVerdict.status }
+    });
+  }
+  return authVerdict;
 };
 
 type RiAccessMode = "view" | "edit" | "delete";
@@ -3907,13 +4010,23 @@ serve(async (req) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  const reqStartMs = Date.now();
+  let telemetrySupabase: any = null;
+  let telemetryUserId: string | null = null;
+  let telemetryOrgId: string | null = null;
+  let telemetryAction = "unknown";
+  let telemetryResourceId: string | null = null;
+
   try {
     const supabaseUrl = getEnv("SUPABASE_URL");
     const serviceKey = getEnv("SUPABASE_SERVICE_ROLE_KEY") || getEnv("SUPABASE_ANON_KEY");
     const supabase = createClient(supabaseUrl, serviceKey);
+    telemetrySupabase = supabase;
 
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action || "evaluate_readiness").trim();
+    telemetryAction = action;
+    telemetryResourceId = String(body?.analysis_id || body?.action_id || "").trim() || null;
 
     // Mandatory strict user authentication & backend authorization chain check
     const auth = await authenticateCaller(req, supabase, body);
@@ -3928,6 +4041,8 @@ serve(async (req) => {
     }
     const userId = auth.userId;
     const resolvedOrgId = auth.orgId ?? (String(body?.organization_id || "").trim() || null);
+    telemetryUserId = userId;
+    telemetryOrgId = resolvedOrgId;
 
     const requestedScopeType =
       body?.scope_type ??
@@ -3946,6 +4061,7 @@ serve(async (req) => {
       follow_up_question: body?.config?.follow_up_question || body?.follow_up_question || ""
     };
 
+    const actionResponse = await (async (): Promise<Response> => {
     // -------------------------------------------------------------------------
     // ACTION 1: evaluate_readiness (Deterministic Pre-Flight + KPIs + Maturity)
     // -------------------------------------------------------------------------
@@ -5312,7 +5428,51 @@ ${JSON.stringify(compactInputPayload)}`;
     }
 
     return jsonResponse({ error: `Unsupported action: ${action}` }, 400);
+    })();
+
+    if (telemetryUserId && actionResponse.status >= 200 && actionResponse.status < 300) {
+      void logFuimEvent(telemetrySupabase, {
+        userId: telemetryUserId,
+        featureIdentifier: "REV-000",
+        eventType: "EXECUTE",
+        sourceSurface: "backend_edge",
+        executionStatus: "success",
+        actionName: telemetryAction,
+        organizationId: telemetryOrgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
+    } else if (telemetryUserId && (actionResponse.status === 403 || actionResponse.status === 429)) {
+      void logFuimEvent(telemetrySupabase, {
+        userId: telemetryUserId,
+        featureIdentifier: "REV-000",
+        eventType: "DENIED",
+        sourceSurface: "backend_edge",
+        executionStatus: "denied",
+        denialReason: `HTTP ${actionResponse.status} on ${telemetryAction}`,
+        actionName: telemetryAction,
+        organizationId: telemetryOrgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
+    }
+
+    return actionResponse;
   } catch (error: any) {
+    if (telemetryUserId) {
+      void logFuimEvent(telemetrySupabase, {
+        userId: telemetryUserId,
+        featureIdentifier: "REV-000",
+        eventType: "EXECUTE",
+        sourceSurface: "backend_edge",
+        executionStatus: "failed",
+        denialReason: error?.message ? String(error.message).slice(0, 500) : "Internal Server Error",
+        actionName: telemetryAction,
+        organizationId: telemetryOrgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
+    }
     console.error("Revenue Intelligence Edge Function Error:", error);
     return jsonResponse({ error: error?.message || "Internal Server Error" }, 500);
   }

@@ -18,6 +18,7 @@ import {
   fetchLeadCanvasColumnCountsBackend
 } from '../../services/authAdminService';
 import { LeadQuotaExceededModal } from '../../leads/components/LeadQuotaExceededModal';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 import type { PipelineCardItem } from './PipelineCard';
 import {
   archiveRemovePipelineOpportunitiesViaBackend,
@@ -152,6 +153,12 @@ export const PipelineExportArchiveModal: React.FC<PipelineExportArchiveModalProp
         }))
       );
       triggerPipelineArchiveDownload(bundle, filename);
+      trackFeatureEvent({
+        featureId: 'PIPE-000',
+        eventType: 'EXPORT',
+        actionName: 'pipeline_archive_export',
+        metadata: { count: bundle.opportunities.length }
+      });
       setSuccessMsg(
         `Exported ${bundle.opportunities.length} pipeline opportunit${
           bundle.opportunities.length === 1 ? 'y' : 'ies'

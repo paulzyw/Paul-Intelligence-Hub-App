@@ -49,6 +49,7 @@ import { PipelineGovernanceAuditPanel } from './PipelineGovernanceAuditPanel';
 import { WinningStrategyView } from './WinningStrategyView';
 import { FeatureGate, useFeatureAccess } from '../../components/FeatureGate';
 import { resolveAssessmentBciState } from './bci/bciAttribution';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 
 export type WorkspaceTabKey =
   | 'overview'
@@ -96,6 +97,55 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
   const towsAccess = useFeatureAccess('PIPE-002');
   const winningStrategyAccess = useFeatureAccess('PIPE-003');
   const [targetEvidenceDimension, setTargetEvidenceDimension] = useState<PADFDimensionId | undefined>(undefined);
+
+  useEffect(() => {
+    if (!opportunity?.pipeline_id) return;
+    if (activeTab === 'swot') {
+      if (swotAccess.isAllowed) {
+        trackFeatureEvent({
+          featureId: 'PIPE-001',
+          eventType: 'VIEW',
+          actionName: 'pipeline_swot_view',
+          resourceId: opportunity.pipeline_id
+        });
+      }
+      return;
+    }
+    if (activeTab === 'tows') {
+      if (towsAccess.isAllowed) {
+        trackFeatureEvent({
+          featureId: 'PIPE-002',
+          eventType: 'VIEW',
+          actionName: 'pipeline_tows_view',
+          resourceId: opportunity.pipeline_id
+        });
+      }
+      return;
+    }
+    if (activeTab === 'winning_strategy') {
+      if (winningStrategyAccess.isAllowed) {
+        trackFeatureEvent({
+          featureId: 'PIPE-003',
+          eventType: 'VIEW',
+          actionName: 'pipeline_winning_strategy_view',
+          resourceId: opportunity.pipeline_id
+        });
+      }
+      return;
+    }
+    trackFeatureEvent({
+      featureId: 'PIPE-000',
+      eventType: 'VIEW',
+      actionName: `pipeline_workspace_${activeTab}_view`,
+      resourceId: opportunity.pipeline_id
+    });
+  }, [
+    opportunity?.pipeline_id,
+    activeTab,
+    swotAccess.isAllowed,
+    towsAccess.isAllowed,
+    winningStrategyAccess.isAllowed
+  ]);
   const [loadingData, setLoadingData] = useState(!initialResult?.assessment);
   const workspaceRootRef = useRef<HTMLDivElement>(null);
   const tabsContainerRef = useRef<HTMLDivElement>(null);

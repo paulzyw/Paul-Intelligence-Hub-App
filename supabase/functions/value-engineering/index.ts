@@ -1489,6 +1489,56 @@ function getVEConfigurationService() {
   return singletonEdgeService;
 }
 
+// supabase/functions/_shared/fuim-logger.ts
+var logFuimEvent = async (adminSupabase, params) => {
+  try {
+    if (!adminSupabase || !params?.featureIdentifier) return;
+    const cleanUid = String(params.userId || "").trim();
+    if (!cleanUid || cleanUid === "workspace_default") return;
+    const cleanOrgId = String(params.organizationId || "").trim() || null;
+    const cleanFeature = String(params.featureIdentifier || "").trim();
+    const cleanType = params.eventType || "EXECUTE";
+    const cleanStatus = params.executionStatus || (cleanType === "DENIED" ? "denied" : "success");
+    const cleanDuration = typeof params.durationMs === "number" && Number.isFinite(params.durationMs) ? Math.max(0, Math.round(params.durationMs)) : null;
+    const cleanCredits = typeof params.aiCreditsUsed === "number" && Number.isFinite(params.aiCreditsUsed) ? Math.max(0, params.aiCreditsUsed) : 0;
+    if (typeof adminSupabase.rpc === "function") {
+      const { data, error } = await adminSupabase.rpc("record_fuim_feature_event", {
+        p_user_id: cleanUid,
+        p_feature_identifier: cleanFeature,
+        p_event_type: cleanType,
+        p_source_surface: params.sourceSurface || "backend_edge",
+        p_execution_status: cleanStatus,
+        p_denial_reason: params.denialReason ? String(params.denialReason).slice(0, 500) : null,
+        p_action_name: String(params.actionName || "unknown").slice(0, 120),
+        p_organization_id: cleanOrgId,
+        p_trace_id: params.traceId ? String(params.traceId).slice(0, 120) : null,
+        p_resource_id: params.resourceId ? String(params.resourceId).slice(0, 120) : null,
+        p_duration_ms: cleanDuration,
+        p_ai_credits_used: cleanCredits,
+        p_metadata: params.metadata ?? {}
+      });
+      if (!error && data?.recorded === true) return;
+    }
+    await adminSupabase.from("feature_usage_events").insert({
+      user_id: cleanUid,
+      organization_id: cleanOrgId,
+      feature_id: cleanFeature,
+      feature_key: cleanFeature,
+      event_type: cleanType,
+      source_surface: params.sourceSurface || "backend_edge",
+      execution_status: cleanStatus,
+      denial_reason: params.denialReason ? String(params.denialReason).slice(0, 500) : null,
+      action_name: String(params.actionName || "unknown").slice(0, 120),
+      trace_id: params.traceId ? String(params.traceId).slice(0, 120) : null,
+      resource_id: params.resourceId ? String(params.resourceId).slice(0, 120) : null,
+      duration_ms: cleanDuration,
+      ai_credits_used: cleanCredits,
+      metadata: params.metadata ?? {}
+    });
+  } catch {
+  }
+};
+
 // supabase/functions/value-engineering/app.ts
 var corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -2954,12 +3004,33 @@ var verifyUserAndAuthorization = async (adminClient, authHeader, requestedOrgId)
     p_organization_id: cleanRequestedOrgId
   });
   if (authErr) {
+    void logFuimEvent(adminClient, {
+      userId: userData.user.id,
+      featureIdentifier: "T-VE-000",
+      eventType: "DENIED",
+      sourceSurface: "backend_edge",
+      executionStatus: "denied",
+      denialReason: `Authorization verification failed: ${authErr.message}`,
+      actionName: "verify_revos_authorization",
+      organizationId: cleanRequestedOrgId
+    });
     throw new VEAppError("VE_ACCESS_DENIED", 403, `Authorization verification failed: ${authErr.message}`);
   }
   if (!verdict || verdict.authorized !== true) {
     const rawCode = String(verdict?.code || "FORBIDDEN");
     const status = Number(verdict?.http_status || 403);
     const msg = String(verdict?.message || "Access denied for Value Engineering.");
+    void logFuimEvent(adminClient, {
+      userId: userData.user.id,
+      featureIdentifier: "T-VE-000",
+      eventType: "DENIED",
+      sourceSurface: "backend_edge",
+      executionStatus: "denied",
+      denialReason: msg,
+      actionName: "verify_revos_authorization",
+      organizationId: cleanRequestedOrgId,
+      metadata: { auth_code: rawCode, status }
+    });
     const code = rawCode.includes("FEATURE") || rawCode.includes("ENTITLEMENT") || rawCode.includes("ENGINE") ? "VE_FEATURE_NOT_ENTITLED" : "VE_ACCESS_DENIED";
     const topLevelFields = rawCode === "LICENSE_INACTIVE" || rawCode === "LICENSE_EXPIRED" ? {
       code: rawCode,
@@ -10618,199 +10689,246 @@ serve(async (req) => {
     if (action === "health") {
       return handleHealth(veConfig, requestId);
     }
+    const reqStartMs = Date.now();
     const authHeader = req.headers.get("Authorization") || "";
     const { adminClient, userClient } = getServiceAndUserClients(authHeader);
     const requestedOrgId = cleanString(body?.organization_id || body?.org_id) || null;
     const authCtx = await verifyUserAndAuthorization(adminClient, authHeader, requestedOrgId);
-    const response = await (async () => {
-      switch (action) {
-        case "get_configurations":
-          return handleGetConfigurations(veConfig, requestId);
-        case "get_quota_status":
-          return await handleGetQuotaStatus(adminClient, authCtx, requestId);
-        case "list_linkable_opportunities":
-          return await handleListLinkableOpportunities(userClient, authCtx, requestId);
-        case "list_projects":
-          return await handleListProjects(userClient, authCtx, body, requestId);
-        case "get_project":
-          return await handleGetProject(userClient, veConfig, body, requestId);
-        case "create_project":
-          return await handleCreateProject(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "update_project":
-          return await handleUpdateProject(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "archive_project":
-          return await handleArchiveToggle(adminClient, userClient, authCtx, body, true, requestId);
-        case "unarchive_project":
-          return await handleArchiveToggle(adminClient, userClient, authCtx, body, false, requestId);
-        case "trash_project":
-          return await handleTrashToggle(adminClient, userClient, authCtx, body, true, requestId);
-        case "restore_project":
-          return await handleTrashToggle(adminClient, userClient, authCtx, body, false, requestId);
-        case "delete_project":
-          return await handleDeleteProject(adminClient, userClient, authCtx, body, requestId);
-        case "export_projects_archive":
-          return await handleExportProjectsArchive(adminClient, userClient, body, requestId);
-        case "import_projects_archive":
-          return await handleImportProjectsArchive(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "link_opportunity":
-          return await handleLinkOpportunity(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "get_context_snapshots":
-          return await handleGetOrRebuildSnapshots(adminClient, userClient, veConfig, authCtx, body, false, requestId);
-        case "rebuild_context_snapshot":
-          return await handleGetOrRebuildSnapshots(adminClient, userClient, veConfig, authCtx, body, true, requestId);
-        case "run_ai_context_analysis":
-          return await handleRunAiContextAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-        // Phase 4 — Solution Profile, Evidence Repository & Discovery Workshops
-        case "upsert_solution_profile":
-          return await handleUpsertSolutionProfile(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "upsert_solution_capability":
-          return await handleUpsertSolutionCapability(adminClient, userClient, authCtx, body, requestId);
-        case "delete_solution_capability":
-          return await handleDeleteSolutionCapability(adminClient, userClient, body, requestId);
-        case "run_ai_solution_analysis":
-          return await handleRunAiSolutionAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "list_evidence":
-          return await handleListEvidence(adminClient, userClient, body, requestId);
-        case "create_evidence_upload_url":
-          return await handleCreateEvidenceUploadUrl(adminClient, userClient, body, requestId);
-        case "get_evidence_download_url":
-          return await handleGetEvidenceDownloadUrl(adminClient, userClient, body, requestId);
-        case "create_evidence":
-          return await handleCreateOrUpdateEvidence(adminClient, userClient, authCtx, body, false, requestId);
-        case "update_evidence":
-        case "validate_evidence":
-          return await handleCreateOrUpdateEvidence(adminClient, userClient, authCtx, body, true, requestId);
-        case "link_evidence":
-          return await handleLinkOrUnlinkEvidence(adminClient, userClient, authCtx, body, false, requestId);
-        case "unlink_evidence":
-          return await handleLinkOrUnlinkEvidence(adminClient, userClient, authCtx, body, true, requestId);
-        case "get_workshop_detail":
-          return await handleGetWorkshopDetail(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "save_workshop_response":
-          return await handleSaveWorkshopResponse(adminClient, userClient, authCtx, body, requestId);
-        case "add_workshop_followup_question":
-          return await handleAddWorkshopFollowupQuestion(adminClient, userClient, authCtx, body, requestId);
-        case "update_workshop_question_status":
-          return await handleUpdateWorkshopQuestionStatus(adminClient, userClient, authCtx, body, requestId);
-        case "complete_workshop":
-          return await handleSetWorkshopStatus(adminClient, userClient, authCtx, body, true, requestId);
-        case "reopen_workshop":
-          return await handleSetWorkshopStatus(adminClient, userClient, authCtx, body, false, requestId);
-        case "run_ai_workshop_questions":
-          return await handleRunAiWorkshopQuestions(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "run_ai_workshop_analysis":
-          return await handleRunAiWorkshopAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "review_workshop_report":
-          return await handleReviewWorkshopReport(adminClient, userClient, authCtx, body, requestId);
-        case "promote_workshop_finding":
-          return await handlePromoteWorkshopFinding(adminClient, userClient, authCtx, body, requestId);
-        // Phase 5 — Root Causes, Business Impacts, VE Dimensions, Value Driver Tree & Value Hypotheses
-        case "upsert_business_problem":
-          return await handleUpsertBusinessProblem(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "delete_business_problem":
-          return await handleDeleteBusinessProblem(adminClient, userClient, body, requestId);
-        case "upsert_root_cause":
-          return await handleUpsertRootCause(adminClient, userClient, authCtx, body, requestId);
-        case "delete_root_cause":
-          return await handleDeleteRootCause(adminClient, userClient, body, requestId);
-        case "run_ai_root_cause_analysis":
-          return await handleRunAiRootCauseAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "upsert_business_impact":
-          return await handleUpsertBusinessImpact(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "delete_business_impact":
-          return await handleDeleteBusinessImpact(adminClient, userClient, body, requestId);
-        case "upsert_dimension_assessment":
-          return await handleUpsertDimensionAssessment(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "run_ai_impact_and_dimension_analysis":
-          return await handleRunAiImpactAndDimensionAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "upsert_value_driver":
-          return await handleUpsertValueDriver(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "delete_value_driver":
-          return await handleDeleteValueDriver(adminClient, userClient, body, requestId);
-        case "upsert_solution_mapping":
-          return await handleUpsertSolutionMapping(adminClient, userClient, authCtx, body, requestId);
-        case "delete_solution_mapping":
-          return await handleDeleteSolutionMapping(adminClient, userClient, body, requestId);
-        case "upsert_value_driver_relationship":
-          return await handleUpsertValueDriverRelationship(adminClient, userClient, authCtx, body, requestId);
-        case "delete_value_driver_relationship":
-          return await handleDeleteValueDriverRelationship(adminClient, userClient, body, requestId);
-        case "run_ai_value_driver_tree_analysis":
-          return await handleRunAiValueDriverTreeAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "upsert_value_hypothesis":
-          return await handleUpsertValueHypothesis(adminClient, userClient, authCtx, body, requestId);
-        case "review_value_hypothesis":
-          return await handleReviewValueHypothesis(adminClient, userClient, authCtx, body, requestId);
-        case "delete_value_hypothesis":
-          return await handleDeleteValueHypothesis(adminClient, userClient, body, requestId);
-        case "run_ai_value_hypothesis_analysis":
-          return await handleRunAiValueHypothesisAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "update_workflow_step_status":
-          return await handleUpdateWorkflowStepStatus(adminClient, userClient, authCtx, body, requestId);
-        case "resolve_impact_flag":
-          return await handleResolveImpactFlag(adminClient, userClient, authCtx, body, requestId);
-        // Phase 6 — KPIs, Financial Model, Business Case & Value Realization
-        case "upsert_baseline_kpi":
-          return await handleUpsertBaselineKPI(adminClient, userClient, authCtx, body, requestId);
-        case "delete_baseline_kpi":
-          return await handleDeleteBaselineKPI(adminClient, userClient, body, requestId);
-        case "upsert_assumption":
-          return await handleUpsertAssumption(adminClient, userClient, authCtx, body, requestId);
-        case "delete_assumption":
-          return await handleDeleteAssumption(adminClient, userClient, body, requestId);
-        case "run_ai_kpi_baseline_analysis":
-          return await handleRunAiKpiBaselineAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
-        case "upsert_financial_model":
-          return await handleUpsertFinancialModel(adminClient, userClient, authCtx, body, requestId);
-        case "upsert_benefit_stream":
-          return await handleUpsertBenefitStream(adminClient, userClient, authCtx, body, requestId);
-        case "delete_benefit_stream":
-          return await handleDeleteBenefitStream(adminClient, userClient, authCtx, body, requestId);
-        case "upsert_cost_stream":
-          return await handleUpsertCostStream(adminClient, userClient, authCtx, body, requestId);
-        case "delete_cost_stream":
-          return await handleDeleteCostStream(adminClient, userClient, authCtx, body, requestId);
-        case "run_financial_model_calculation":
-          return await handleRunFinancialModelCalculation(adminClient, userClient, authCtx, body, requestId);
-        case "run_ai_financial_interpretation":
-          return await handleRunAiFinancialInterpretation(adminClient, userClient, authCtx, body, requestId);
-        case "upsert_business_case":
-          return await handleUpsertBusinessCase(adminClient, userClient, authCtx, body, requestId);
-        case "generate_business_case":
-          return await handleGenerateBusinessCase(adminClient, userClient, authCtx, body, requestId);
-        case "review_business_case":
-          return await handleReviewBusinessCase(adminClient, userClient, authCtx, body, requestId);
-        case "delete_business_case":
-          return await handleDeleteBusinessCase(adminClient, userClient, body, requestId);
-        case "generate_executive_communication":
-          return await handleGenerateExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
-        case "upsert_executive_communication":
-          return await handleUpsertExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
-        case "review_executive_communication":
-          return await handleReviewExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
-        case "delete_executive_communication":
-          return await handleDeleteExecutiveCommunication(adminClient, userClient, body, requestId);
-        case "upsert_realization_plan":
-          return await handleUpsertRealizationPlan(adminClient, userClient, authCtx, body, requestId);
-        case "upsert_realization_activity":
-          return await handleUpsertRealizationActivity(adminClient, userClient, authCtx, body, requestId);
-        case "delete_realization_activity":
-          return await handleDeleteRealizationActivity(adminClient, userClient, body, requestId);
-        case "record_realization_measurement":
-          return await handleRecordRealizationMeasurement(adminClient, userClient, authCtx, body, requestId);
-        case "delete_realization_measurement":
-          return await handleDeleteRealizationMeasurement(adminClient, userClient, body, requestId);
-        case "generate_value_realization_insights":
-          return await handleGenerateValueRealizationInsights(adminClient, userClient, authCtx, body, requestId);
-        default:
-          return errResponse("VE_VALIDATION_ERROR", 400, `Unsupported Value Engineering action: '${action}'.`, requestId);
-      }
-    })();
+    const telemetryResourceId = cleanString(body?.ve_project_id || body?.business_case_id || body?.workshop_id || body?.opportunity_id) || null;
+    let response;
+    try {
+      response = await (async () => {
+        switch (action) {
+          case "get_configurations":
+            return handleGetConfigurations(veConfig, requestId);
+          case "get_quota_status":
+            return await handleGetQuotaStatus(adminClient, authCtx, requestId);
+          case "list_linkable_opportunities":
+            return await handleListLinkableOpportunities(userClient, authCtx, requestId);
+          case "list_projects":
+            return await handleListProjects(userClient, authCtx, body, requestId);
+          case "get_project":
+            return await handleGetProject(userClient, veConfig, body, requestId);
+          case "create_project":
+            return await handleCreateProject(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "update_project":
+            return await handleUpdateProject(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "archive_project":
+            return await handleArchiveToggle(adminClient, userClient, authCtx, body, true, requestId);
+          case "unarchive_project":
+            return await handleArchiveToggle(adminClient, userClient, authCtx, body, false, requestId);
+          case "trash_project":
+            return await handleTrashToggle(adminClient, userClient, authCtx, body, true, requestId);
+          case "restore_project":
+            return await handleTrashToggle(adminClient, userClient, authCtx, body, false, requestId);
+          case "delete_project":
+            return await handleDeleteProject(adminClient, userClient, authCtx, body, requestId);
+          case "export_projects_archive":
+            return await handleExportProjectsArchive(adminClient, userClient, body, requestId);
+          case "import_projects_archive":
+            return await handleImportProjectsArchive(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "link_opportunity":
+            return await handleLinkOpportunity(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "get_context_snapshots":
+            return await handleGetOrRebuildSnapshots(adminClient, userClient, veConfig, authCtx, body, false, requestId);
+          case "rebuild_context_snapshot":
+            return await handleGetOrRebuildSnapshots(adminClient, userClient, veConfig, authCtx, body, true, requestId);
+          case "run_ai_context_analysis":
+            return await handleRunAiContextAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+          // Phase 4 — Solution Profile, Evidence Repository & Discovery Workshops
+          case "upsert_solution_profile":
+            return await handleUpsertSolutionProfile(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "upsert_solution_capability":
+            return await handleUpsertSolutionCapability(adminClient, userClient, authCtx, body, requestId);
+          case "delete_solution_capability":
+            return await handleDeleteSolutionCapability(adminClient, userClient, body, requestId);
+          case "run_ai_solution_analysis":
+            return await handleRunAiSolutionAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "list_evidence":
+            return await handleListEvidence(adminClient, userClient, body, requestId);
+          case "create_evidence_upload_url":
+            return await handleCreateEvidenceUploadUrl(adminClient, userClient, body, requestId);
+          case "get_evidence_download_url":
+            return await handleGetEvidenceDownloadUrl(adminClient, userClient, body, requestId);
+          case "create_evidence":
+            return await handleCreateOrUpdateEvidence(adminClient, userClient, authCtx, body, false, requestId);
+          case "update_evidence":
+          case "validate_evidence":
+            return await handleCreateOrUpdateEvidence(adminClient, userClient, authCtx, body, true, requestId);
+          case "link_evidence":
+            return await handleLinkOrUnlinkEvidence(adminClient, userClient, authCtx, body, false, requestId);
+          case "unlink_evidence":
+            return await handleLinkOrUnlinkEvidence(adminClient, userClient, authCtx, body, true, requestId);
+          case "get_workshop_detail":
+            return await handleGetWorkshopDetail(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "save_workshop_response":
+            return await handleSaveWorkshopResponse(adminClient, userClient, authCtx, body, requestId);
+          case "add_workshop_followup_question":
+            return await handleAddWorkshopFollowupQuestion(adminClient, userClient, authCtx, body, requestId);
+          case "update_workshop_question_status":
+            return await handleUpdateWorkshopQuestionStatus(adminClient, userClient, authCtx, body, requestId);
+          case "complete_workshop":
+            return await handleSetWorkshopStatus(adminClient, userClient, authCtx, body, true, requestId);
+          case "reopen_workshop":
+            return await handleSetWorkshopStatus(adminClient, userClient, authCtx, body, false, requestId);
+          case "run_ai_workshop_questions":
+            return await handleRunAiWorkshopQuestions(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "run_ai_workshop_analysis":
+            return await handleRunAiWorkshopAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "review_workshop_report":
+            return await handleReviewWorkshopReport(adminClient, userClient, authCtx, body, requestId);
+          case "promote_workshop_finding":
+            return await handlePromoteWorkshopFinding(adminClient, userClient, authCtx, body, requestId);
+          // Phase 5 — Root Causes, Business Impacts, VE Dimensions, Value Driver Tree & Value Hypotheses
+          case "upsert_business_problem":
+            return await handleUpsertBusinessProblem(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "delete_business_problem":
+            return await handleDeleteBusinessProblem(adminClient, userClient, body, requestId);
+          case "upsert_root_cause":
+            return await handleUpsertRootCause(adminClient, userClient, authCtx, body, requestId);
+          case "delete_root_cause":
+            return await handleDeleteRootCause(adminClient, userClient, body, requestId);
+          case "run_ai_root_cause_analysis":
+            return await handleRunAiRootCauseAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "upsert_business_impact":
+            return await handleUpsertBusinessImpact(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "delete_business_impact":
+            return await handleDeleteBusinessImpact(adminClient, userClient, body, requestId);
+          case "upsert_dimension_assessment":
+            return await handleUpsertDimensionAssessment(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "run_ai_impact_and_dimension_analysis":
+            return await handleRunAiImpactAndDimensionAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "upsert_value_driver":
+            return await handleUpsertValueDriver(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "delete_value_driver":
+            return await handleDeleteValueDriver(adminClient, userClient, body, requestId);
+          case "upsert_solution_mapping":
+            return await handleUpsertSolutionMapping(adminClient, userClient, authCtx, body, requestId);
+          case "delete_solution_mapping":
+            return await handleDeleteSolutionMapping(adminClient, userClient, body, requestId);
+          case "upsert_value_driver_relationship":
+            return await handleUpsertValueDriverRelationship(adminClient, userClient, authCtx, body, requestId);
+          case "delete_value_driver_relationship":
+            return await handleDeleteValueDriverRelationship(adminClient, userClient, body, requestId);
+          case "run_ai_value_driver_tree_analysis":
+            return await handleRunAiValueDriverTreeAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "upsert_value_hypothesis":
+            return await handleUpsertValueHypothesis(adminClient, userClient, authCtx, body, requestId);
+          case "review_value_hypothesis":
+            return await handleReviewValueHypothesis(adminClient, userClient, authCtx, body, requestId);
+          case "delete_value_hypothesis":
+            return await handleDeleteValueHypothesis(adminClient, userClient, body, requestId);
+          case "run_ai_value_hypothesis_analysis":
+            return await handleRunAiValueHypothesisAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "update_workflow_step_status":
+            return await handleUpdateWorkflowStepStatus(adminClient, userClient, authCtx, body, requestId);
+          case "resolve_impact_flag":
+            return await handleResolveImpactFlag(adminClient, userClient, authCtx, body, requestId);
+          // Phase 6 — KPIs, Financial Model, Business Case & Value Realization
+          case "upsert_baseline_kpi":
+            return await handleUpsertBaselineKPI(adminClient, userClient, authCtx, body, requestId);
+          case "delete_baseline_kpi":
+            return await handleDeleteBaselineKPI(adminClient, userClient, body, requestId);
+          case "upsert_assumption":
+            return await handleUpsertAssumption(adminClient, userClient, authCtx, body, requestId);
+          case "delete_assumption":
+            return await handleDeleteAssumption(adminClient, userClient, body, requestId);
+          case "run_ai_kpi_baseline_analysis":
+            return await handleRunAiKpiBaselineAnalysis(adminClient, userClient, veConfig, authCtx, body, requestId);
+          case "upsert_financial_model":
+            return await handleUpsertFinancialModel(adminClient, userClient, authCtx, body, requestId);
+          case "upsert_benefit_stream":
+            return await handleUpsertBenefitStream(adminClient, userClient, authCtx, body, requestId);
+          case "delete_benefit_stream":
+            return await handleDeleteBenefitStream(adminClient, userClient, authCtx, body, requestId);
+          case "upsert_cost_stream":
+            return await handleUpsertCostStream(adminClient, userClient, authCtx, body, requestId);
+          case "delete_cost_stream":
+            return await handleDeleteCostStream(adminClient, userClient, authCtx, body, requestId);
+          case "run_financial_model_calculation":
+            return await handleRunFinancialModelCalculation(adminClient, userClient, authCtx, body, requestId);
+          case "run_ai_financial_interpretation":
+            return await handleRunAiFinancialInterpretation(adminClient, userClient, authCtx, body, requestId);
+          case "upsert_business_case":
+            return await handleUpsertBusinessCase(adminClient, userClient, authCtx, body, requestId);
+          case "generate_business_case":
+            return await handleGenerateBusinessCase(adminClient, userClient, authCtx, body, requestId);
+          case "review_business_case":
+            return await handleReviewBusinessCase(adminClient, userClient, authCtx, body, requestId);
+          case "delete_business_case":
+            return await handleDeleteBusinessCase(adminClient, userClient, body, requestId);
+          case "generate_executive_communication":
+            return await handleGenerateExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
+          case "upsert_executive_communication":
+            return await handleUpsertExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
+          case "review_executive_communication":
+            return await handleReviewExecutiveCommunication(adminClient, userClient, authCtx, body, requestId);
+          case "delete_executive_communication":
+            return await handleDeleteExecutiveCommunication(adminClient, userClient, body, requestId);
+          case "upsert_realization_plan":
+            return await handleUpsertRealizationPlan(adminClient, userClient, authCtx, body, requestId);
+          case "upsert_realization_activity":
+            return await handleUpsertRealizationActivity(adminClient, userClient, authCtx, body, requestId);
+          case "delete_realization_activity":
+            return await handleDeleteRealizationActivity(adminClient, userClient, body, requestId);
+          case "record_realization_measurement":
+            return await handleRecordRealizationMeasurement(adminClient, userClient, authCtx, body, requestId);
+          case "delete_realization_measurement":
+            return await handleDeleteRealizationMeasurement(adminClient, userClient, body, requestId);
+          case "generate_value_realization_insights":
+            return await handleGenerateValueRealizationInsights(adminClient, userClient, authCtx, body, requestId);
+          default:
+            return errResponse("VE_VALIDATION_ERROR", 400, `Unsupported Value Engineering action: '${action}'.`, requestId);
+        }
+      })();
+    } catch (execErr) {
+      const errMsg = execErr?.message || String(execErr);
+      const isQuotaErr = execErr instanceof VEAppError && execErr.httpStatus === 429;
+      void logFuimEvent(adminClient, {
+        userId: authCtx.user.id,
+        featureIdentifier: "T-VE-000",
+        eventType: isQuotaErr ? "DENIED" : action === "export_projects_archive" ? "EXPORT" : "EXECUTE",
+        sourceSurface: "backend_edge",
+        executionStatus: isQuotaErr ? "denied" : "failed",
+        denialReason: String(errMsg).slice(0, 500),
+        actionName: action,
+        organizationId: authCtx.orgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
+      throw execErr;
+    }
     if (response.status >= 200 && response.status < 300 && VE_PROJECT_TOUCH_ACTIONS.has(action)) {
       const targetProjectId = cleanString(body?.ve_project_id);
       if (targetProjectId) {
         await touchProjectUpdatedAt(adminClient, authCtx, targetProjectId);
       }
+    }
+    if (response.status >= 200 && response.status < 300) {
+      void logFuimEvent(adminClient, {
+        userId: authCtx.user.id,
+        featureIdentifier: "T-VE-000",
+        eventType: action === "export_projects_archive" ? "EXPORT" : "EXECUTE",
+        sourceSurface: "backend_edge",
+        executionStatus: "success",
+        actionName: action,
+        organizationId: authCtx.orgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
+    } else if (response.status === 403 || response.status === 429) {
+      void logFuimEvent(adminClient, {
+        userId: authCtx.user.id,
+        featureIdentifier: "T-VE-000",
+        eventType: "DENIED",
+        sourceSurface: "backend_edge",
+        executionStatus: "denied",
+        denialReason: `HTTP ${response.status} on ${action}`,
+        actionName: action,
+        organizationId: authCtx.orgId,
+        resourceId: telemetryResourceId,
+        durationMs: Date.now() - reqStartMs
+      });
     }
     return response;
   } catch (err) {

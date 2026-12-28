@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
@@ -20,6 +20,7 @@ import {
   type RevOSVisibilityScope
 } from '../utils/visibilityScope';
 import { useRevenueIntelligence } from './hooks/useRevenueIntelligence';
+import { trackFeatureEvent } from '../services/fuimTelemetryService';
 import type { RITabId } from './services/revenueIntelligenceService';
 import type { RIInsightRecord } from './types/revenueIntelligence.types';
 import { AnalysisConfigModal } from './components/AnalysisConfigModal';
@@ -56,6 +57,15 @@ export const RevenueIntelligenceModule: React.FC = () => {
   const [selectedInsight, setSelectedInsight] = useState<RIInsightRecord | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const moduleTopRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (ri.verifyingScope || !ri.authorizedUserId) return;
+    trackFeatureEvent({
+      featureId: 'REV-000',
+      eventType: 'VIEW',
+      actionName: `revenue_intelligence_${ri.activeTab}_view`
+    });
+  }, [ri.verifyingScope, ri.authorizedUserId, ri.activeTab]);
 
   const handleNavigateRecommendations = () => {
     ri.setActiveTab('recommendations');

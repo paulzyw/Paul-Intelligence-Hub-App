@@ -13,6 +13,7 @@ import {
   X
 } from 'lucide-react';
 import { checkRevosQuantityQuotaBackend } from '../../services/authAdminService';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 import type { VEProjectRecord, VEQuotaStatus } from '../types';
 import { formatVEPhaseLabel } from '../services/valueEngineeringService';
 import {
@@ -141,6 +142,12 @@ export const VEExportArchiveModal: React.FC<VEExportArchiveModalProps> = ({
         }))
       );
       triggerVeArchiveDownload(bundle, filename);
+      trackFeatureEvent({
+        featureId: 'T-VE-000',
+        eventType: 'EXPORT',
+        actionName: 've_projects_archive_export',
+        metadata: { count: bundle.projects.length }
+      });
       setSuccessMsg(
         `Exported ${bundle.projects.length} Value Engineering project${
           bundle.projects.length === 1 ? '' : 's'

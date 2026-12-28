@@ -22,7 +22,8 @@ import {
 } from 'lucide-react';
 import { PipelineAssessmentSnapshot } from '../../types/pipeline';
 import { PipelineCardItem } from './PipelineCard';
-import { FeatureGate } from '../../components/FeatureGate';
+import { FeatureGate, useFeatureAccess } from '../../components/FeatureGate';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 import {
   buildPortfolioIntelligenceContext,
   buildScopeDescription,
@@ -90,6 +91,16 @@ export const RevenueIntelligenceInsightsSection: React.FC<
   dashboardLoading
 }) => {
   const [activeTab, setActiveTab] = useState<InsightTabKey>('FINDINGS');
+  const { isAllowed: pipeRevIntelAllowed } = useFeatureAccess('PIPE-005');
+
+  useEffect(() => {
+    if (!pipeRevIntelAllowed) return;
+    trackFeatureEvent({
+      featureId: 'PIPE-005',
+      eventType: 'VIEW',
+      actionName: `pipeline_rev_intel_${activeTab.toLowerCase()}_view`
+    });
+  }, [pipeRevIntelAllowed, activeTab]);
   const [report, setReport] = useState<RevenueIntelligenceReportPayload | null>(null);
   const [reportGeneratedAt, setReportGeneratedAt] = useState<string | null>(null);
   const [reportScopeHash, setReportScopeHash] = useState<string | null>(null);

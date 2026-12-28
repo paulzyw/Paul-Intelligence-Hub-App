@@ -19,6 +19,7 @@ import {
   type LeadCanvasColumnCounts
 } from '../../services/authAdminService';
 import { getActiveRevOSOrganizationId } from '../../utils/userIsolation';
+import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 import type { MQLCampaign, MQLLead, MQLQualificationResult } from '../../types/mql';
 import { PromotionDataService } from '../services/promotionDataService';
 import { LeadQuotaExceededModal, type LeadQuotaStageType } from './LeadQuotaExceededModal';
@@ -247,6 +248,12 @@ export const LeadExportArchiveModal: React.FC<LeadExportArchiveModalProps> = ({
         }))
       );
       triggerLeadArchiveDownload(bundle, filename);
+      trackFeatureEvent({
+        featureId: 'LEAD-000',
+        eventType: 'EXPORT',
+        actionName: 'lead_archive_export',
+        metadata: { count: bundle.leads.length }
+      });
       setSuccessMsg(
         `Exported ${bundle.leads.length} lead${bundle.leads.length === 1 ? '' : 's'} with full MQL, SQL, OQ, and Opportunity history to ${filename}.`
       );
