@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  buildContributionCalendarGrid,
   computeHeatCellIntensityPct,
+  computeHeatLevel,
   detectFuimPeakWindows,
   formatPtHourLabel
 } from "../src/apps/revos/monitoring/fuim/FuimHeatmapTab.tsx";
@@ -22,45 +24,45 @@ import { FUIM_PURGE_DATASET_OPTIONS } from "../src/apps/revos/monitoring/fuim/Fu
 const ROOT = process.cwd();
 
 test("WP5 Heatmap: detects peak PT hour, weekday, hottest cell, and scales intensity within var(--accent) bounds", () => {
-  const summary = detectFuimPeakWindows(
-    {
-      start_date_pt: "2026-12-01",
-      end_date_pt: "2026-12-03",
-      date_range: "7d",
-      timezone: "America/Los_Angeles",
-      include_internal: false,
-      dates: ["2026-12-01", "2026-12-02", "2026-12-03"],
-      features: [
-        {
-          feature_id: "GTMOS-000",
-          feature_key: "gtmos",
-          feature_name: "GTMOS Workspace",
-          category: "GTMOS Engine",
-          display_order: 1
-        },
-        {
-          feature_id: "PIPE-006",
-          feature_key: "pipeline.business_case_intelligence",
-          feature_name: "Business Case Intelligence",
-          category: "Pipeline Engine",
-          display_order: 31
-        }
-      ],
-      cells: [
-        { feature_id: "GTMOS-000", pt_date: "2026-12-01", events_count: 14, unique_users: 4 },
-        { feature_id: "PIPE-006", pt_date: "2026-12-02", events_count: 42, unique_users: 11 }
-      ],
-      hourly_pt: [
-        { pt_hour: 9, events_count: 12, unique_users: 3 },
-        { pt_hour: 14, events_count: 44, unique_users: 12 }
-      ],
-      day_of_week_pt: [
-        { pt_dow: 1, events_count: 20, unique_users: 5 },
-        { pt_dow: 3, events_count: 36, unique_users: 10 }
-      ]
-    },
-    "events_count"
-  );
+  const sampleData = {
+    start_date_pt: "2026-12-01",
+    end_date_pt: "2026-12-03",
+    date_range: "7d",
+    timezone: "America/Los_Angeles",
+    include_internal: false,
+    dates: ["2026-12-01", "2026-12-02", "2026-12-03"],
+    features: [
+      {
+        feature_id: "GTMOS-000",
+        feature_key: "gtmos",
+        feature_name: "GTMOS Workspace",
+        category: "GTMOS Engine",
+        display_order: 1
+      },
+      {
+        feature_id: "PIPE-006",
+        feature_key: "pipeline.business_case_intelligence",
+        feature_name: "Business Case Intelligence",
+        category: "Pipeline Engine",
+        display_order: 31
+      }
+    ],
+    cells: [
+      { feature_id: "GTMOS-000", pt_date: "2026-12-01", events_count: 14, unique_users: 4 },
+      { feature_id: "PIPE-006", pt_date: "2026-12-01", events_count: 6, unique_users: 2 },
+      { feature_id: "PIPE-006", pt_date: "2026-12-02", events_count: 42, unique_users: 11 }
+    ],
+    hourly_pt: [
+      { pt_hour: 9, events_count: 12, unique_users: 3 },
+      { pt_hour: 14, events_count: 44, unique_users: 12 }
+    ],
+    day_of_week_pt: [
+      { pt_dow: 1, events_count: 20, unique_users: 5 },
+      { pt_dow: 3, events_count: 36, unique_users: 10 }
+    ]
+  };
+
+  const summary = detectFuimPeakWindows(sampleData, "events_count");
 
   assert.equal(summary.peakHour?.pt_hour, 14);
   assert.equal(summary.peakHour?.label, "14:00 PT");
@@ -74,6 +76,40 @@ test("WP5 Heatmap: detects peak PT hour, weekday, hottest cell, and scales inten
   assert.equal(computeHeatCellIntensityPct(0, 42), 0);
   assert.ok(computeHeatCellIntensityPct(42, 42) >= 80);
   assert.ok(computeHeatCellIntensityPct(1, 100) >= 14);
+
+  // Verify GitHub-style calendar grid aggregation across all features vs. single feature filter
+  assert.equal(computeHeatLevel(0, 40), 0);
+  assert.equal(computeHeatLevel(5, 40), 1);
+  assert.equal(computeHeatLevel(18, 40), 2);
+  assert.equal(computeHeatLevel(28, 40), 3);
+  assert.equal(computeHeatLevel(40, 40), 4);
+
+  const allGrid = buildContributionCalendarGrid(sampleData, { metric: "events_count" });
+  assert.ok(allGrid.weeks.length >= 53, "Grid must render full GitHub-style 53-week calendar");
+  assert.equal(allGrid.weeks[0].days.length, 7);
+  assert.equal(allGrid.totalEvents, 62);
+  assert.equal(allGrid.activeDaysCount, 2);
+  assert.equal(allGrid.maxDayMetric, 42);
+
+  const allDays = allGrid.weeks.flatMap((w) => w.days);
+  const dec1 = allDays.find((d) => d.pt_date === "2026-12-01");
+  assert.equal(dec1?.inWindow, true);
+  assert.equal(dec1?.events_count, 20);
+  assert.equal(dec1?.active_features_count, 2);
+  assert.equal(dec1?.top_features[0].feature_id, "GTMOS-000");
+
+  const dec4 = allDays.find((d) => d.pt_date === "2026-12-04");
+  assert.equal(dec4?.inWindow, false);
+  assert.equal(dec4?.level, 0);
+
+  const pipeOnlyGrid = buildContributionCalendarGrid(sampleData, {
+    metric: "events_count",
+    featureId: "PIPE-006"
+  });
+  assert.equal(pipeOnlyGrid.totalEvents, 48);
+  const pipeDec1 = pipeOnlyGrid.weeks.flatMap((w) => w.days).find((d) => d.pt_date === "2026-12-01");
+  assert.equal(pipeDec1?.events_count, 6);
+  assert.equal(pipeDec1?.active_features_count, 1);
 });
 
 test("WP5 Account Tiers: classifies entitled_active, entitled_unused gap, unentitled_blocked, and pivots rows", () => {

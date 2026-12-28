@@ -634,6 +634,9 @@ export const FeatureUsageMonitoringWorkspace: React.FC = () => {
             selectedFeatureId={filterState.featureId || undefined}
             selectedCategory={filterState.category || undefined}
             onRefresh={() => void loadHeatmapMatrix()}
+            onSelectFeature={(featureId) =>
+              setFilterState((prev) => ({ ...prev, featureId }))
+            }
             onClearFeatureNarrowing={() =>
               setFilterState((prev) => ({ ...prev, category: '', featureId: '' }))
             }
