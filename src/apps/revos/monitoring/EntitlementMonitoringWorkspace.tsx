@@ -9,8 +9,10 @@ import {
   Layers,
   RefreshCw,
   Sparkles,
+  Trash2,
   X
 } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext';
 import {
   captureMonitoringStorageSnapshotBackend,
   exportMonitoringReportBackend,
@@ -41,6 +43,7 @@ import { MonitoringDateRangePicker, getPtDateOffsetStr } from './MonitoringDateR
 import { MonitoringOrgDetailDrawer } from './MonitoringOrgDetailDrawer';
 import { MonitoringOrgDirectoryTab } from './MonitoringOrgDirectoryTab';
 import { MonitoringOverviewTab } from './MonitoringOverviewTab';
+import { MonitoringPurgeModal } from './MonitoringPurgeModal';
 import { MonitoringResourcesTab } from './MonitoringResourcesTab';
 import { MonitoringStorageTab } from './MonitoringStorageTab';
 import { MonitoringTransactionsTab } from './MonitoringTransactionsTab';
@@ -63,6 +66,7 @@ const HORIZONTAL_TABS: Array<{ id: MonitoringSubTab; label: string; icon: React.
 ];
 
 export const EntitlementMonitoringWorkspace: React.FC = () => {
+  const { user, profile } = useAuth();
   const [activeSubTab, setActiveSubTab] = useState<MonitoringSubTab>('overview');
   const [dateRange, setDateRange] = useState<MonitoringDateRange>('30d');
   const [customStartDate, setCustomStartDate] = useState<string>(() => getPtDateOffsetStr(-29));
@@ -116,6 +120,7 @@ export const EntitlementMonitoringWorkspace: React.FC = () => {
   const [orgDetail, setOrgDetail] = useState<OrgUsageDetailData | null>(null);
   const [orgDetailLoading, setOrgDetailLoading] = useState(false);
   const [orgDetailError, setOrgDetailError] = useState<string | null>(null);
+  const [purgeModalOpen, setPurgeModalOpen] = useState(false);
 
   const getDateWindowParams = useCallback(
     () =>
@@ -447,6 +452,17 @@ export const EntitlementMonitoringWorkspace: React.FC = () => {
                 <RefreshCw size={13} className={isBusy ? 'animate-spin' : ''} />
                 <span>Refresh</span>
               </button>
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => setPurgeModalOpen(true)}
+                aria-label="Purge historical monitoring data"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 hover:border-rose-500/60 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Trash2 size={13} />
+                <span>Purge Data</span>
+              </button>
             </div>
           </div>
 
@@ -510,6 +526,14 @@ export const EntitlementMonitoringWorkspace: React.FC = () => {
           <MonitoringOverviewTab
             data={overviewData}
             loading={overviewLoading}
+            selectedOrgId={globalOrgId}
+            onFetchAllTimeTrend={async () => {
+              const allRes = await getMonitoringOverviewBackend({
+                date_range: 'all',
+                ...(globalOrgId ? { organization_id: globalOrgId } : {})
+              });
+              return allRes.daily_ai_trend_all_time ?? allRes.daily_ai_trend;
+            }}
             onRefresh={() => void loadOverview()}
             onInspectOrg={handleInspectOrg}
             onNavigateTab={(tab) => setActiveSubTab(tab)}
@@ -520,9 +544,20 @@ export const EntitlementMonitoringWorkspace: React.FC = () => {
           <MonitoringAiCreditsTab
             data={aiData}
             loading={aiLoading}
+            selectedOrgId={globalOrgId}
             selectedModel={aiModel}
             selectedEngine={aiEngine}
             selectedStatus={aiStatus}
+            onFetchAllTimeDailySeries={async () => {
+              const allRes = await getMonitoringAiAnalyticsBackend({
+                date_range: 'all',
+                ...(globalOrgId ? { organization_id: globalOrgId } : {}),
+                ...(aiModel ? { model: aiModel } : {}),
+                ...(aiEngine ? { engine: aiEngine } : {}),
+                ...(aiStatus ? { request_status: aiStatus } : {})
+              });
+              return allRes.daily_series_all_time ?? allRes.daily_series;
+            }}
             onChangeFilters={(next) => {
               if (next.model !== undefined) setAiModel(next.model);
               if (next.engine !== undefined) setAiEngine(next.engine);
@@ -537,8 +572,18 @@ export const EntitlementMonitoringWorkspace: React.FC = () => {
           <MonitoringResourcesTab
             data={resourceData}
             loading={resourceLoading}
+            selectedOrgId={globalOrgId}
             selectedResourceType={resourceTypeFilter}
             selectedEventType={eventTypeFilter}
+            onFetchAllTimeTimeline={async () => {
+              const allRes = await getMonitoringResourceConsumptionBackend({
+                date_range: 'all',
+                ...(globalOrgId ? { organization_id: globalOrgId } : {}),
+                ...(resourceTypeFilter ? { resource_type: resourceTypeFilter } : {}),
+                ...(eventTypeFilter ? { event_type: eventTypeFilter } : {})
+              });
+              return allRes.timeline_daily_all_time ?? allRes.timeline_daily;
+            }}
             onChangeFilters={(next) => {
               if (next.resource_type !== undefined) setResourceTypeFilter(next.resource_type);
               if (next.event_type !== undefined) setEventTypeFilter(next.event_type);
@@ -620,6 +665,21 @@ export const EntitlementMonitoringWorkspace: React.FC = () => {
         }}
         onRetry={() => {
           if (inspectOrgId) void loadOrgDetail(inspectOrgId);
+        }}
+      />
+
+      {/* Date-Range Historical Monitoring Data Purge Modal */}
+      <MonitoringPurgeModal
+        open={purgeModalOpen}
+        userEmail={String(user?.email || profile?.email || '')}
+        defaultStartDate={dateRange === 'custom' ? customStartDate : undefined}
+        defaultEndDate={dateRange === 'custom' ? customEndDate : undefined}
+        onClose={() => setPurgeModalOpen(false)}
+        onPurged={(result) => {
+          setBannerSuccess(
+            `Purged ${result.total_rows.toLocaleString()} historical monitoring record(s) from ${result.start_date_pt} to ${result.end_date_pt} (PT).`
+          );
+          handleRefreshActive();
         }}
       />
     </>

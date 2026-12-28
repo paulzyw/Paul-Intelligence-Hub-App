@@ -57,11 +57,18 @@ test("MonitoringOrgDetailDrawer renders as a viewport-centered modal with index.
   assert.ok(modalSrc.includes("custom-scrollbar-horizontal"));
 });
 
-test("MonitoringOverviewTab aligns all 5 KPI card scores in one row and styles Top AI-Consuming Organizations horizontal scrollbar", () => {
+test("MonitoringOverviewTab aligns all 5 KPI card scores in one row and configures Top 10 AI-Consuming Organizations 3-row Primary Scrolling Bar", () => {
   const ovSrc = readRepoFile("src/apps/revos/monitoring/MonitoringOverviewTab.tsx");
+  const handlersSrc = readRepoFile("supabase/functions/_shared/entitlement-monitoring/handlersCore.ts");
+  const bundleSrc = readRepoFile("supabase/functions/entitlement-monitoring/index.ts");
   const headerSlotMatches = ovSrc.match(/min-h-\[34px\] flex items-start justify-between/g) || [];
   assert.equal(headerSlotMatches.length, 5);
-  assert.ok(ovSrc.includes("overflow-x-auto custom-scrollbar-horizontal"));
+  assert.ok(ovSrc.includes("Top 10 AI-Consuming Organizations"));
+  assert.ok(ovSrc.includes("max-h-[196px] overflow-x-auto overflow-y-auto custom-scrollbar-horizontal-neutral pr-1.5"));
+  assert.ok(ovSrc.includes("h-[34px] text-text-secondary text-left"));
+  assert.ok(ovSrc.includes("h-[54px] hover:bg-bg-primary/60 cursor-pointer transition-colors"));
+  assert.match(handlersSrc, /top_ai_orgs:[\s\S]*?\.slice\(0, 10\)/);
+  assert.match(bundleSrc, /top_ai_orgs:[\s\S]*?\.slice\(0, 10\)/);
 });
 
 test("MonitoringAiCreditsTab aligns all 6 KPI card scores and sets fixed 6-row viewport with custom-scrollbar-vertical for Monthly Archive Totals", () => {
@@ -87,9 +94,10 @@ test("MonitoringStorageTab aligns 4 KPI cards and applies custom-scrollbar-horiz
   const cssSrc = readRepoFile("src/index.css");
   const headerSlotMatches = storageSrc.match(/min-h-\[34px\] flex items-start justify-between/g) || [];
   assert.equal(headerSlotMatches.length, 4);
-  assert.ok(storageSrc.includes("max-h-[260px] overflow-y-auto overflow-x-auto custom-scrollbar-horizontal"));
+  assert.ok(storageSrc.includes("w-full overflow-x-auto custom-scrollbar-horizontal-neutral pb-1.5"));
+  assert.ok(storageSrc.includes("max-h-[260px] overflow-y-auto overflow-x-auto custom-scrollbar-horizontal-neutral"));
   assert.ok(storageSrc.includes("max-h-[404px] overflow-y-auto overflow-x-auto custom-scrollbar-horizontal"));
-  assert.ok(storageSrc.includes("overflow-x-auto max-h-96 overflow-y-auto custom-scrollbar-horizontal"));
+  assert.ok(storageSrc.includes("overflow-x-auto max-h-96 overflow-y-auto custom-scrollbar-horizontal-neutral"));
   assert.match(cssSrc, /\.custom-scrollbar-horizontal::-webkit-scrollbar\s*\{[^}]*width:\s*6px;[^}]*height:\s*6px;/s);
 });
 
@@ -97,7 +105,7 @@ test("MonitoringTransactionsTab paginates at 20 rows per page and applies custom
   const txSrc = readRepoFile("src/apps/revos/monitoring/MonitoringTransactionsTab.tsx");
   const wsSrc = readRepoFile("src/apps/revos/monitoring/EntitlementMonitoringWorkspace.tsx");
   assert.ok(txSrc.includes("const TRANSACTIONS_PAGE_SIZE = 20;"));
-  assert.ok(txSrc.includes("max-h-[764px] overflow-x-auto overflow-y-auto custom-scrollbar-horizontal"));
+  assert.ok(txSrc.includes("max-h-[764px] overflow-x-auto overflow-y-auto custom-scrollbar-horizontal-neutral"));
   assert.ok(wsSrc.includes("page_size: 20"));
 });
 
@@ -148,6 +156,73 @@ test("RevOSConsole renames GTM Compliance to Feature Monitoring placeholder and 
   assert.ok(consoleSrc.includes('title="Feature Monitoring"'));
   assert.ok(consoleSrc.includes('aria-label="Feature Monitoring"'));
   assert.match(consoleSrc, /activeTab === 'compliance' &&[\s\S]*?Feature Monitoring/);
+});
+
+test("MonitoringOverviewTab adds top-right switch between Selected Window and All Recorded daily AI credit velocity", () => {
+  const ovSrc = readRepoFile("src/apps/revos/monitoring/MonitoringOverviewTab.tsx");
+  const wsSrc = readRepoFile("src/apps/revos/monitoring/EntitlementMonitoringWorkspace.tsx");
+
+  assert.ok(ovSrc.includes('aria-label="Daily AI Credit Velocity range switch"'));
+  assert.ok(ovSrc.includes(">Selected Window<") || ovSrc.includes("Selected Window"));
+  assert.ok(ovSrc.includes("All Recorded"));
+  assert.ok(ovSrc.includes("daily_ai_trend_all_time"));
+  assert.ok(ovSrc.includes("buildContinuousRecordedSeries"));
+  assert.ok(ovSrc.includes("overflow-x-auto custom-scrollbar-horizontal-neutral"));
+  assert.ok(ovSrc.includes("allRecordedChartMinWidth"));
+  assert.ok(wsSrc.includes("onFetchAllTimeTrend"));
+  assert.ok(wsSrc.includes("date_range: 'all'"));
+});
+
+test("MonitoringOverviewTab adds top-right switch between 6 Months and All Recorded PT consumption history with Primary Scrolling Bar", () => {
+  const ovSrc = readRepoFile("src/apps/revos/monitoring/MonitoringOverviewTab.tsx");
+
+  assert.ok(ovSrc.includes('aria-label="PT Consumption History range switch"'));
+  assert.ok(ovSrc.includes("6 Months"));
+  assert.ok(ovSrc.includes("monthly_ai_trend_all_time"));
+  assert.ok(ovSrc.includes("buildContinuousRecordedMonths"));
+  assert.ok(ovSrc.includes("allRecordedMonthlyMinWidth"));
+  const primaryBarMatches = ovSrc.match(/overflow-x-auto (?:overflow-y-auto )?custom-scrollbar-horizontal-neutral/g) || [];
+  assert.equal(primaryBarMatches.length, 5);
+  assert.ok(ovSrc.includes("watchlist.map((org) =>"));
+  assert.ok(ovSrc.includes("recent_alerts.map((al) =>"));
+});
+
+test("MonitoringAiCreditsTab adds top-right switch between Selected Window and All Recorded with Primary Scrolling Bar", () => {
+  const aiSrc = readRepoFile("src/apps/revos/monitoring/MonitoringAiCreditsTab.tsx");
+  const wsSrc = readRepoFile("src/apps/revos/monitoring/EntitlementMonitoringWorkspace.tsx");
+
+  assert.ok(aiSrc.includes('aria-label="Daily AI Credits chart range switch"'));
+  assert.ok(aiSrc.includes("Selected Window"));
+  assert.ok(aiSrc.includes("All Recorded"));
+  assert.ok(aiSrc.includes("daily_series_all_time"));
+  assert.ok(aiSrc.includes("buildContinuousDailySeries"));
+  assert.ok(aiSrc.includes("overflow-x-auto custom-scrollbar-horizontal-neutral"));
+  assert.ok(aiSrc.includes("allRecordedChartMinWidth"));
+  assert.ok(wsSrc.includes("onFetchAllTimeDailySeries"));
+});
+
+test("MonitoringResourcesTab adds top-right switch between Selected Window and All Recorded with Primary Scrolling Bar", () => {
+  const resSrc = readRepoFile("src/apps/revos/monitoring/MonitoringResourcesTab.tsx");
+  const wsSrc = readRepoFile("src/apps/revos/monitoring/EntitlementMonitoringWorkspace.tsx");
+
+  assert.ok(resSrc.includes('aria-label="Daily Commercial Record Creation Velocity range switch"'));
+  assert.ok(resSrc.includes("Selected Window"));
+  assert.ok(resSrc.includes("All Recorded"));
+  assert.ok(resSrc.includes("timeline_daily_all_time"));
+  assert.ok(resSrc.includes("buildContinuousResourceTimeline"));
+  assert.ok(resSrc.includes("overflow-x-auto custom-scrollbar-horizontal-neutral"));
+  assert.ok(resSrc.includes("allRecordedChartMinWidth"));
+  assert.ok(wsSrc.includes("onFetchAllTimeTimeline"));
+});
+
+test("RevOS Console user table and dynamic EFME matrix tables apply Primary Scrolling Bar", () => {
+  const consoleSrc = readRepoFile("src/pages/RevOSConsole.tsx");
+  const entSrc = readRepoFile("src/apps/revos/components/EntitlementAccessMatrixManager.tsx");
+  const featSrc = readRepoFile("src/apps/revos/components/FeatureAccessMatrixManager.tsx");
+
+  assert.ok(consoleSrc.includes('overflow-x-auto custom-scrollbar-horizontal-neutral'));
+  assert.ok(entSrc.includes('relative overflow-x-auto custom-scrollbar-horizontal-neutral'));
+  assert.ok(featSrc.includes('relative overflow-x-auto custom-scrollbar-horizontal-neutral max-h-[640px] overflow-y-auto'));
 });
 
 

@@ -381,13 +381,28 @@ export const handleGetOverview = async (
     .order("period_month", { ascending: true });
   if (orgFilter) summariesQuery = summariesQuery.eq("organization_id", orgFilter);
 
+  let allTimeLogsPromise: Promise<{ data: any[] | null }>;
+  if (win.dateRange === "all") {
+    allTimeLogsPromise = Promise.resolve({ data: null });
+  } else {
+    let allTimeLogsQuery = adminSupabase
+      .from("gemini_usage_logs")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(10000);
+    if (orgFilter) allTimeLogsQuery = allTimeLogsQuery.eq("org_id", orgFilter);
+    allTimeLogsPromise = allTimeLogsQuery;
+  }
+
   const [
     { data: usageLogs },
+    { data: allTimeUsageLogsRaw },
     { data: periodSummaries },
     { data: storageSnapshots },
     { data: reconLogs }
   ] = await Promise.all([
     logsQuery,
+    allTimeLogsPromise,
     summariesQuery,
     adminSupabase.from("storage_usage_snapshots").select("*").order("snapshot_date", { ascending: false }).limit(2),
     adminSupabase.from("entitlement_reconciliation_logs").select("*").order("detected_at", { ascending: false }).limit(25)
@@ -477,6 +492,71 @@ export const handleGetOverview = async (
     }
   }
 
+  const allTimeSourceLogs = win.dateRange === "all" ? (usageLogs || []) : (allTimeUsageLogsRaw || []);
+  const allTimeDailyBuckets = new Map<
+    string,
+    {
+      date_pt: string;
+      requests: number;
+      blocked_requests: number;
+      input_tokens: number;
+      output_tokens: number;
+      credits_consumed: number;
+      cost_usd: number;
+    }
+  >();
+
+  for (const log of allTimeSourceLogs) {
+    const status = String(log?.request_status || "success");
+    const metrics = resolveLogPricingMetrics(log, directory.sortedDefs);
+    const dPt = toPtDateStr(log?.created_at);
+    if (!dPt) continue;
+    const bucket = allTimeDailyBuckets.get(dPt) || {
+      date_pt: dPt,
+      requests: 0,
+      blocked_requests: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      credits_consumed: 0,
+      cost_usd: 0
+    };
+    bucket.requests += 1;
+    if (status === "blocked_by_quota" || status === "rate_limited_429") bucket.blocked_requests += 1;
+    bucket.input_tokens += Math.max(0, Number(log?.input_tokens || 0));
+    bucket.output_tokens += Math.max(0, Number(log?.output_tokens || 0));
+    bucket.credits_consumed = Number((bucket.credits_consumed + metrics.credits_consumed).toFixed(4));
+    bucket.cost_usd = Number((bucket.cost_usd + metrics.total_cost_usd).toFixed(6));
+    allTimeDailyBuckets.set(dPt, bucket);
+  }
+
+  const recordedDatesSorted = Array.from(allTimeDailyBuckets.keys()).sort((a, b) => a.localeCompare(b));
+  let dailyAiTrendAllTime = recordedDatesSorted.map((d) => allTimeDailyBuckets.get(d)!);
+  if (recordedDatesSorted.length >= 2) {
+    const firstMs = Date.parse(`${recordedDatesSorted[0]}T12:00:00Z`);
+    const lastMs = Date.parse(`${recordedDatesSorted[recordedDatesSorted.length - 1]}T12:00:00Z`);
+    const spanDays = Number.isFinite(firstMs) && Number.isFinite(lastMs)
+      ? Math.round((lastMs - firstMs) / 86_400_000) + 1
+      : 0;
+    if (spanDays >= 2 && spanDays <= 730) {
+      const filled: typeof dailyAiTrendAllTime = [];
+      for (let i = 0; i < spanDays; i++) {
+        const dt = new Date(firstMs + i * 86_400_000).toISOString().slice(0, 10);
+        filled.push(
+          allTimeDailyBuckets.get(dt) || {
+            date_pt: dt,
+            requests: 0,
+            blocked_requests: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            credits_consumed: 0,
+            cost_usd: 0
+          }
+        );
+      }
+      dailyAiTrendAllTime = filled;
+    }
+  }
+
   const recentMonths = getRecentPtMonths(6, now);
   const monthlyMap = new Map<
     string,
@@ -526,6 +606,102 @@ export const handleGetOverview = async (
     liveMonthEntry.output_tokens = totalOutputTokensMonth;
     liveMonthEntry.cost_usd = totalCostUsdMonth;
     liveMonthEntry.requests = currentMonthLogs.length;
+  }
+
+  // All recorded months (archives + unarchived historical log months + live current month)
+  type MonthlyTrendEntry = {
+    period_month: string;
+    credits_consumed: number;
+    ai_credit_limit: number;
+    input_tokens: number;
+    output_tokens: number;
+    cost_usd: number;
+    requests: number;
+    is_live_current_month: boolean;
+  };
+  const allTimeMonthlyMap = new Map<string, MonthlyTrendEntry>();
+  const ensureMonthEntry = (pm: string): MonthlyTrendEntry => {
+    let existing = allTimeMonthlyMap.get(pm);
+    if (!existing) {
+      existing = {
+        period_month: pm,
+        credits_consumed: 0,
+        ai_credit_limit: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        cost_usd: 0,
+        requests: 0,
+        is_live_current_month: pm === win.currentPtMonth
+      };
+      allTimeMonthlyMap.set(pm, existing);
+    }
+    return existing;
+  };
+
+  const archivedMonthsSet = new Set<string>();
+  for (const s of periodSummaries || []) {
+    const pm = String(s?.period_month || "");
+    if (!/^\d{4}-\d{2}$/.test(pm) || pm === win.currentPtMonth) continue;
+    archivedMonthsSet.add(pm);
+    const entry = ensureMonthEntry(pm);
+    entry.credits_consumed = Number((entry.credits_consumed + Number(s.ai_credits_consumed_snapshot || 0)).toFixed(4));
+    entry.ai_credit_limit = Number((entry.ai_credit_limit + Number(s.ai_credit_limit_snapshot || 0)).toFixed(4));
+    entry.input_tokens += Number(s.input_tokens_snapshot || 0);
+    entry.output_tokens += Number(s.output_tokens_snapshot || 0);
+    entry.cost_usd = Number((entry.cost_usd + Number(s.total_cost_usd_snapshot || 0)).toFixed(6));
+    entry.requests += Number(s.total_requests_snapshot || 0);
+  }
+
+  // Include any historical months from logs that do not have an archive row yet (avoid double counting archived months)
+  for (const dayBucket of allTimeDailyBuckets.values()) {
+    const pm = dayBucket.date_pt.slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(pm) || pm === win.currentPtMonth || archivedMonthsSet.has(pm)) continue;
+    const entry = ensureMonthEntry(pm);
+    entry.credits_consumed = Number((entry.credits_consumed + dayBucket.credits_consumed).toFixed(4));
+    entry.input_tokens += dayBucket.input_tokens;
+    entry.output_tokens += dayBucket.output_tokens;
+    entry.cost_usd = Number((entry.cost_usd + dayBucket.cost_usd).toFixed(6));
+    entry.requests += dayBucket.requests;
+  }
+
+  // Always include live current PT month totals
+  const liveAllTimeMonth = ensureMonthEntry(win.currentPtMonth);
+  const currentMonthAllTimeLogsCount = allTimeSourceLogs.filter(
+    (l: any) => toPtMonthStr(l?.created_at) === win.currentPtMonth
+  ).length;
+  liveAllTimeMonth.credits_consumed = totalAiConsumed;
+  liveAllTimeMonth.ai_credit_limit = totalAiEntitled;
+  liveAllTimeMonth.input_tokens = totalInputTokensMonth;
+  liveAllTimeMonth.output_tokens = totalOutputTokensMonth;
+  liveAllTimeMonth.cost_usd = totalCostUsdMonth;
+  liveAllTimeMonth.requests = currentMonthAllTimeLogsCount;
+
+  const sortedRecordedMonths = Array.from(allTimeMonthlyMap.keys()).sort((a, b) => a.localeCompare(b));
+  let monthlyAiTrendAllTime: MonthlyTrendEntry[] = sortedRecordedMonths.map((m) => allTimeMonthlyMap.get(m)!);
+  if (sortedRecordedMonths.length >= 2) {
+    const [sYr, sMo] = sortedRecordedMonths[0].split("-").map(Number);
+    const [eYr, eMo] = sortedRecordedMonths[sortedRecordedMonths.length - 1].split("-").map(Number);
+    const spanMonths = (eYr - sYr) * 12 + (eMo - sMo) + 1;
+    if (spanMonths >= 2 && spanMonths <= 120) {
+      const filledMonths: MonthlyTrendEntry[] = [];
+      for (let i = 0; i < spanMonths; i++) {
+        const d = new Date(Date.UTC(sYr, sMo - 1 + i, 1));
+        const pm = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+        filledMonths.push(
+          allTimeMonthlyMap.get(pm) || {
+            period_month: pm,
+            credits_consumed: 0,
+            ai_credit_limit: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_usd: 0,
+            requests: 0,
+            is_live_current_month: pm === win.currentPtMonth
+          }
+        );
+      }
+      monthlyAiTrendAllTime = filledMonths;
+    }
   }
 
   const resourceTotals = {
@@ -609,10 +785,12 @@ export const handleGetOverview = async (
       },
       resource_totals: resourceTotals,
       monthly_ai_trend: Array.from(monthlyMap.values()).sort((a, b) => a.period_month.localeCompare(b.period_month)),
+      monthly_ai_trend_all_time: monthlyAiTrendAllTime,
       daily_ai_trend: Array.from(dailyBuckets.values()).sort((a, b) => a.date_pt.localeCompare(b.date_pt)),
+      daily_ai_trend_all_time: dailyAiTrendAllTime,
       top_ai_orgs: [...orgRows]
         .sort((a, b) => b.ai_credits_used - a.ai_credits_used || b.ai_credit_pct - a.ai_credit_pct)
-        .slice(0, 8),
+        .slice(0, 10),
       watchlist: highRiskOrgs
         .sort((a, b) => b.ai_credit_pct - a.ai_credit_pct)
         .slice(0, 12),
@@ -657,8 +835,22 @@ export const handleGetAiCreditAnalytics = async (
     .order("period_month", { ascending: true });
   if (orgFilter) summariesQuery = summariesQuery.eq("organization_id", orgFilter);
 
-  const [{ data: rawLogs }, { data: periodSummaries }] = await Promise.all([
+  let allTimeAiLogsPromise: Promise<{ data: any[] | null }>;
+  if (win.dateRange === "all") {
+    allTimeAiLogsPromise = Promise.resolve({ data: null });
+  } else {
+    let allTimeAiLogsQuery = adminSupabase
+      .from("gemini_usage_logs")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(10000);
+    if (orgFilter) allTimeAiLogsQuery = allTimeAiLogsQuery.eq("org_id", orgFilter);
+    allTimeAiLogsPromise = allTimeAiLogsQuery;
+  }
+
+  const [{ data: rawLogs }, { data: allTimeRawLogs }, { data: periodSummaries }] = await Promise.all([
     logsQuery,
+    allTimeAiLogsPromise,
     summariesQuery
   ]);
 
@@ -831,6 +1023,82 @@ export const handleGetAiCreditAnalytics = async (
     }
   }
 
+  // All-recorded-dates daily series (honoring org, model, engine, and status filters)
+  const allTimeSourceAiLogs = win.dateRange === "all" ? (rawLogs || []) : (allTimeRawLogs || []);
+  const allTimeFilteredAiLogs = allTimeSourceAiLogs.filter((l: any) => {
+    if (modelFilter && String(l?.model || "").toLowerCase() !== modelFilter) return false;
+    if (engineFilter && String(l?.engine || "").toLowerCase() !== engineFilter) return false;
+    if (statusFilter && String(l?.request_status || "").toLowerCase() !== statusFilter) return false;
+    return true;
+  });
+
+  type DailyAiSeriesPoint = {
+    date_pt: string;
+    requests: number;
+    successful_requests: number;
+    failed_requests: number;
+    input_tokens: number;
+    output_tokens: number;
+    credits_consumed: number;
+    cost_usd: number;
+  };
+  const allTimeDailyMap = new Map<string, DailyAiSeriesPoint>();
+  for (const log of allTimeFilteredAiLogs) {
+    const reqStatus = String(log?.request_status || "success");
+    const inTok = Math.max(0, Number(log?.input_tokens || 0));
+    const outTok = Math.max(0, Number(log?.output_tokens || 0));
+    const metrics = resolveLogPricingMetrics(log, directory.sortedDefs);
+    const dPt = toPtDateStr(log?.created_at);
+    if (!dPt) continue;
+    const b = allTimeDailyMap.get(dPt) || {
+      date_pt: dPt,
+      requests: 0,
+      successful_requests: 0,
+      failed_requests: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      credits_consumed: 0,
+      cost_usd: 0
+    };
+    b.requests += 1;
+    if (reqStatus === "success") b.successful_requests += 1;
+    else b.failed_requests += 1;
+    b.input_tokens += inTok;
+    b.output_tokens += outTok;
+    b.credits_consumed = Number((b.credits_consumed + metrics.credits_consumed).toFixed(4));
+    b.cost_usd = Number((b.cost_usd + metrics.total_cost_usd).toFixed(6));
+    allTimeDailyMap.set(dPt, b);
+  }
+
+  const allTimeDatesSorted = Array.from(allTimeDailyMap.keys()).sort((a, b) => a.localeCompare(b));
+  let dailySeriesAllTime: DailyAiSeriesPoint[] = allTimeDatesSorted.map((d) => allTimeDailyMap.get(d)!);
+  if (allTimeDatesSorted.length >= 2) {
+    const firstMs = Date.parse(`${allTimeDatesSorted[0]}T12:00:00Z`);
+    const lastMs = Date.parse(`${allTimeDatesSorted[allTimeDatesSorted.length - 1]}T12:00:00Z`);
+    const spanDays = Number.isFinite(firstMs) && Number.isFinite(lastMs)
+      ? Math.round((lastMs - firstMs) / 86_400_000) + 1
+      : 0;
+    if (spanDays >= 2 && spanDays <= 730) {
+      const filled: DailyAiSeriesPoint[] = [];
+      for (let i = 0; i < spanDays; i++) {
+        const dt = new Date(firstMs + i * 86_400_000).toISOString().slice(0, 10);
+        filled.push(
+          allTimeDailyMap.get(dt) || {
+            date_pt: dt,
+            requests: 0,
+            successful_requests: 0,
+            failed_requests: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            credits_consumed: 0,
+            cost_usd: 0
+          }
+        );
+      }
+      dailySeriesAllTime = filled;
+    }
+  }
+
   // Monthly history combining archives + live current month
   const monthlyMap = new Map<string, { period_month: string; credits_consumed: number; input_tokens: number; output_tokens: number; cost_usd: number; requests: number; is_live_current_month: boolean }>();
   for (const m of getRecentPtMonths(6, now)) {
@@ -894,6 +1162,7 @@ export const handleGetAiCreditAnalytics = async (
         avg_latency_ms: latencyCount > 0 ? Math.round(latencySum / latencyCount) : 0
       },
       daily_series: Array.from(dailyMap.values()).sort((a, b) => a.date_pt.localeCompare(b.date_pt)),
+      daily_series_all_time: dailySeriesAllTime,
       monthly_history: Array.from(monthlyMap.values()).sort((a, b) => a.period_month.localeCompare(b.period_month)),
       by_model: Array.from(byModelMap.values())
         .map((m) => ({
@@ -957,7 +1226,25 @@ export const handleGetResourceConsumption = async (
   if (resourceFilter) eventsQuery = eventsQuery.eq("resource_type", resourceFilter);
   if (eventFilter) eventsQuery = eventsQuery.eq("event_type", eventFilter);
 
-  const { data: events } = await eventsQuery;
+  let allTimeEventsPromise: Promise<{ data: any[] | null }>;
+  if (win.dateRange === "all") {
+    allTimeEventsPromise = Promise.resolve({ data: null });
+  } else {
+    let allTimeEventsQuery = adminSupabase
+      .from("resource_consumption_events")
+      .select("*")
+      .order("occurred_at", { ascending: false })
+      .limit(10000);
+    if (orgFilter) allTimeEventsQuery = allTimeEventsQuery.eq("org_id", orgFilter);
+    if (resourceFilter) allTimeEventsQuery = allTimeEventsQuery.eq("resource_type", resourceFilter);
+    if (eventFilter) allTimeEventsQuery = allTimeEventsQuery.eq("event_type", eventFilter);
+    allTimeEventsPromise = allTimeEventsQuery;
+  }
+
+  const [{ data: events }, { data: allTimeEventsRaw }] = await Promise.all([
+    eventsQuery,
+    allTimeEventsPromise
+  ]);
 
   const activeOrgs = orgRows.filter((r) => r.status === "active");
   const authoritativeQuotas = {
@@ -1090,6 +1377,76 @@ export const handleGetResourceConsumption = async (
     }
   }
 
+  type ResourceTimelinePoint = {
+    date_pt: string;
+    gtmos_created: number;
+    leads_created: number;
+    pipeline_created: number;
+    ve_created: number;
+    archived_or_deleted: number;
+    status_changed: number;
+    total_events: number;
+  };
+  const allTimeSourceEvents = win.dateRange === "all" ? (events || []) : (allTimeEventsRaw || []);
+  const allTimeTimelineMap = new Map<string, ResourceTimelinePoint>();
+  for (const ev of allTimeSourceEvents) {
+    const rt = String(ev?.resource_type || "");
+    const et = String(ev?.event_type || "");
+    const dPt = toPtDateStr(ev?.occurred_at);
+    if (!dPt) continue;
+    const bucket = allTimeTimelineMap.get(dPt) || {
+      date_pt: dPt,
+      gtmos_created: 0,
+      leads_created: 0,
+      pipeline_created: 0,
+      ve_created: 0,
+      archived_or_deleted: 0,
+      status_changed: 0,
+      total_events: 0
+    };
+    bucket.total_events += 1;
+    if (et === "created") {
+      if (rt === "gtmos_campaign") bucket.gtmos_created += 1;
+      else if (rt === "lead_record") bucket.leads_created += 1;
+      else if (rt === "pipeline_opportunity") bucket.pipeline_created += 1;
+      else if (rt === "ve_business_case") bucket.ve_created += 1;
+    } else if (et === "archived" || et === "deleted") {
+      bucket.archived_or_deleted += 1;
+    } else if (et === "status_changed" || et === "restored") {
+      bucket.status_changed += 1;
+    }
+    allTimeTimelineMap.set(dPt, bucket);
+  }
+
+  const allTimeEventDates = Array.from(allTimeTimelineMap.keys()).sort((a, b) => a.localeCompare(b));
+  let timelineDailyAllTime: ResourceTimelinePoint[] = allTimeEventDates.map((d) => allTimeTimelineMap.get(d)!);
+  if (allTimeEventDates.length >= 2) {
+    const firstMs = Date.parse(`${allTimeEventDates[0]}T12:00:00Z`);
+    const lastMs = Date.parse(`${allTimeEventDates[allTimeEventDates.length - 1]}T12:00:00Z`);
+    const spanDays = Number.isFinite(firstMs) && Number.isFinite(lastMs)
+      ? Math.round((lastMs - firstMs) / 86_400_000) + 1
+      : 0;
+    if (spanDays >= 2 && spanDays <= 730) {
+      const filled: ResourceTimelinePoint[] = [];
+      for (let i = 0; i < spanDays; i++) {
+        const dt = new Date(firstMs + i * 86_400_000).toISOString().slice(0, 10);
+        filled.push(
+          allTimeTimelineMap.get(dt) || {
+            date_pt: dt,
+            gtmos_created: 0,
+            leads_created: 0,
+            pipeline_created: 0,
+            ve_created: 0,
+            archived_or_deleted: 0,
+            status_changed: 0,
+            total_events: 0
+          }
+        );
+      }
+      timelineDailyAllTime = filled;
+    }
+  }
+
   const highUtilizationOrgs = orgRows
     .filter(
       (r) =>
@@ -1109,6 +1466,7 @@ export const handleGetResourceConsumption = async (
       authoritative_quotas: authoritativeQuotas,
       by_resource_type: Array.from(byTypeMap.values()),
       timeline_daily: Array.from(dailyTimelineMap.values()).sort((a, b) => a.date_pt.localeCompare(b.date_pt)),
+      timeline_daily_all_time: timelineDailyAllTime,
       high_utilization_orgs: highUtilizationOrgs.slice(0, 25),
       recent_events: (events || []).slice(0, 60).map((ev: any) => {
         const user = ev?.user_id ? directory.userMap.get(String(ev.user_id)) : undefined;

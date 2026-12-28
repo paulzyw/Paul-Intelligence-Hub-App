@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -29,11 +29,58 @@ const QUOTA_CARD_META: Record<
   enterprise_seat: { icon: UserCheck, iconColorClass: 'text-indigo-400' }
 };
 
+type ResourceTimelinePoint = ResourceConsumptionData['timeline_daily'][number];
+
+const buildContinuousResourceTimeline = (points: ResourceTimelinePoint[]): ResourceTimelinePoint[] => {
+  const byDate = new Map<string, ResourceTimelinePoint>();
+  for (const pt of points || []) {
+    if (!pt?.date_pt) continue;
+    byDate.set(pt.date_pt, pt);
+  }
+  const activeDates = Array.from(byDate.values())
+    .filter((pt) => Number(pt.total_events || 0) > 0)
+    .map((pt) => pt.date_pt)
+    .sort((a, b) => a.localeCompare(b));
+
+  if (activeDates.length === 0) return [];
+  if (activeDates.length === 1) return [byDate.get(activeDates[0])!];
+
+  const firstMs = Date.parse(`${activeDates[0]}T12:00:00Z`);
+  const lastMs = Date.parse(`${activeDates[activeDates.length - 1]}T12:00:00Z`);
+  const spanDays = Number.isFinite(firstMs) && Number.isFinite(lastMs)
+    ? Math.round((lastMs - firstMs) / 86_400_000) + 1
+    : 0;
+
+  if (spanDays >= 2 && spanDays <= 730) {
+    const filled: ResourceTimelinePoint[] = [];
+    for (let i = 0; i < spanDays; i++) {
+      const dt = new Date(firstMs + i * 86_400_000).toISOString().slice(0, 10);
+      filled.push(
+        byDate.get(dt) || {
+          date_pt: dt,
+          gtmos_created: 0,
+          leads_created: 0,
+          pipeline_created: 0,
+          ve_created: 0,
+          archived_or_deleted: 0,
+          status_changed: 0,
+          total_events: 0
+        }
+      );
+    }
+    return filled;
+  }
+
+  return activeDates.map((d) => byDate.get(d)!);
+};
+
 interface MonitoringResourcesTabProps {
   data: ResourceConsumptionData | null;
   loading: boolean;
+  selectedOrgId?: string;
   selectedResourceType: string;
   selectedEventType: string;
+  onFetchAllTimeTimeline?: () => Promise<ResourceTimelinePoint[]>;
   onChangeFilters: (next: { resource_type?: string; event_type?: string }) => void;
   onRefresh: () => void;
   onInspectOrg: (organizationId: string) => void;
@@ -42,17 +89,83 @@ interface MonitoringResourcesTabProps {
 export const MonitoringResourcesTab: React.FC<MonitoringResourcesTabProps> = ({
   data,
   loading,
+  selectedOrgId = '',
   selectedResourceType,
   selectedEventType,
+  onFetchAllTimeTimeline,
   onChangeFilters,
   onRefresh,
   onInspectOrg
 }) => {
   const [eventsPage, setEventsPage] = useState(1);
+  const [timelineView, setTimelineView] = useState<'window' | 'all'>('window');
+  const [fallbackAllTime, setFallbackAllTime] = useState<{
+    filterKey: string;
+    series: ResourceTimelinePoint[];
+  } | null>(null);
+  const [loadingAllTime, setLoadingAllTime] = useState(false);
+
+  const filterKey = `${selectedOrgId}|${selectedResourceType}|${selectedEventType}`;
+
+  const serverAllTimeTimeline = useMemo(() => {
+    if (!data) return null;
+    if (Array.isArray(data.timeline_daily_all_time)) {
+      return data.timeline_daily_all_time;
+    }
+    return null;
+  }, [data]);
 
   useEffect(() => {
     setEventsPage(1);
   }, [selectedResourceType, selectedEventType, data?.recent_events.length]);
+
+  useEffect(() => {
+    if (timelineView !== 'all' || serverAllTimeTimeline !== null || !onFetchAllTimeTimeline) {
+      return;
+    }
+    if (fallbackAllTime && fallbackAllTime.filterKey === filterKey) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingAllTime(true);
+    void onFetchAllTimeTimeline()
+      .then((raw) => {
+        if (cancelled) return;
+        setFallbackAllTime({
+          filterKey,
+          series: buildContinuousResourceTimeline(raw)
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFallbackAllTime({ filterKey, series: [] });
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAllTime(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [timelineView, serverAllTimeTimeline, onFetchAllTimeTimeline, filterKey, fallbackAllTime]);
+
+  const activeAllTimeTimeline = useMemo(() => {
+    if (serverAllTimeTimeline !== null) return serverAllTimeTimeline;
+    if (fallbackAllTime && fallbackAllTime.filterKey === filterKey) return fallbackAllTime.series;
+    return [];
+  }, [serverAllTimeTimeline, fallbackAllTime, filterKey]);
+
+  const activeTimelineData = timelineView === 'all' ? activeAllTimeTimeline : (data?.timeline_daily ?? []);
+  const spansMultipleYears = useMemo(() => {
+    if (activeTimelineData.length < 2) return false;
+    const firstYear = activeTimelineData[0]?.date_pt?.slice(0, 4);
+    const lastYear = activeTimelineData[activeTimelineData.length - 1]?.date_pt?.slice(0, 4);
+    return Boolean(firstYear && lastYear && firstYear !== lastYear);
+  }, [activeTimelineData]);
+
+  const allRecordedChartMinWidth = useMemo(() => {
+    if (timelineView !== 'all' || activeTimelineData.length <= 30) return undefined;
+    return `${Math.min(activeTimelineData.length * 32, 12000)}px`;
+  }, [timelineView, activeTimelineData.length]);
 
   if (loading && !data) {
     return (
@@ -170,26 +283,94 @@ export const MonitoringResourcesTab: React.FC<MonitoringResourcesTabProps> = ({
       {/* Creation & Lifecycle Stacked Chart + Module Totals */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-8 rounded-xl border border-border bg-bg-surface p-5 space-y-3">
-          <div>
-            <h3 className="text-sm font-bold text-text-primary">Daily Commercial Record Creation Velocity (PT)</h3>
-            <p className="text-xs text-text-secondary">Stacked creations across GTMOS, Leads, Pipeline, and VE Business Cases</p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-text-primary">Daily Commercial Record Creation Velocity (PT)</h3>
+              <p className="text-xs text-text-secondary">
+                {timelineView === 'all'
+                  ? activeAllTimeTimeline.length > 0
+                    ? `All recorded dates: ${activeAllTimeTimeline[0].date_pt} → ${activeAllTimeTimeline[activeAllTimeTimeline.length - 1].date_pt} (PT)`
+                    : 'Stacked creations across all recorded dates (PT)'
+                  : 'Stacked creations across GTMOS, Leads, Pipeline, and VE Business Cases'}
+              </p>
+            </div>
+            <div
+              role="group"
+              aria-label="Daily Commercial Record Creation Velocity range switch"
+              className="inline-flex items-center rounded-lg border border-border bg-bg-primary p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => setTimelineView('window')}
+                aria-pressed={timelineView === 'window'}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  timelineView === 'window'
+                    ? 'bg-accent text-slate-950'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Selected Window
+              </button>
+              <button
+                type="button"
+                onClick={() => setTimelineView('all')}
+                aria-pressed={timelineView === 'all'}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  timelineView === 'all'
+                    ? 'bg-accent text-slate-950'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                All Recorded
+              </button>
+            </div>
           </div>
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.timeline_daily} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                <XAxis dataKey="date_pt" tick={{ fontSize: 11, fill: '#94a3b8' }} tickFormatter={(v: string) => v.slice(5)} />
-                <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} allowDecimals={false} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#121416', borderColor: '#2D3748', borderRadius: '8px', fontSize: '12px', color: '#F4F4F9' }}
-                />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
-                <Bar dataKey="gtmos_created" stackId="ev" name="GTMOS" fill="#ED8936" />
-                <Bar dataKey="leads_created" stackId="ev" name="Leads" fill="#00A3E0" />
-                <Bar dataKey="pipeline_created" stackId="ev" name="Pipeline" fill="#10B981" />
-                <Bar dataKey="ve_created" stackId="ev" name="VE Cases" fill="#A855F7" radius={[3, 3, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+          <div
+            className={
+              timelineView === 'all'
+                ? 'w-full overflow-x-auto custom-scrollbar-horizontal-neutral pb-1.5'
+                : 'h-72 w-full'
+            }
+          >
+            {timelineView === 'all' && loadingAllTime ? (
+              <div className="h-72 w-full flex flex-col items-center justify-center gap-2 text-xs text-text-secondary">
+                <RefreshCw size={18} className="animate-spin text-accent" />
+                <span>Loading all recorded dates...</span>
+              </div>
+            ) : timelineView === 'all' && activeTimelineData.length === 0 ? (
+              <div className="h-72 w-full flex items-center justify-center text-xs text-text-secondary">
+                No recorded commercial lifecycle events yet.
+              </div>
+            ) : (
+              <div
+                className="h-72 w-full"
+                style={allRecordedChartMinWidth ? { minWidth: allRecordedChartMinWidth } : undefined}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={activeTimelineData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                    <XAxis
+                      dataKey="date_pt"
+                      minTickGap={24}
+                      tick={{ fontSize: 11, fill: '#94a3b8' }}
+                      tickFormatter={(v: string) =>
+                        !v ? '' : spansMultipleYears ? v.slice(2) : v.slice(5)
+                      }
+                    />
+                    <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} allowDecimals={false} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: '#121416', borderColor: '#2D3748', borderRadius: '8px', fontSize: '12px', color: '#F4F4F9' }}
+                      labelFormatter={(label: any) => (label ? `${label} (PT)` : '')}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '11px' }} />
+                    <Bar dataKey="gtmos_created" stackId="ev" name="GTMOS" fill="#ED8936" />
+                    <Bar dataKey="leads_created" stackId="ev" name="Leads" fill="#00A3E0" />
+                    <Bar dataKey="pipeline_created" stackId="ev" name="Pipeline" fill="#10B981" />
+                    <Bar dataKey="ve_created" stackId="ev" name="VE Cases" fill="#A855F7" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
         </div>
 

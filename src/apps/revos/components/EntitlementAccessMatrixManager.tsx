@@ -494,7 +494,7 @@ export const EntitlementAccessMatrixManager: React.FC<{
       </div>
 
       {/* Table */}
-      <div className="relative overflow-x-auto custom-scrollbar-horizontal">
+      <div className="relative overflow-x-auto custom-scrollbar-horizontal-neutral">
         {isLoading ? (
           <div className="py-16 flex flex-col items-center justify-center gap-3 text-text-secondary">
             <Loader2 size={28} className="animate-spin text-accent" />

@@ -11,17 +11,20 @@ var SUPER_ADMIN_MONITORING_PERMISSIONS = [
   "monitoring.view",
   "monitoring.export",
   "monitoring.reconcile",
-  "monitoring.capture_storage"
+  "monitoring.capture_storage",
+  "monitoring.purge"
 ];
 var MONITORING_PERMISSION_ALIASES = {
   "monitoring.view": "monitoring.view",
   "monitoring.export": "monitoring.export",
   "monitoring.reconcile": "monitoring.reconcile",
   "monitoring.capture_storage": "monitoring.capture_storage",
+  "monitoring.purge": "monitoring.purge",
   MONITORING_VIEW: "monitoring.view",
   MONITORING_EXPORT: "monitoring.export",
   MONITORING_RECONCILE: "monitoring.reconcile",
-  MONITORING_CAPTURE_STORAGE: "monitoring.capture_storage"
+  MONITORING_CAPTURE_STORAGE: "monitoring.capture_storage",
+  MONITORING_PURGE: "monitoring.purge"
 };
 var MONITORING_CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -371,6 +374,68 @@ var recordMonitoringAudit = async (adminSupabase, params) => {
 var extractBearerToken = (req) => {
   const authHeader = req.headers.get("authorization") || req.headers.get("Authorization") || "";
   return authHeader.replace(/^Bearer\s+/i, "").trim();
+};
+var decodeBase64Url = (segment) => {
+  const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  if (typeof globalThis.atob === "function") {
+    return globalThis.atob(padded);
+  }
+  const buf = globalThis.Buffer;
+  if (buf && typeof buf.from === "function") {
+    return buf.from(padded, "base64").toString("utf8");
+  }
+  throw new Error("Base64 decoder unavailable.");
+};
+var decodeJwtPayloadSafe = (token) => {
+  try {
+    const parts = String(token || "").split(".");
+    if (parts.length !== 3 || !parts[1]) return null;
+    const rawJson = decodeBase64Url(parts[1]);
+    const parsed = JSON.parse(rawJson);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+var verifyFreshPasswordReauth = (req, maxAgeSeconds = 180, nowMs = Date.now()) => {
+  const token = extractBearerToken(req);
+  const claims = decodeJwtPayloadSafe(token);
+  if (!claims) {
+    return { ok: false, message: "Password re-authentication token could not be verified." };
+  }
+  const nowSec = Math.floor(nowMs / 1e3);
+  const iat = Number(claims.iat);
+  if (!Number.isFinite(iat) || iat <= 0 || iat > nowSec + 30) {
+    return { ok: false, message: "Re-authentication token timestamp is invalid. Please re-enter your password." };
+  }
+  if (nowSec - iat > maxAgeSeconds) {
+    return {
+      ok: false,
+      message: "Password verification expired. Please re-enter your account password to authorize deletion."
+    };
+  }
+  const amr = claims.amr;
+  if (!Array.isArray(amr) || amr.length === 0) {
+    return {
+      ok: false,
+      message: "Fresh password authentication proof (amr) is missing. Please re-enter your account password."
+    };
+  }
+  const hasFreshPasswordEntry = amr.some((entry) => {
+    const method = String(entry?.method || "").trim().toLowerCase();
+    if (method !== "password") return false;
+    if (entry?.timestamp === void 0 || entry?.timestamp === null) return true;
+    const ts = Number(entry.timestamp);
+    return Number.isFinite(ts) && ts > 0 && ts <= nowSec + 30 && nowSec - ts <= maxAgeSeconds;
+  });
+  if (!hasFreshPasswordEntry) {
+    return {
+      ok: false,
+      message: "Deletion requires fresh password verification. Please confirm with your account password."
+    };
+  }
+  return { ok: true, issuedAt: iat };
 };
 var normalizeMonitoringPermission = (raw) => {
   const trimmed = String(raw || "").trim();
@@ -829,13 +894,23 @@ var handleGetOverview = async (adminSupabase, _auth, payload = {}) => {
   if (orgFilter) logsQuery = logsQuery.eq("org_id", orgFilter);
   let summariesQuery = adminSupabase.from("ai_credit_period_summaries").select("*").order("period_month", { ascending: true });
   if (orgFilter) summariesQuery = summariesQuery.eq("organization_id", orgFilter);
+  let allTimeLogsPromise;
+  if (win.dateRange === "all") {
+    allTimeLogsPromise = Promise.resolve({ data: null });
+  } else {
+    let allTimeLogsQuery = adminSupabase.from("gemini_usage_logs").select("*").order("created_at", { ascending: false }).limit(1e4);
+    if (orgFilter) allTimeLogsQuery = allTimeLogsQuery.eq("org_id", orgFilter);
+    allTimeLogsPromise = allTimeLogsQuery;
+  }
   const [
     { data: usageLogs },
+    { data: allTimeUsageLogsRaw },
     { data: periodSummaries },
     { data: storageSnapshots },
     { data: reconLogs }
   ] = await Promise.all([
     logsQuery,
+    allTimeLogsPromise,
     summariesQuery,
     adminSupabase.from("storage_usage_snapshots").select("*").order("snapshot_date", { ascending: false }).limit(2),
     adminSupabase.from("entitlement_reconciliation_logs").select("*").order("detected_at", { ascending: false }).limit(25)
@@ -901,6 +976,55 @@ var handleGetOverview = async (adminSupabase, _auth, payload = {}) => {
       dailyBuckets.set(dPt, bucket);
     }
   }
+  const allTimeSourceLogs = win.dateRange === "all" ? usageLogs || [] : allTimeUsageLogsRaw || [];
+  const allTimeDailyBuckets = /* @__PURE__ */ new Map();
+  for (const log of allTimeSourceLogs) {
+    const status = String(log?.request_status || "success");
+    const metrics = resolveLogPricingMetrics(log, directory.sortedDefs);
+    const dPt = toPtDateStr(log?.created_at);
+    if (!dPt) continue;
+    const bucket = allTimeDailyBuckets.get(dPt) || {
+      date_pt: dPt,
+      requests: 0,
+      blocked_requests: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      credits_consumed: 0,
+      cost_usd: 0
+    };
+    bucket.requests += 1;
+    if (status === "blocked_by_quota" || status === "rate_limited_429") bucket.blocked_requests += 1;
+    bucket.input_tokens += Math.max(0, Number(log?.input_tokens || 0));
+    bucket.output_tokens += Math.max(0, Number(log?.output_tokens || 0));
+    bucket.credits_consumed = Number((bucket.credits_consumed + metrics.credits_consumed).toFixed(4));
+    bucket.cost_usd = Number((bucket.cost_usd + metrics.total_cost_usd).toFixed(6));
+    allTimeDailyBuckets.set(dPt, bucket);
+  }
+  const recordedDatesSorted = Array.from(allTimeDailyBuckets.keys()).sort((a, b) => a.localeCompare(b));
+  let dailyAiTrendAllTime = recordedDatesSorted.map((d) => allTimeDailyBuckets.get(d));
+  if (recordedDatesSorted.length >= 2) {
+    const firstMs = Date.parse(`${recordedDatesSorted[0]}T12:00:00Z`);
+    const lastMs = Date.parse(`${recordedDatesSorted[recordedDatesSorted.length - 1]}T12:00:00Z`);
+    const spanDays = Number.isFinite(firstMs) && Number.isFinite(lastMs) ? Math.round((lastMs - firstMs) / 864e5) + 1 : 0;
+    if (spanDays >= 2 && spanDays <= 730) {
+      const filled = [];
+      for (let i = 0; i < spanDays; i++) {
+        const dt = new Date(firstMs + i * 864e5).toISOString().slice(0, 10);
+        filled.push(
+          allTimeDailyBuckets.get(dt) || {
+            date_pt: dt,
+            requests: 0,
+            blocked_requests: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            credits_consumed: 0,
+            cost_usd: 0
+          }
+        );
+      }
+      dailyAiTrendAllTime = filled;
+    }
+  }
   const recentMonths = getRecentPtMonths(6, now);
   const monthlyMap = /* @__PURE__ */ new Map();
   for (const m of recentMonths) {
@@ -935,6 +1059,84 @@ var handleGetOverview = async (adminSupabase, _auth, payload = {}) => {
     liveMonthEntry.output_tokens = totalOutputTokensMonth;
     liveMonthEntry.cost_usd = totalCostUsdMonth;
     liveMonthEntry.requests = currentMonthLogs.length;
+  }
+  const allTimeMonthlyMap = /* @__PURE__ */ new Map();
+  const ensureMonthEntry = (pm) => {
+    let existing = allTimeMonthlyMap.get(pm);
+    if (!existing) {
+      existing = {
+        period_month: pm,
+        credits_consumed: 0,
+        ai_credit_limit: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        cost_usd: 0,
+        requests: 0,
+        is_live_current_month: pm === win.currentPtMonth
+      };
+      allTimeMonthlyMap.set(pm, existing);
+    }
+    return existing;
+  };
+  const archivedMonthsSet = /* @__PURE__ */ new Set();
+  for (const s of periodSummaries || []) {
+    const pm = String(s?.period_month || "");
+    if (!/^\d{4}-\d{2}$/.test(pm) || pm === win.currentPtMonth) continue;
+    archivedMonthsSet.add(pm);
+    const entry = ensureMonthEntry(pm);
+    entry.credits_consumed = Number((entry.credits_consumed + Number(s.ai_credits_consumed_snapshot || 0)).toFixed(4));
+    entry.ai_credit_limit = Number((entry.ai_credit_limit + Number(s.ai_credit_limit_snapshot || 0)).toFixed(4));
+    entry.input_tokens += Number(s.input_tokens_snapshot || 0);
+    entry.output_tokens += Number(s.output_tokens_snapshot || 0);
+    entry.cost_usd = Number((entry.cost_usd + Number(s.total_cost_usd_snapshot || 0)).toFixed(6));
+    entry.requests += Number(s.total_requests_snapshot || 0);
+  }
+  for (const dayBucket of allTimeDailyBuckets.values()) {
+    const pm = dayBucket.date_pt.slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(pm) || pm === win.currentPtMonth || archivedMonthsSet.has(pm)) continue;
+    const entry = ensureMonthEntry(pm);
+    entry.credits_consumed = Number((entry.credits_consumed + dayBucket.credits_consumed).toFixed(4));
+    entry.input_tokens += dayBucket.input_tokens;
+    entry.output_tokens += dayBucket.output_tokens;
+    entry.cost_usd = Number((entry.cost_usd + dayBucket.cost_usd).toFixed(6));
+    entry.requests += dayBucket.requests;
+  }
+  const liveAllTimeMonth = ensureMonthEntry(win.currentPtMonth);
+  const currentMonthAllTimeLogsCount = allTimeSourceLogs.filter(
+    (l) => toPtMonthStr(l?.created_at) === win.currentPtMonth
+  ).length;
+  liveAllTimeMonth.credits_consumed = totalAiConsumed;
+  liveAllTimeMonth.ai_credit_limit = totalAiEntitled;
+  liveAllTimeMonth.input_tokens = totalInputTokensMonth;
+  liveAllTimeMonth.output_tokens = totalOutputTokensMonth;
+  liveAllTimeMonth.cost_usd = totalCostUsdMonth;
+  liveAllTimeMonth.requests = currentMonthAllTimeLogsCount;
+  const sortedRecordedMonths = Array.from(allTimeMonthlyMap.keys()).sort((a, b) => a.localeCompare(b));
+  let monthlyAiTrendAllTime = sortedRecordedMonths.map((m) => allTimeMonthlyMap.get(m));
+  if (sortedRecordedMonths.length >= 2) {
+    const [sYr, sMo] = sortedRecordedMonths[0].split("-").map(Number);
+    const [eYr, eMo] = sortedRecordedMonths[sortedRecordedMonths.length - 1].split("-").map(Number);
+    const spanMonths = (eYr - sYr) * 12 + (eMo - sMo) + 1;
+    if (spanMonths >= 2 && spanMonths <= 120) {
+      const filledMonths = [];
+      for (let i = 0; i < spanMonths; i++) {
+        const d = new Date(Date.UTC(sYr, sMo - 1 + i, 1));
+        const pm = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+        filledMonths.push(
+          allTimeMonthlyMap.get(pm) || {
+            period_month: pm,
+            credits_consumed: 0,
+            ai_credit_limit: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_usd: 0,
+            requests: 0,
+            is_live_current_month: pm === win.currentPtMonth
+          }
+        );
+      }
+      monthlyAiTrendAllTime = filledMonths;
+    }
   }
   const resourceTotals = {
     gtmos: computeUtilization(
@@ -1009,8 +1211,10 @@ var handleGetOverview = async (adminSupabase, _auth, payload = {}) => {
       },
       resource_totals: resourceTotals,
       monthly_ai_trend: Array.from(monthlyMap.values()).sort((a, b) => a.period_month.localeCompare(b.period_month)),
+      monthly_ai_trend_all_time: monthlyAiTrendAllTime,
       daily_ai_trend: Array.from(dailyBuckets.values()).sort((a, b) => a.date_pt.localeCompare(b.date_pt)),
-      top_ai_orgs: [...orgRows].sort((a, b) => b.ai_credits_used - a.ai_credits_used || b.ai_credit_pct - a.ai_credit_pct).slice(0, 8),
+      daily_ai_trend_all_time: dailyAiTrendAllTime,
+      top_ai_orgs: [...orgRows].sort((a, b) => b.ai_credits_used - a.ai_credits_used || b.ai_credit_pct - a.ai_credit_pct).slice(0, 10),
       watchlist: highRiskOrgs.sort((a, b) => b.ai_credit_pct - a.ai_credit_pct).slice(0, 12),
       recent_alerts: (reconLogs || []).slice(0, 10).map((row) => ({
         ...row,
@@ -1034,8 +1238,17 @@ var handleGetAiCreditAnalytics = async (adminSupabase, _auth, payload = {}) => {
   if (orgFilter) logsQuery = logsQuery.eq("org_id", orgFilter);
   let summariesQuery = adminSupabase.from("ai_credit_period_summaries").select("*").order("period_month", { ascending: true });
   if (orgFilter) summariesQuery = summariesQuery.eq("organization_id", orgFilter);
-  const [{ data: rawLogs }, { data: periodSummaries }] = await Promise.all([
+  let allTimeAiLogsPromise;
+  if (win.dateRange === "all") {
+    allTimeAiLogsPromise = Promise.resolve({ data: null });
+  } else {
+    let allTimeAiLogsQuery = adminSupabase.from("gemini_usage_logs").select("*").order("created_at", { ascending: false }).limit(1e4);
+    if (orgFilter) allTimeAiLogsQuery = allTimeAiLogsQuery.eq("org_id", orgFilter);
+    allTimeAiLogsPromise = allTimeAiLogsQuery;
+  }
+  const [{ data: rawLogs }, { data: allTimeRawLogs }, { data: periodSummaries }] = await Promise.all([
     logsQuery,
+    allTimeAiLogsPromise,
     summariesQuery
   ]);
   const filteredLogs = (rawLogs || []).filter((l) => {
@@ -1179,6 +1392,66 @@ var handleGetAiCreditAnalytics = async (adminSupabase, _auth, payload = {}) => {
       byUserMap.set(uid, uEntry);
     }
   }
+  const allTimeSourceAiLogs = win.dateRange === "all" ? rawLogs || [] : allTimeRawLogs || [];
+  const allTimeFilteredAiLogs = allTimeSourceAiLogs.filter((l) => {
+    if (modelFilter && String(l?.model || "").toLowerCase() !== modelFilter) return false;
+    if (engineFilter && String(l?.engine || "").toLowerCase() !== engineFilter) return false;
+    if (statusFilter && String(l?.request_status || "").toLowerCase() !== statusFilter) return false;
+    return true;
+  });
+  const allTimeDailyMap = /* @__PURE__ */ new Map();
+  for (const log of allTimeFilteredAiLogs) {
+    const reqStatus = String(log?.request_status || "success");
+    const inTok = Math.max(0, Number(log?.input_tokens || 0));
+    const outTok = Math.max(0, Number(log?.output_tokens || 0));
+    const metrics = resolveLogPricingMetrics(log, directory.sortedDefs);
+    const dPt = toPtDateStr(log?.created_at);
+    if (!dPt) continue;
+    const b = allTimeDailyMap.get(dPt) || {
+      date_pt: dPt,
+      requests: 0,
+      successful_requests: 0,
+      failed_requests: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      credits_consumed: 0,
+      cost_usd: 0
+    };
+    b.requests += 1;
+    if (reqStatus === "success") b.successful_requests += 1;
+    else b.failed_requests += 1;
+    b.input_tokens += inTok;
+    b.output_tokens += outTok;
+    b.credits_consumed = Number((b.credits_consumed + metrics.credits_consumed).toFixed(4));
+    b.cost_usd = Number((b.cost_usd + metrics.total_cost_usd).toFixed(6));
+    allTimeDailyMap.set(dPt, b);
+  }
+  const allTimeDatesSorted = Array.from(allTimeDailyMap.keys()).sort((a, b) => a.localeCompare(b));
+  let dailySeriesAllTime = allTimeDatesSorted.map((d) => allTimeDailyMap.get(d));
+  if (allTimeDatesSorted.length >= 2) {
+    const firstMs = Date.parse(`${allTimeDatesSorted[0]}T12:00:00Z`);
+    const lastMs = Date.parse(`${allTimeDatesSorted[allTimeDatesSorted.length - 1]}T12:00:00Z`);
+    const spanDays = Number.isFinite(firstMs) && Number.isFinite(lastMs) ? Math.round((lastMs - firstMs) / 864e5) + 1 : 0;
+    if (spanDays >= 2 && spanDays <= 730) {
+      const filled = [];
+      for (let i = 0; i < spanDays; i++) {
+        const dt = new Date(firstMs + i * 864e5).toISOString().slice(0, 10);
+        filled.push(
+          allTimeDailyMap.get(dt) || {
+            date_pt: dt,
+            requests: 0,
+            successful_requests: 0,
+            failed_requests: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            credits_consumed: 0,
+            cost_usd: 0
+          }
+        );
+      }
+      dailySeriesAllTime = filled;
+    }
+  }
   const monthlyMap = /* @__PURE__ */ new Map();
   for (const m of getRecentPtMonths(6, now)) {
     monthlyMap.set(m, {
@@ -1240,6 +1513,7 @@ var handleGetAiCreditAnalytics = async (adminSupabase, _auth, payload = {}) => {
         avg_latency_ms: latencyCount > 0 ? Math.round(latencySum / latencyCount) : 0
       },
       daily_series: Array.from(dailyMap.values()).sort((a, b) => a.date_pt.localeCompare(b.date_pt)),
+      daily_series_all_time: dailySeriesAllTime,
       monthly_history: Array.from(monthlyMap.values()).sort((a, b) => a.period_month.localeCompare(b.period_month)),
       by_model: Array.from(byModelMap.values()).map((m) => ({
         model: m.model,
@@ -1284,7 +1558,20 @@ var handleGetResourceConsumption = async (adminSupabase, _auth, payload = {}) =>
   if (orgFilter) eventsQuery = eventsQuery.eq("org_id", orgFilter);
   if (resourceFilter) eventsQuery = eventsQuery.eq("resource_type", resourceFilter);
   if (eventFilter) eventsQuery = eventsQuery.eq("event_type", eventFilter);
-  const { data: events } = await eventsQuery;
+  let allTimeEventsPromise;
+  if (win.dateRange === "all") {
+    allTimeEventsPromise = Promise.resolve({ data: null });
+  } else {
+    let allTimeEventsQuery = adminSupabase.from("resource_consumption_events").select("*").order("occurred_at", { ascending: false }).limit(1e4);
+    if (orgFilter) allTimeEventsQuery = allTimeEventsQuery.eq("org_id", orgFilter);
+    if (resourceFilter) allTimeEventsQuery = allTimeEventsQuery.eq("resource_type", resourceFilter);
+    if (eventFilter) allTimeEventsQuery = allTimeEventsQuery.eq("event_type", eventFilter);
+    allTimeEventsPromise = allTimeEventsQuery;
+  }
+  const [{ data: events }, { data: allTimeEventsRaw }] = await Promise.all([
+    eventsQuery,
+    allTimeEventsPromise
+  ]);
   const activeOrgs = orgRows.filter((r) => r.status === "active");
   const authoritativeQuotas = {
     gtmos_campaign: {
@@ -1393,6 +1680,62 @@ var handleGetResourceConsumption = async (adminSupabase, _auth, payload = {}) =>
       dailyTimelineMap.set(dPt, bucket);
     }
   }
+  const allTimeSourceEvents = win.dateRange === "all" ? events || [] : allTimeEventsRaw || [];
+  const allTimeTimelineMap = /* @__PURE__ */ new Map();
+  for (const ev of allTimeSourceEvents) {
+    const rt = String(ev?.resource_type || "");
+    const et = String(ev?.event_type || "");
+    const dPt = toPtDateStr(ev?.occurred_at);
+    if (!dPt) continue;
+    const bucket = allTimeTimelineMap.get(dPt) || {
+      date_pt: dPt,
+      gtmos_created: 0,
+      leads_created: 0,
+      pipeline_created: 0,
+      ve_created: 0,
+      archived_or_deleted: 0,
+      status_changed: 0,
+      total_events: 0
+    };
+    bucket.total_events += 1;
+    if (et === "created") {
+      if (rt === "gtmos_campaign") bucket.gtmos_created += 1;
+      else if (rt === "lead_record") bucket.leads_created += 1;
+      else if (rt === "pipeline_opportunity") bucket.pipeline_created += 1;
+      else if (rt === "ve_business_case") bucket.ve_created += 1;
+    } else if (et === "archived" || et === "deleted") {
+      bucket.archived_or_deleted += 1;
+    } else if (et === "status_changed" || et === "restored") {
+      bucket.status_changed += 1;
+    }
+    allTimeTimelineMap.set(dPt, bucket);
+  }
+  const allTimeEventDates = Array.from(allTimeTimelineMap.keys()).sort((a, b) => a.localeCompare(b));
+  let timelineDailyAllTime = allTimeEventDates.map((d) => allTimeTimelineMap.get(d));
+  if (allTimeEventDates.length >= 2) {
+    const firstMs = Date.parse(`${allTimeEventDates[0]}T12:00:00Z`);
+    const lastMs = Date.parse(`${allTimeEventDates[allTimeEventDates.length - 1]}T12:00:00Z`);
+    const spanDays = Number.isFinite(firstMs) && Number.isFinite(lastMs) ? Math.round((lastMs - firstMs) / 864e5) + 1 : 0;
+    if (spanDays >= 2 && spanDays <= 730) {
+      const filled = [];
+      for (let i = 0; i < spanDays; i++) {
+        const dt = new Date(firstMs + i * 864e5).toISOString().slice(0, 10);
+        filled.push(
+          allTimeTimelineMap.get(dt) || {
+            date_pt: dt,
+            gtmos_created: 0,
+            leads_created: 0,
+            pipeline_created: 0,
+            ve_created: 0,
+            archived_or_deleted: 0,
+            status_changed: 0,
+            total_events: 0
+          }
+        );
+      }
+      timelineDailyAllTime = filled;
+    }
+  }
   const highUtilizationOrgs = orgRows.filter(
     (r) => r.gtmos.pct >= 80 || r.leads.pct >= 80 || r.pipeline.pct >= 80 || r.ve.pct >= 80 || r.org_type === "Enterprise" && r.seats.pct >= 80
   ).sort((a, b) => Math.max(b.gtmos.pct, b.leads.pct, b.pipeline.pct, b.ve.pct) - Math.max(a.gtmos.pct, a.leads.pct, a.pipeline.pct, a.ve.pct));
@@ -1404,6 +1747,7 @@ var handleGetResourceConsumption = async (adminSupabase, _auth, payload = {}) =>
       authoritative_quotas: authoritativeQuotas,
       by_resource_type: Array.from(byTypeMap.values()),
       timeline_daily: Array.from(dailyTimelineMap.values()).sort((a, b) => a.date_pt.localeCompare(b.date_pt)),
+      timeline_daily_all_time: timelineDailyAllTime,
       high_utilization_orgs: highUtilizationOrgs.slice(0, 25),
       recent_events: (events || []).slice(0, 60).map((ev) => {
         const user = ev?.user_id ? directory.userMap.get(String(ev.user_id)) : void 0;
@@ -2214,6 +2558,188 @@ var handleExportReport = async (adminSupabase, auth, payload = {}) => {
     }
   };
 };
+var ALLOWED_PURGE_DATASETS = [
+  "gemini_usage_logs",
+  "resource_consumption_events",
+  "storage_usage_snapshots",
+  "entitlement_reconciliation_logs",
+  "ai_credit_period_summaries"
+];
+var ALLOWED_PURGE_DATASET_SET = new Set(ALLOWED_PURGE_DATASETS);
+var isValidIsoDateOnly = (raw) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  const [y, m, d] = raw.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+};
+var parsePurgeParams = (payload = {}) => {
+  const startDate = String(payload?.start_date || "").trim().slice(0, 10);
+  const endDate = String(payload?.end_date || "").trim().slice(0, 10);
+  if (!isValidIsoDateOnly(startDate) || !isValidIsoDateOnly(endDate)) {
+    return {
+      ok: false,
+      message: "Please provide valid Start Date and End Date values in YYYY-MM-DD (PT) format."
+    };
+  }
+  if (startDate > endDate) {
+    return {
+      ok: false,
+      message: "Start Date cannot be later than End Date."
+    };
+  }
+  const rawDatasets = Array.isArray(payload?.datasets) ? payload.datasets : [];
+  if (rawDatasets.length === 0) {
+    return {
+      ok: false,
+      message: "Select at least one historical monitoring dataset to preview or delete."
+    };
+  }
+  const unique = [];
+  for (const item of rawDatasets) {
+    const key = String(item || "").trim();
+    if (!ALLOWED_PURGE_DATASET_SET.has(key)) {
+      return {
+        ok: false,
+        message: `Dataset "${key || "(empty)"}" is protected or invalid and cannot be purged.`
+      };
+    }
+    if (!unique.includes(key)) {
+      unique.push(key);
+    }
+  }
+  return { ok: true, startDate, endDate, datasets: unique };
+};
+var handlePreviewPurgeMonitoringData = async (adminSupabase, _auth, payload = {}) => {
+  const parsed = parsePurgeParams(payload);
+  if (!parsed.ok) {
+    return { ok: false, status: 400, code: "MONITORING_INVALID_INPUT", message: parsed.message };
+  }
+  if (typeof adminSupabase.rpc !== "function") {
+    return {
+      ok: false,
+      status: 500,
+      code: "MONITORING_INTERNAL_ERROR",
+      message: "RPC client unavailable for monitoring data purge preview."
+    };
+  }
+  const { data: rpcRes, error: rpcErr } = await adminSupabase.rpc("purge_revos_monitoring_data", {
+    p_start_date: parsed.startDate,
+    p_end_date: parsed.endDate,
+    p_datasets: parsed.datasets,
+    p_dry_run: true,
+    p_actor_user_id: null
+  });
+  if (rpcErr) {
+    return {
+      ok: false,
+      status: 400,
+      code: "MONITORING_RPC_ERROR",
+      message: rpcErr.message || "Failed to preview affected monitoring records. Ensure migration 20270103_monitoring_date_range_purge.sql has been applied."
+    };
+  }
+  return {
+    ok: true,
+    status: 200,
+    message: "Previewed historical monitoring records eligible for deletion.",
+    data: rpcRes
+  };
+};
+var handlePurgeMonitoringData = async (adminSupabase, auth, payload = {}, reauthResult) => {
+  if (!reauthResult.ok) {
+    await recordMonitoringAudit(adminSupabase, {
+      actorUserId: auth.userId,
+      action: "monitoring_purge_denied",
+      details: { reason: reauthResult.message }
+    });
+    return {
+      ok: false,
+      status: 403,
+      code: "MONITORING_REAUTH_REQUIRED",
+      message: reauthResult.message
+    };
+  }
+  const parsed = parsePurgeParams(payload);
+  if (!parsed.ok) {
+    return { ok: false, status: 400, code: "MONITORING_INVALID_INPUT", message: parsed.message };
+  }
+  const confirmationText = String(payload?.confirmation_text || "").trim();
+  if (confirmationText !== "DELETE") {
+    return {
+      ok: false,
+      status: 400,
+      code: "MONITORING_CONFIRMATION_REQUIRED",
+      message: 'Please type "DELETE" to confirm permanent deletion.'
+    };
+  }
+  if (typeof adminSupabase.rpc !== "function") {
+    return {
+      ok: false,
+      status: 500,
+      code: "MONITORING_INTERNAL_ERROR",
+      message: "RPC client unavailable for monitoring data purge."
+    };
+  }
+  const { data: previewRes, error: previewErr } = await adminSupabase.rpc(
+    "purge_revos_monitoring_data",
+    {
+      p_start_date: parsed.startDate,
+      p_end_date: parsed.endDate,
+      p_datasets: parsed.datasets,
+      p_dry_run: true,
+      p_actor_user_id: auth.userId
+    }
+  );
+  if (previewErr) {
+    return {
+      ok: false,
+      status: 400,
+      code: "MONITORING_RPC_ERROR",
+      message: previewErr.message || "Failed to validate monitoring purge scope. Ensure migration 20270103_monitoring_date_range_purge.sql has been applied."
+    };
+  }
+  if (previewRes?.touches_current_month === true && payload?.acknowledge_current_month !== true) {
+    await recordMonitoringAudit(adminSupabase, {
+      actorUserId: auth.userId,
+      action: "monitoring_purge_denied",
+      details: {
+        reason: "Current PT month acknowledgment checkbox not checked.",
+        start_date_pt: parsed.startDate,
+        end_date_pt: parsed.endDate,
+        datasets: parsed.datasets
+      }
+    });
+    return {
+      ok: false,
+      status: 400,
+      code: "MONITORING_CURRENT_MONTH_ACK_REQUIRED",
+      message: "This date range includes the current Pacific Time month. Please check the acknowledgment box confirming live quota buckets will remain unchanged."
+    };
+  }
+  const { data: purgeRes, error: purgeErr } = await adminSupabase.rpc(
+    "purge_revos_monitoring_data",
+    {
+      p_start_date: parsed.startDate,
+      p_end_date: parsed.endDate,
+      p_datasets: parsed.datasets,
+      p_dry_run: false,
+      p_actor_user_id: auth.userId
+    }
+  );
+  if (purgeErr) {
+    return {
+      ok: false,
+      status: 400,
+      code: "MONITORING_RPC_ERROR",
+      message: purgeErr.message || "Failed to purge historical monitoring records."
+    };
+  }
+  return {
+    ok: true,
+    status: 200,
+    message: `Deleted ${Number(purgeRes?.total_rows || 0).toLocaleString()} historical monitoring record(s).`,
+    data: purgeRes
+  };
+};
 
 // supabase/functions/_shared/entitlement-monitoring/index.ts
 var ACTION_PERMISSION_MAP = {
@@ -2227,7 +2753,9 @@ var ACTION_PERMISSION_MAP = {
   "update-storage-quotas": "monitoring.capture_storage",
   "list-transactions": "monitoring.view",
   "run-reconciliation": "monitoring.reconcile",
-  "export-report": "monitoring.export"
+  "export-report": "monitoring.export",
+  "preview-purge-monitoring-data": "monitoring.purge",
+  "purge-monitoring-data": "monitoring.purge"
 };
 var handleEntitlementMonitoringRequest = async (req, adminSupabase, anonKey) => {
   if (req.method === "OPTIONS") {
@@ -2278,6 +2806,12 @@ var handleEntitlementMonitoringRequest = async (req, adminSupabase, anonKey) => 
         return toHttpResponse(await handleRunReconciliation(adminSupabase, auth, payload));
       case "export-report":
         return toHttpResponse(await handleExportReport(adminSupabase, auth, payload));
+      case "preview-purge-monitoring-data":
+        return toHttpResponse(await handlePreviewPurgeMonitoringData(adminSupabase, auth, payload));
+      case "purge-monitoring-data": {
+        const reauthCheck = verifyFreshPasswordReauth(req);
+        return toHttpResponse(await handlePurgeMonitoringData(adminSupabase, auth, payload, reauthCheck));
+      }
       default:
         return jsonErr(
           "MONITORING_INVALID_INPUT",
@@ -2307,11 +2841,7 @@ serve(async (req) => {
   const anonKey = getEnv("SUPABASE_ANON_KEY").trim();
   const serviceRoleKey = getEnv("SUPABASE_SERVICE_ROLE_KEY").trim();
   if (!supabaseUrl || !serviceRoleKey) {
-    return jsonErr(
-      "MONITORING_INTERNAL_ERROR",
-      "Server configuration incomplete for Entitlement Monitoring service.",
-      500
-    );
+    return jsonErr("MONITORING_INTERNAL_ERROR", "Server configuration incomplete for Entitlement Monitoring service.", 500);
   }
   const adminSupabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false }

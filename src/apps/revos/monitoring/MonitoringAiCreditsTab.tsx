@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -20,12 +20,59 @@ import {
   formatUsd
 } from './MonitoringFormatters';
 
+type DailySeriesPoint = AiCreditAnalyticsData['daily_series'][number];
+
+const buildContinuousDailySeries = (points: DailySeriesPoint[]): DailySeriesPoint[] => {
+  const byDate = new Map<string, DailySeriesPoint>();
+  for (const pt of points || []) {
+    if (!pt?.date_pt) continue;
+    byDate.set(pt.date_pt, pt);
+  }
+  const activeDates = Array.from(byDate.values())
+    .filter((pt) => Number(pt.requests || 0) > 0 || Number(pt.credits_consumed || 0) > 0)
+    .map((pt) => pt.date_pt)
+    .sort((a, b) => a.localeCompare(b));
+
+  if (activeDates.length === 0) return [];
+  if (activeDates.length === 1) return [byDate.get(activeDates[0])!];
+
+  const firstMs = Date.parse(`${activeDates[0]}T12:00:00Z`);
+  const lastMs = Date.parse(`${activeDates[activeDates.length - 1]}T12:00:00Z`);
+  const spanDays = Number.isFinite(firstMs) && Number.isFinite(lastMs)
+    ? Math.round((lastMs - firstMs) / 86_400_000) + 1
+    : 0;
+
+  if (spanDays >= 2 && spanDays <= 730) {
+    const filled: DailySeriesPoint[] = [];
+    for (let i = 0; i < spanDays; i++) {
+      const dt = new Date(firstMs + i * 86_400_000).toISOString().slice(0, 10);
+      filled.push(
+        byDate.get(dt) || {
+          date_pt: dt,
+          requests: 0,
+          successful_requests: 0,
+          failed_requests: 0,
+          input_tokens: 0,
+          output_tokens: 0,
+          credits_consumed: 0,
+          cost_usd: 0
+        }
+      );
+    }
+    return filled;
+  }
+
+  return activeDates.map((d) => byDate.get(d)!);
+};
+
 interface MonitoringAiCreditsTabProps {
   data: AiCreditAnalyticsData | null;
   loading: boolean;
+  selectedOrgId?: string;
   selectedModel: string;
   selectedEngine: string;
   selectedStatus: string;
+  onFetchAllTimeDailySeries?: () => Promise<DailySeriesPoint[]>;
   onChangeFilters: (next: { model?: string; engine?: string; request_status?: string }) => void;
   onRefresh: () => void;
   onInspectOrg: (organizationId: string) => void;
@@ -34,14 +81,83 @@ interface MonitoringAiCreditsTabProps {
 export const MonitoringAiCreditsTab: React.FC<MonitoringAiCreditsTabProps> = ({
   data,
   loading,
+  selectedOrgId = '',
   selectedModel,
   selectedEngine,
   selectedStatus,
+  onFetchAllTimeDailySeries,
   onChangeFilters,
   onRefresh,
   onInspectOrg
 }) => {
   const [chartMetric, setChartMetric] = useState<'credits' | 'tokens'>('credits');
+  const [rangeView, setRangeView] = useState<'window' | 'all'>('window');
+  const [fallbackAllTime, setFallbackAllTime] = useState<{
+    filterKey: string;
+    series: DailySeriesPoint[];
+  } | null>(null);
+  const [loadingAllTime, setLoadingAllTime] = useState(false);
+
+  const filterKey = `${selectedOrgId}|${selectedModel}|${selectedEngine}|${selectedStatus}`;
+
+  const serverAllTimeSeries = useMemo(() => {
+    if (!data) return null;
+    if (Array.isArray(data.daily_series_all_time)) {
+      return data.daily_series_all_time;
+    }
+    if (data.filters.date_range === 'all') {
+      return buildContinuousDailySeries(data.daily_series);
+    }
+    return null;
+  }, [data]);
+
+  useEffect(() => {
+    if (rangeView !== 'all' || serverAllTimeSeries !== null || !onFetchAllTimeDailySeries) {
+      return;
+    }
+    if (fallbackAllTime && fallbackAllTime.filterKey === filterKey) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingAllTime(true);
+    void onFetchAllTimeDailySeries()
+      .then((raw) => {
+        if (cancelled) return;
+        setFallbackAllTime({
+          filterKey,
+          series: buildContinuousDailySeries(raw)
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFallbackAllTime({ filterKey, series: [] });
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAllTime(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rangeView, serverAllTimeSeries, onFetchAllTimeDailySeries, filterKey, fallbackAllTime]);
+
+  const activeAllTimeSeries = useMemo(() => {
+    if (serverAllTimeSeries !== null) return serverAllTimeSeries;
+    if (fallbackAllTime && fallbackAllTime.filterKey === filterKey) return fallbackAllTime.series;
+    return [];
+  }, [serverAllTimeSeries, fallbackAllTime, filterKey]);
+
+  const activeDailySeries = rangeView === 'all' ? activeAllTimeSeries : (data?.daily_series ?? []);
+  const spansMultipleYears = useMemo(() => {
+    if (activeDailySeries.length < 2) return false;
+    const firstYear = activeDailySeries[0]?.date_pt?.slice(0, 4);
+    const lastYear = activeDailySeries[activeDailySeries.length - 1]?.date_pt?.slice(0, 4);
+    return Boolean(firstYear && lastYear && firstYear !== lastYear);
+  }, [activeDailySeries]);
+
+  const allRecordedChartMinWidth = useMemo(() => {
+    if (rangeView !== 'all' || activeDailySeries.length <= 30) return undefined;
+    return `${Math.min(activeDailySeries.length * 32, 12000)}px`;
+  }, [rangeView, activeDailySeries.length]);
 
   if (loading && !data) {
     return (
@@ -67,7 +183,7 @@ export const MonitoringAiCreditsTab: React.FC<MonitoringAiCreditsTabProps> = ({
     );
   }
 
-  const { summary, daily_series, monthly_history, by_model, by_engine, by_status, top_organizations, top_users, active_rate_cards } = data;
+  const { summary, monthly_history, by_model, by_engine, by_status, top_organizations, top_users, active_rate_cards } = data;
   const successRate =
     summary.total_calls > 0 ? ((summary.successful_calls / summary.total_calls) * 100).toFixed(1) : '100.0';
 
@@ -348,39 +464,115 @@ export const MonitoringAiCreditsTab: React.FC<MonitoringAiCreditsTabProps> = ({
       {/* Main Daily Chart + Monthly History */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-8 rounded-xl border border-border bg-bg-surface p-5 space-y-3">
-          <div>
-            <h3 className="text-sm font-bold text-text-primary">
-              {chartMetric === 'credits' ? 'Daily AI Credits & Request Volume' : 'Daily Input vs Output Token Distribution'}
-            </h3>
-            <p className="text-xs text-text-secondary">PT calendar day aggregation from gemini_usage_logs</p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-text-primary">
+                {chartMetric === 'credits' ? 'Daily AI Credits & Request Volume' : 'Daily Input vs Output Token Distribution'}
+              </h3>
+              <p className="text-xs text-text-secondary">
+                {rangeView === 'all'
+                  ? activeAllTimeSeries.length > 0
+                    ? `All recorded dates: ${activeAllTimeSeries[0].date_pt} → ${activeAllTimeSeries[activeAllTimeSeries.length - 1].date_pt} (PT)`
+                    : 'All recorded PT calendar days from gemini_usage_logs'
+                  : 'PT calendar day aggregation from gemini_usage_logs'}
+              </p>
+            </div>
+            <div
+              role="group"
+              aria-label="Daily AI Credits chart range switch"
+              className="inline-flex items-center rounded-lg border border-border bg-bg-primary p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => setRangeView('window')}
+                aria-pressed={rangeView === 'window'}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  rangeView === 'window'
+                    ? 'bg-accent text-slate-950'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Selected Window
+              </button>
+              <button
+                type="button"
+                onClick={() => setRangeView('all')}
+                aria-pressed={rangeView === 'all'}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  rangeView === 'all'
+                    ? 'bg-accent text-slate-950'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                All Recorded
+              </button>
+            </div>
           </div>
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              {chartMetric === 'credits' ? (
-                <ComposedChart data={daily_series} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                  <XAxis dataKey="date_pt" tick={{ fontSize: 11, fill: '#94a3b8' }} tickFormatter={(v: string) => v.slice(5)} />
-                  <YAxis yAxisId="left" tick={{ fontSize: 11, fill: '#94a3b8' }} />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: '#94a3b8' }} />
-                  <Tooltip
-                    contentStyle={{ backgroundColor: '#121416', borderColor: '#2D3748', borderRadius: '8px', fontSize: '12px', color: '#F4F4F9' }}
-                  />
-                  <Bar yAxisId="left" dataKey="credits_consumed" name="Credits" fill="#ED8936" radius={[3, 3, 0, 0]} />
-                  <Line yAxisId="right" type="monotone" dataKey="requests" name="Calls" stroke="#00A3E0" strokeWidth={2} dot={false} />
-                </ComposedChart>
-              ) : (
-                <BarChart data={daily_series} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                  <XAxis dataKey="date_pt" tick={{ fontSize: 11, fill: '#94a3b8' }} tickFormatter={(v: string) => v.slice(5)} />
-                  <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} tickFormatter={(v: number) => formatCompactNumber(v)} />
-                  <Tooltip
-                    contentStyle={{ backgroundColor: '#121416', borderColor: '#2D3748', borderRadius: '8px', fontSize: '12px', color: '#F4F4F9' }}
-                  />
-                  <Bar dataKey="input_tokens" stackId="tok" name="Input Tokens" fill="#00A3E0" />
-                  <Bar dataKey="output_tokens" stackId="tok" name="Output Tokens" fill="#10B981" radius={[3, 3, 0, 0]} />
-                </BarChart>
-              )}
-            </ResponsiveContainer>
+          <div
+            className={
+              rangeView === 'all'
+                ? 'w-full overflow-x-auto custom-scrollbar-horizontal-neutral pb-1.5'
+                : 'h-72 w-full'
+            }
+          >
+            {rangeView === 'all' && loadingAllTime ? (
+              <div className="h-72 w-full flex flex-col items-center justify-center gap-2 text-xs text-text-secondary">
+                <RefreshCw size={18} className="animate-spin text-accent" />
+                <span>Loading all recorded dates...</span>
+              </div>
+            ) : rangeView === 'all' && activeDailySeries.length === 0 ? (
+              <div className="h-72 w-full flex items-center justify-center text-xs text-text-secondary">
+                No recorded AI credit activity yet.
+              </div>
+            ) : (
+              <div
+                className="h-72 w-full"
+                style={allRecordedChartMinWidth ? { minWidth: allRecordedChartMinWidth } : undefined}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  {chartMetric === 'credits' ? (
+                    <ComposedChart data={activeDailySeries} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                      <XAxis
+                        dataKey="date_pt"
+                        minTickGap={24}
+                        tick={{ fontSize: 11, fill: '#94a3b8' }}
+                        tickFormatter={(v: string) =>
+                          !v ? '' : spansMultipleYears ? v.slice(2) : v.slice(5)
+                        }
+                      />
+                      <YAxis yAxisId="left" tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                      <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#121416', borderColor: '#2D3748', borderRadius: '8px', fontSize: '12px', color: '#F4F4F9' }}
+                        labelFormatter={(label: any) => (label ? `${label} (PT)` : '')}
+                      />
+                      <Bar yAxisId="left" dataKey="credits_consumed" name="Credits" fill="#ED8936" radius={[3, 3, 0, 0]} />
+                      <Line yAxisId="right" type="monotone" dataKey="requests" name="Calls" stroke="#00A3E0" strokeWidth={2} dot={false} />
+                    </ComposedChart>
+                  ) : (
+                    <BarChart data={activeDailySeries} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                      <XAxis
+                        dataKey="date_pt"
+                        minTickGap={24}
+                        tick={{ fontSize: 11, fill: '#94a3b8' }}
+                        tickFormatter={(v: string) =>
+                          !v ? '' : spansMultipleYears ? v.slice(2) : v.slice(5)
+                        }
+                      />
+                      <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} tickFormatter={(v: number) => formatCompactNumber(v)} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#121416', borderColor: '#2D3748', borderRadius: '8px', fontSize: '12px', color: '#F4F4F9' }}
+                        labelFormatter={(label: any) => (label ? `${label} (PT)` : '')}
+                      />
+                      <Bar dataKey="input_tokens" stackId="tok" name="Input Tokens" fill="#00A3E0" />
+                      <Bar dataKey="output_tokens" stackId="tok" name="Output Tokens" fill="#10B981" radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  )}
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
         </div>
 

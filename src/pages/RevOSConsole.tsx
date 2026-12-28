@@ -1500,7 +1500,7 @@ export function RevOSConsole() {
                   ) : (
                     <div>
                       {/* Desktop Table (medium devices and up) */}
-                      <div className="overflow-x-auto custom-scrollbar-horizontal">
+                      <div className="overflow-x-auto custom-scrollbar-horizontal-neutral">
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr className="bg-bg-primary/60 border-b border-border text-[10px] uppercase font-black text-text-secondary tracking-wider">

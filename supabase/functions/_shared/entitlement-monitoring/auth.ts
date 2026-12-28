@@ -13,6 +13,84 @@ export const extractBearerToken = (req: Request): string => {
   return authHeader.replace(/^Bearer\s+/i, "").trim();
 };
 
+const decodeBase64Url = (segment: string): string => {
+  const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  if (typeof globalThis.atob === "function") {
+    return globalThis.atob(padded);
+  }
+  const buf = (globalThis as any).Buffer;
+  if (buf && typeof buf.from === "function") {
+    return buf.from(padded, "base64").toString("utf8");
+  }
+  throw new Error("Base64 decoder unavailable.");
+};
+
+export const decodeJwtPayloadSafe = (token: string): Record<string, any> | null => {
+  try {
+    const parts = String(token || "").split(".");
+    if (parts.length !== 3 || !parts[1]) return null;
+    const rawJson = decodeBase64Url(parts[1]);
+    const parsed = JSON.parse(rawJson);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, any>) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Verifies that the already-signature-validated Bearer JWT was freshly minted
+ * via password authentication (iat and amr[].method === 'password' within maxAgeSeconds).
+ */
+export const verifyFreshPasswordReauth = (
+  req: Request,
+  maxAgeSeconds = 180,
+  nowMs: number = Date.now()
+): { ok: true; issuedAt: number } | { ok: false; message: string } => {
+  const token = extractBearerToken(req);
+  const claims = decodeJwtPayloadSafe(token);
+  if (!claims) {
+    return { ok: false, message: "Password re-authentication token could not be verified." };
+  }
+
+  const nowSec = Math.floor(nowMs / 1000);
+  const iat = Number(claims.iat);
+  if (!Number.isFinite(iat) || iat <= 0 || iat > nowSec + 30) {
+    return { ok: false, message: "Re-authentication token timestamp is invalid. Please re-enter your password." };
+  }
+  if (nowSec - iat > maxAgeSeconds) {
+    return {
+      ok: false,
+      message: "Password verification expired. Please re-enter your account password to authorize deletion."
+    };
+  }
+
+  const amr = claims.amr;
+  if (!Array.isArray(amr) || amr.length === 0) {
+    return {
+      ok: false,
+      message: "Fresh password authentication proof (amr) is missing. Please re-enter your account password."
+    };
+  }
+
+  const hasFreshPasswordEntry = amr.some((entry: any) => {
+    const method = String(entry?.method || "").trim().toLowerCase();
+    if (method !== "password") return false;
+    if (entry?.timestamp === undefined || entry?.timestamp === null) return true;
+    const ts = Number(entry.timestamp);
+    return Number.isFinite(ts) && ts > 0 && ts <= nowSec + 30 && nowSec - ts <= maxAgeSeconds;
+  });
+
+  if (!hasFreshPasswordEntry) {
+    return {
+      ok: false,
+      message: "Deletion requires fresh password verification. Please confirm with your account password."
+    };
+  }
+
+  return { ok: true, issuedAt: iat };
+};
+
 export const normalizeMonitoringPermission = (raw: string): MonitoringPermissionKey | null => {
   const trimmed = String(raw || "").trim();
   if (!trimmed) return null;

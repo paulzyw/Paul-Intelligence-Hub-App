@@ -207,7 +207,7 @@ export const MonitoringTransactionsTab: React.FC<MonitoringTransactionsTabProps>
           </div>
         ) : (
           <>
-            <div className="max-h-[764px] overflow-x-auto overflow-y-auto custom-scrollbar-horizontal pr-1.5 pb-1">
+            <div className="max-h-[764px] overflow-x-auto overflow-y-auto custom-scrollbar-horizontal-neutral pr-1.5 pb-1">
               {ledgerType === 'ai_calls' && (
                 <table className="w-full text-xs">
                   <thead>

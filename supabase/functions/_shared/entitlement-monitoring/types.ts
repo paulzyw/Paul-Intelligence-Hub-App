@@ -2,13 +2,15 @@ export type MonitoringPermissionKey =
   | "monitoring.view"
   | "monitoring.export"
   | "monitoring.reconcile"
-  | "monitoring.capture_storage";
+  | "monitoring.capture_storage"
+  | "monitoring.purge";
 
 export const SUPER_ADMIN_MONITORING_PERMISSIONS: MonitoringPermissionKey[] = [
   "monitoring.view",
   "monitoring.export",
   "monitoring.reconcile",
-  "monitoring.capture_storage"
+  "monitoring.capture_storage",
+  "monitoring.purge"
 ];
 
 export const MONITORING_PERMISSION_ALIASES: Record<string, MonitoringPermissionKey> = {
@@ -16,10 +18,12 @@ export const MONITORING_PERMISSION_ALIASES: Record<string, MonitoringPermissionK
   "monitoring.export": "monitoring.export",
   "monitoring.reconcile": "monitoring.reconcile",
   "monitoring.capture_storage": "monitoring.capture_storage",
+  "monitoring.purge": "monitoring.purge",
   MONITORING_VIEW: "monitoring.view",
   MONITORING_EXPORT: "monitoring.export",
   MONITORING_RECONCILE: "monitoring.reconcile",
-  MONITORING_CAPTURE_STORAGE: "monitoring.capture_storage"
+  MONITORING_CAPTURE_STORAGE: "monitoring.capture_storage",
+  MONITORING_PURGE: "monitoring.purge"
 };
 
 export const MONITORING_CORS_HEADERS: Record<string, string> = {

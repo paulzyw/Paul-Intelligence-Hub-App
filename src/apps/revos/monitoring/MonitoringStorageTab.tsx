@@ -342,19 +342,24 @@ export const MonitoringStorageTab: React.FC<MonitoringStorageTabProps> = ({
             <h3 className="text-sm font-bold text-text-primary">Database & Bucket Growth Trend (MB)</h3>
             <p className="text-xs text-text-secondary">Daily telemetry snapshots from storage_usage_snapshots</p>
           </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                <XAxis dataKey="snapshot_date" tick={{ fontSize: 11, fill: '#94a3b8' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} unit=" MB" />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#121416', borderColor: '#2D3748', borderRadius: '8px', fontSize: '12px', color: '#F4F4F9' }}
-                />
-                <Area type="monotone" dataKey="db_mb" name="Database (MB)" stroke="#00A3E0" fill="rgba(0,163,224,0.22)" strokeWidth={2} />
-                <Area type="monotone" dataKey="buckets_mb" name="Buckets (MB)" stroke="#ED8936" fill="rgba(237,137,54,0.22)" strokeWidth={2} />
-              </AreaChart>
-            </ResponsiveContainer>
+          <div className="w-full overflow-x-auto custom-scrollbar-horizontal-neutral pb-1.5">
+            <div
+              className="h-64 w-full"
+              style={chartData.length > 12 ? { minWidth: `${Math.min(chartData.length * 64, 12000)}px` } : undefined}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                  <XAxis dataKey="snapshot_date" tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                  <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} unit=" MB" />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#121416', borderColor: '#2D3748', borderRadius: '8px', fontSize: '12px', color: '#F4F4F9' }}
+                  />
+                  <Area type="monotone" dataKey="db_mb" name="Database (MB)" stroke="#00A3E0" fill="rgba(0,163,224,0.22)" strokeWidth={2} />
+                  <Area type="monotone" dataKey="buckets_mb" name="Buckets (MB)" stroke="#ED8936" fill="rgba(237,137,54,0.22)" strokeWidth={2} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
 
@@ -365,7 +370,7 @@ export const MonitoringStorageTab: React.FC<MonitoringStorageTabProps> = ({
               {data.buckets.length} {data.buckets.length === 1 ? 'bucket' : 'buckets'}
             </span>
           </div>
-          <div className="max-h-[260px] overflow-y-auto overflow-x-auto custom-scrollbar-horizontal divide-y divide-border/60 pr-1.5">
+          <div className="max-h-[260px] overflow-y-auto overflow-x-auto custom-scrollbar-horizontal-neutral divide-y divide-border/60 pr-1.5">
             {data.buckets.length === 0 ? (
               <div className="py-8 text-center text-xs text-text-secondary">No storage bucket objects detected.</div>
             ) : (
@@ -448,7 +453,7 @@ export const MonitoringStorageTab: React.FC<MonitoringStorageTabProps> = ({
 
         <div className="rounded-xl border border-border bg-bg-surface p-5 space-y-3">
           <h3 className="text-sm font-bold text-text-primary">Top PostgreSQL Tables by Footprint</h3>
-          <div className="overflow-x-auto max-h-96 overflow-y-auto custom-scrollbar-horizontal pr-1.5 pb-1">
+          <div className="overflow-x-auto max-h-96 overflow-y-auto custom-scrollbar-horizontal-neutral pr-1.5 pb-1">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-border text-text-secondary text-left">

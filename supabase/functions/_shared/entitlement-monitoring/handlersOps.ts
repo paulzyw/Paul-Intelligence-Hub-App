@@ -769,3 +769,237 @@ export const handleExportReport = async (
     }
   };
 };
+
+// =============================================================================
+// 11. PREVIEW & PURGE HISTORICAL MONITORING DATA (DATE RANGE + PASSWORD RE-AUTH)
+// =============================================================================
+export const ALLOWED_PURGE_DATASETS = [
+  "gemini_usage_logs",
+  "resource_consumption_events",
+  "storage_usage_snapshots",
+  "entitlement_reconciliation_logs",
+  "ai_credit_period_summaries"
+] as const;
+
+export type PurgeMonitoringDataset = (typeof ALLOWED_PURGE_DATASETS)[number];
+
+const ALLOWED_PURGE_DATASET_SET = new Set<string>(ALLOWED_PURGE_DATASETS);
+
+const isValidIsoDateOnly = (raw: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  const [y, m, d] = raw.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+};
+
+const parsePurgeParams = (
+  payload: Record<string, any> = {}
+):
+  | { ok: true; startDate: string; endDate: string; datasets: PurgeMonitoringDataset[] }
+  | { ok: false; message: string } => {
+  const startDate = String(payload?.start_date || "").trim().slice(0, 10);
+  const endDate = String(payload?.end_date || "").trim().slice(0, 10);
+
+  if (!isValidIsoDateOnly(startDate) || !isValidIsoDateOnly(endDate)) {
+    return {
+      ok: false,
+      message: "Please provide valid Start Date and End Date values in YYYY-MM-DD (PT) format."
+    };
+  }
+  if (startDate > endDate) {
+    return {
+      ok: false,
+      message: "Start Date cannot be later than End Date."
+    };
+  }
+
+  const rawDatasets = Array.isArray(payload?.datasets) ? payload.datasets : [];
+  if (rawDatasets.length === 0) {
+    return {
+      ok: false,
+      message: "Select at least one historical monitoring dataset to preview or delete."
+    };
+  }
+
+  const unique: PurgeMonitoringDataset[] = [];
+  for (const item of rawDatasets) {
+    const key = String(item || "").trim();
+    if (!ALLOWED_PURGE_DATASET_SET.has(key)) {
+      return {
+        ok: false,
+        message: `Dataset "${key || "(empty)"}" is protected or invalid and cannot be purged.`
+      };
+    }
+    if (!unique.includes(key as PurgeMonitoringDataset)) {
+      unique.push(key as PurgeMonitoringDataset);
+    }
+  }
+
+  return { ok: true, startDate, endDate, datasets: unique };
+};
+
+export const handlePreviewPurgeMonitoringData = async (
+  adminSupabase: SupabaseAdminLike,
+  _auth: MonitoringAuthContext,
+  payload: Record<string, any> = {}
+): Promise<MonitoringHandlerResult> => {
+  const parsed = parsePurgeParams(payload);
+  if (!parsed.ok) {
+    return { ok: false, status: 400, code: "MONITORING_INVALID_INPUT", message: parsed.message };
+  }
+
+  if (typeof adminSupabase.rpc !== "function") {
+    return {
+      ok: false,
+      status: 500,
+      code: "MONITORING_INTERNAL_ERROR",
+      message: "RPC client unavailable for monitoring data purge preview."
+    };
+  }
+
+  const { data: rpcRes, error: rpcErr } = await adminSupabase.rpc("purge_revos_monitoring_data", {
+    p_start_date: parsed.startDate,
+    p_end_date: parsed.endDate,
+    p_datasets: parsed.datasets,
+    p_dry_run: true,
+    p_actor_user_id: null
+  });
+
+  if (rpcErr) {
+    return {
+      ok: false,
+      status: 400,
+      code: "MONITORING_RPC_ERROR",
+      message:
+        rpcErr.message ||
+        "Failed to preview affected monitoring records. Ensure migration 20270103_monitoring_date_range_purge.sql has been applied."
+    };
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    message: "Previewed historical monitoring records eligible for deletion.",
+    data: rpcRes
+  };
+};
+
+export const handlePurgeMonitoringData = async (
+  adminSupabase: SupabaseAdminLike,
+  auth: MonitoringAuthContext,
+  payload: Record<string, any> = {},
+  reauthResult: { ok: true; issuedAt: number } | { ok: false; message: string }
+): Promise<MonitoringHandlerResult> => {
+  if (!reauthResult.ok) {
+    await recordMonitoringAudit(adminSupabase, {
+      actorUserId: auth.userId,
+      action: "monitoring_purge_denied",
+      details: { reason: reauthResult.message }
+    });
+    return {
+      ok: false,
+      status: 403,
+      code: "MONITORING_REAUTH_REQUIRED",
+      message: reauthResult.message
+    };
+  }
+
+  const parsed = parsePurgeParams(payload);
+  if (!parsed.ok) {
+    return { ok: false, status: 400, code: "MONITORING_INVALID_INPUT", message: parsed.message };
+  }
+
+  const confirmationText = String(payload?.confirmation_text || "").trim();
+  if (confirmationText !== "DELETE") {
+    return {
+      ok: false,
+      status: 400,
+      code: "MONITORING_CONFIRMATION_REQUIRED",
+      message: 'Please type "DELETE" to confirm permanent deletion.'
+    };
+  }
+
+  if (typeof adminSupabase.rpc !== "function") {
+    return {
+      ok: false,
+      status: 500,
+      code: "MONITORING_INTERNAL_ERROR",
+      message: "RPC client unavailable for monitoring data purge."
+    };
+  }
+
+  // Dry-run first to deterministically enforce current-month acknowledgment on server
+  const { data: previewRes, error: previewErr } = await adminSupabase.rpc(
+    "purge_revos_monitoring_data",
+    {
+      p_start_date: parsed.startDate,
+      p_end_date: parsed.endDate,
+      p_datasets: parsed.datasets,
+      p_dry_run: true,
+      p_actor_user_id: auth.userId
+    }
+  );
+
+  if (previewErr) {
+    return {
+      ok: false,
+      status: 400,
+      code: "MONITORING_RPC_ERROR",
+      message:
+        previewErr.message ||
+        "Failed to validate monitoring purge scope. Ensure migration 20270103_monitoring_date_range_purge.sql has been applied."
+    };
+  }
+
+  if (previewRes?.touches_current_month === true && payload?.acknowledge_current_month !== true) {
+    await recordMonitoringAudit(adminSupabase, {
+      actorUserId: auth.userId,
+      action: "monitoring_purge_denied",
+      details: {
+        reason: "Current PT month acknowledgment checkbox not checked.",
+        start_date_pt: parsed.startDate,
+        end_date_pt: parsed.endDate,
+        datasets: parsed.datasets
+      }
+    });
+    return {
+      ok: false,
+      status: 400,
+      code: "MONITORING_CURRENT_MONTH_ACK_REQUIRED",
+      message:
+        "This date range includes the current Pacific Time month. Please check the acknowledgment box confirming live quota buckets will remain unchanged."
+    };
+  }
+
+  // Execute atomic purge (also records immutable audit entry in revos_auth_audit_logs in same transaction)
+  const { data: purgeRes, error: purgeErr } = await adminSupabase.rpc(
+    "purge_revos_monitoring_data",
+    {
+      p_start_date: parsed.startDate,
+      p_end_date: parsed.endDate,
+      p_datasets: parsed.datasets,
+      p_dry_run: false,
+      p_actor_user_id: auth.userId
+    }
+  );
+
+  if (purgeErr) {
+    return {
+      ok: false,
+      status: 400,
+      code: "MONITORING_RPC_ERROR",
+      message: purgeErr.message || "Failed to purge historical monitoring records."
+    };
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    message: `Deleted ${Number(purgeRes?.total_rows || 0).toLocaleString()} historical monitoring record(s).`,
+    data: purgeRes
+  };
+};

@@ -578,6 +578,10 @@ test("All 10 entitlement-monitoring actions execute accurately and safely", asyn
   assert.equal(ov.json.data.kpis.enterprise_organizations, 1);
   assert.equal(ov.json.data.kpis.personal_organizations, 1);
   assert.equal(ov.json.data.monthly_ai_trend.length, 6);
+  assert.ok(Array.isArray(ov.json.data.monthly_ai_trend_all_time));
+  assert.ok(ov.json.data.monthly_ai_trend_all_time.length >= 1);
+  assert.ok(Array.isArray(ov.json.data.daily_ai_trend_all_time));
+  assert.ok(ov.json.data.daily_ai_trend_all_time.length >= 1);
   assert.ok(ov.json.data.kpis.high_risk_org_count >= 1);
 
   // 2. get-ai-credit-analytics (verifies blocked_by_quota call is zero-charged)
@@ -587,6 +591,8 @@ test("All 10 entitlement-monitoring actions execute accurately and safely", asyn
   assert.equal(ai.json.data.summary.successful_calls, 1);
   assert.equal(ai.json.data.summary.blocked_calls, 1);
   assert.equal(ai.json.data.summary.total_credits_consumed, 100);
+  assert.ok(Array.isArray(ai.json.data.daily_series_all_time));
+  assert.ok(ai.json.data.daily_series_all_time.length >= 1);
   assert.equal(ai.json.data.active_rate_cards.length, 1);
 
   // 3. get-resource-consumption
@@ -595,6 +601,8 @@ test("All 10 entitlement-monitoring actions execute accurately and safely", asyn
   assert.equal(rc.json.data.authoritative_quotas.gtmos_campaign.used, 127);
   assert.equal(rc.json.data.high_utilization_orgs.length, 1);
   assert.equal(rc.json.data.recent_events.length, 2);
+  assert.ok(Array.isArray(rc.json.data.timeline_daily_all_time));
+  assert.ok(rc.json.data.timeline_daily_all_time.length >= 1);
 
   // 4. list-org-usage
   const list = await invoke("list-org-usage", { org_type: "Enterprise", page: 1, page_size: 10 });

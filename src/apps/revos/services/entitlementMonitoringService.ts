@@ -1,4 +1,5 @@
-import { supabase } from '../../../lib/supabase';
+import { createClient } from '@supabase/supabase-js';
+import { supabase, supabaseAnonKey, supabaseUrl } from '../../../lib/supabase';
 
 export type MonitoringDateRange = '7d' | '30d' | '90d' | 'current_month' | 'all' | 'custom';
 export type MonitoringRiskBand = 'healthy' | 'warning' | 'critical' | 'exhausted' | 'unlimited';
@@ -114,7 +115,26 @@ export interface MonitoringOverviewData {
     requests: number;
     is_live_current_month: boolean;
   }>;
+  monthly_ai_trend_all_time?: Array<{
+    period_month: string;
+    credits_consumed: number;
+    ai_credit_limit: number;
+    input_tokens: number;
+    output_tokens: number;
+    cost_usd: number;
+    requests: number;
+    is_live_current_month: boolean;
+  }>;
   daily_ai_trend: Array<{
+    date_pt: string;
+    requests: number;
+    blocked_requests: number;
+    input_tokens: number;
+    output_tokens: number;
+    credits_consumed: number;
+    cost_usd: number;
+  }>;
+  daily_ai_trend_all_time?: Array<{
     date_pt: string;
     requests: number;
     blocked_requests: number;
@@ -167,6 +187,16 @@ export interface AiCreditAnalyticsData {
     avg_latency_ms: number;
   };
   daily_series: Array<{
+    date_pt: string;
+    requests: number;
+    successful_requests: number;
+    failed_requests: number;
+    input_tokens: number;
+    output_tokens: number;
+    credits_consumed: number;
+    cost_usd: number;
+  }>;
+  daily_series_all_time?: Array<{
     date_pt: string;
     requests: number;
     successful_requests: number;
@@ -258,6 +288,16 @@ export interface ResourceConsumptionData {
     net_delta: number;
   }>;
   timeline_daily: Array<{
+    date_pt: string;
+    gtmos_created: number;
+    leads_created: number;
+    pipeline_created: number;
+    ve_created: number;
+    archived_or_deleted: number;
+    status_changed: number;
+    total_events: number;
+  }>;
+  timeline_daily_all_time?: Array<{
     date_pt: string;
     gtmos_created: number;
     leads_created: number;
@@ -462,15 +502,20 @@ export class EntitlementMonitoringServiceError extends Error {
 
 const invokeEntitlementMonitoring = async <T = any>(
   action: string,
-  payload: Record<string, any> = {}
+  payload: Record<string, any> = {},
+  options: { overrideAccessToken?: string } = {}
 ): Promise<T> => {
-  const {
-    data: { session }
-  } = await supabase.auth.getSession();
+  let token = options.overrideAccessToken?.trim() || '';
+  if (!token) {
+    const {
+      data: { session }
+    } = await supabase.auth.getSession();
+    token = session?.access_token || '';
+  }
 
   const headers: Record<string, string> = {};
-  if (session?.access_token) {
-    headers.Authorization = `Bearer ${session.access_token}`;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
   const { data, error } = await supabase.functions.invoke('entitlement-monitoring', {
@@ -614,6 +659,105 @@ export const exportMonitoringReportBackend = (params: {
   request_status?: string;
   search?: string;
 }) => invokeEntitlementMonitoring<ExportReportData>('export-report', params);
+
+export type PurgeMonitoringDataset =
+  | 'gemini_usage_logs'
+  | 'resource_consumption_events'
+  | 'storage_usage_snapshots'
+  | 'entitlement_reconciliation_logs'
+  | 'ai_credit_period_summaries';
+
+export interface PurgeMonitoringCounts {
+  gemini_usage_logs: number;
+  resource_consumption_events: number;
+  storage_usage_snapshots: number;
+  org_storage_snapshots_cascaded: number;
+  entitlement_reconciliation_logs: number;
+  ai_credit_period_summaries: number;
+}
+
+export interface PurgeMonitoringResult {
+  dry_run: boolean;
+  start_date_pt: string;
+  end_date_pt: string;
+  pt_today: string;
+  current_pt_month: string;
+  touches_current_month: boolean;
+  datasets: PurgeMonitoringDataset[];
+  covered_summary_months: string[];
+  latest_snapshot_preserved: boolean;
+  latest_snapshot_date: string | null;
+  counts: PurgeMonitoringCounts;
+  total_rows: number;
+}
+
+/**
+ * Verifies the signed-in Super Admin's password directly against Supabase Auth
+ * using a non-persistent ephemeral client so the active session is never disrupted,
+ * returning a freshly minted password-authenticated JWT for server-side verification.
+ */
+export const reauthenticateWithPasswordForFreshToken = async (
+  email: string,
+  password: string
+): Promise<string> => {
+  const normalizedEmail = String(email || '').trim();
+  if (!normalizedEmail) {
+    throw new EntitlementMonitoringServiceError(
+      'Unable to determine your account email for password verification.',
+      'MONITORING_REAUTH_REQUIRED'
+    );
+  }
+  if (!password) {
+    throw new EntitlementMonitoringServiceError(
+      'Please enter your account password to authorize deletion.',
+      'MONITORING_REAUTH_REQUIRED'
+    );
+  }
+
+  const ephemeralClient = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: 'revos_monitoring_reauth_ephemeral'
+    }
+  });
+
+  const { data, error } = await ephemeralClient.auth.signInWithPassword({
+    email: normalizedEmail,
+    password
+  });
+
+  if (error || !data?.session?.access_token) {
+    throw new EntitlementMonitoringServiceError(
+      error?.message || 'Incorrect account password. Deletion was canceled.',
+      'MONITORING_REAUTH_REQUIRED'
+    );
+  }
+
+  return data.session.access_token;
+};
+
+export const previewPurgeMonitoringDataBackend = (params: {
+  start_date: string;
+  end_date: string;
+  datasets: PurgeMonitoringDataset[];
+}) =>
+  invokeEntitlementMonitoring<PurgeMonitoringResult>('preview-purge-monitoring-data', params);
+
+export const purgeMonitoringDataBackend = (
+  params: {
+    start_date: string;
+    end_date: string;
+    datasets: PurgeMonitoringDataset[];
+    confirmation_text: string;
+    acknowledge_current_month: boolean;
+  },
+  freshAccessToken: string
+) =>
+  invokeEntitlementMonitoring<PurgeMonitoringResult>('purge-monitoring-data', params, {
+    overrideAccessToken: freshAccessToken
+  });
 
 export const triggerMonitoringFileDownload = (filename: string, mimeType: string, content: string) => {
   const blob = new Blob([content], { type: mimeType });

@@ -378,7 +378,7 @@ export const FeatureAccessMatrixManager: React.FC<{
       </div>
 
       {/* Main Matrix Table */}
-      <div className="relative overflow-x-auto custom-scrollbar-horizontal max-h-[640px] overflow-y-auto">
+      <div className="relative overflow-x-auto custom-scrollbar-horizontal-neutral max-h-[640px] overflow-y-auto">
         {isLoading ? (
           <div className="py-20 flex flex-col items-center justify-center gap-3 text-text-secondary">
             <Loader2 size={28} className="animate-spin text-accent" />

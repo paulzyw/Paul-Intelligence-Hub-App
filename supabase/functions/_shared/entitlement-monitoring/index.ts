@@ -1,4 +1,4 @@
-import { requireAuthenticatedMonitoringAdmin } from "./auth.ts";
+import { requireAuthenticatedMonitoringAdmin, verifyFreshPasswordReauth } from "./auth.ts";
 import {
   handleGetAiCreditAnalytics,
   handleGetOrgUsageDetail,
@@ -11,6 +11,8 @@ import {
   handleExportReport,
   handleGetStorageMetrics,
   handleListTransactions,
+  handlePreviewPurgeMonitoringData,
+  handlePurgeMonitoringData,
   handleRunReconciliation,
   handleUpdateStorageQuotas
 } from "./handlersOps.ts";
@@ -39,7 +41,9 @@ const ACTION_PERMISSION_MAP: Record<string, MonitoringPermissionKey> = {
   "update-storage-quotas": "monitoring.capture_storage",
   "list-transactions": "monitoring.view",
   "run-reconciliation": "monitoring.reconcile",
-  "export-report": "monitoring.export"
+  "export-report": "monitoring.export",
+  "preview-purge-monitoring-data": "monitoring.purge",
+  "purge-monitoring-data": "monitoring.purge"
 };
 
 export const handleEntitlementMonitoringRequest = async (
@@ -108,6 +112,12 @@ export const handleEntitlementMonitoringRequest = async (
         return toHttpResponse(await handleRunReconciliation(adminSupabase, auth, payload));
       case "export-report":
         return toHttpResponse(await handleExportReport(adminSupabase, auth, payload));
+      case "preview-purge-monitoring-data":
+        return toHttpResponse(await handlePreviewPurgeMonitoringData(adminSupabase, auth, payload));
+      case "purge-monitoring-data": {
+        const reauthCheck = verifyFreshPasswordReauth(req);
+        return toHttpResponse(await handlePurgeMonitoringData(adminSupabase, auth, payload, reauthCheck));
+      }
       default:
         return jsonErr(
           "MONITORING_INVALID_INPUT",

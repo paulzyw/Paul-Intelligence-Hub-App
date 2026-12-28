@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -30,9 +30,126 @@ import {
   getRiskMeta
 } from './MonitoringFormatters';
 
+type DailyAiTrendPoint = MonitoringOverviewData['daily_ai_trend'][number];
+type MonthlyAiTrendPoint = MonitoringOverviewData['monthly_ai_trend'][number];
+
+const buildContinuousRecordedMonths = (
+  monthlyTrend: MonthlyAiTrendPoint[],
+  dailyTrend: DailyAiTrendPoint[],
+  currentPtMonth: string
+): MonthlyAiTrendPoint[] => {
+  const byMonth = new Map<string, MonthlyAiTrendPoint>();
+  const archivedOrLive = new Set<string>();
+
+  for (const m of monthlyTrend || []) {
+    if (!m?.period_month) continue;
+    const hasData = m.credits_consumed > 0 || m.requests > 0 || m.is_live_current_month;
+    if (!hasData) continue;
+    byMonth.set(m.period_month, m);
+    archivedOrLive.add(m.period_month);
+  }
+
+  for (const d of dailyTrend || []) {
+    const pm = d?.date_pt?.slice(0, 7);
+    if (!pm || archivedOrLive.has(pm)) continue;
+    if (Number(d.requests || 0) <= 0 && Number(d.credits_consumed || 0) <= 0) continue;
+    const existing = byMonth.get(pm) || {
+      period_month: pm,
+      credits_consumed: 0,
+      ai_credit_limit: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_usd: 0,
+      requests: 0,
+      is_live_current_month: pm === currentPtMonth
+    };
+    existing.credits_consumed = Number((existing.credits_consumed + Number(d.credits_consumed || 0)).toFixed(4));
+    existing.input_tokens += Number(d.input_tokens || 0);
+    existing.output_tokens += Number(d.output_tokens || 0);
+    existing.cost_usd = Number((existing.cost_usd + Number(d.cost_usd || 0)).toFixed(6));
+    existing.requests += Number(d.requests || 0);
+    byMonth.set(pm, existing);
+  }
+
+  const sorted = Array.from(byMonth.keys()).sort((a, b) => a.localeCompare(b));
+  if (sorted.length === 0) return [];
+  if (sorted.length === 1) return [byMonth.get(sorted[0])!];
+
+  const [sYr, sMo] = sorted[0].split('-').map(Number);
+  const [eYr, eMo] = sorted[sorted.length - 1].split('-').map(Number);
+  const spanMonths = (eYr - sYr) * 12 + (eMo - sMo) + 1;
+
+  if (spanMonths >= 2 && spanMonths <= 120) {
+    const filled: MonthlyAiTrendPoint[] = [];
+    for (let i = 0; i < spanMonths; i++) {
+      const dt = new Date(Date.UTC(sYr, sMo - 1 + i, 1));
+      const pm = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+      filled.push(
+        byMonth.get(pm) || {
+          period_month: pm,
+          credits_consumed: 0,
+          ai_credit_limit: 0,
+          input_tokens: 0,
+          output_tokens: 0,
+          cost_usd: 0,
+          requests: 0,
+          is_live_current_month: pm === currentPtMonth
+        }
+      );
+    }
+    return filled;
+  }
+
+  return sorted.map((pm) => byMonth.get(pm)!);
+};
+
+const buildContinuousRecordedSeries = (points: DailyAiTrendPoint[]): DailyAiTrendPoint[] => {
+  const byDate = new Map<string, DailyAiTrendPoint>();
+  for (const pt of points || []) {
+    if (!pt?.date_pt) continue;
+    byDate.set(pt.date_pt, pt);
+  }
+  const activeDates = Array.from(byDate.values())
+    .filter((pt) => Number(pt.requests || 0) > 0 || Number(pt.credits_consumed || 0) > 0)
+    .map((pt) => pt.date_pt)
+    .sort((a, b) => a.localeCompare(b));
+
+  if (activeDates.length === 0) return [];
+  if (activeDates.length === 1) return [byDate.get(activeDates[0])!];
+
+  const firstMs = Date.parse(`${activeDates[0]}T12:00:00Z`);
+  const lastMs = Date.parse(`${activeDates[activeDates.length - 1]}T12:00:00Z`);
+  const spanDays = Number.isFinite(firstMs) && Number.isFinite(lastMs)
+    ? Math.round((lastMs - firstMs) / 86_400_000) + 1
+    : 0;
+
+  if (spanDays >= 2 && spanDays <= 730) {
+    const filled: DailyAiTrendPoint[] = [];
+    for (let i = 0; i < spanDays; i++) {
+      const dt = new Date(firstMs + i * 86_400_000).toISOString().slice(0, 10);
+      filled.push(
+        byDate.get(dt) || {
+          date_pt: dt,
+          requests: 0,
+          blocked_requests: 0,
+          input_tokens: 0,
+          output_tokens: 0,
+          credits_consumed: 0,
+          cost_usd: 0
+        }
+      );
+    }
+    return filled;
+  }
+
+  return activeDates.map((d) => byDate.get(d)!);
+};
+
 interface MonitoringOverviewTabProps {
   data: MonitoringOverviewData | null;
   loading: boolean;
+  selectedOrgId?: string;
+  onFetchAllTimeTrend?: () => Promise<DailyAiTrendPoint[]>;
   onRefresh: () => void;
   onInspectOrg: (organizationId: string) => void;
   onNavigateTab: (tab: 'ai_credits' | 'resources' | 'organizations' | 'storage' | 'transactions') => void;
@@ -41,10 +158,96 @@ interface MonitoringOverviewTabProps {
 export const MonitoringOverviewTab: React.FC<MonitoringOverviewTabProps> = ({
   data,
   loading,
+  selectedOrgId = '',
+  onFetchAllTimeTrend,
   onRefresh,
   onInspectOrg,
   onNavigateTab
 }) => {
+  const [velocityView, setVelocityView] = useState<'window' | 'all'>('window');
+  const [monthlyView, setMonthlyView] = useState<'6m' | 'all'>('6m');
+  const [fallbackAllTime, setFallbackAllTime] = useState<{
+    orgId: string;
+    series: DailyAiTrendPoint[];
+  } | null>(null);
+  const [loadingAllTime, setLoadingAllTime] = useState(false);
+
+  const serverAllTimeTrend = useMemo(() => {
+    if (!data) return null;
+    if (Array.isArray(data.daily_ai_trend_all_time)) {
+      return data.daily_ai_trend_all_time;
+    }
+    if (data.date_window.date_range === 'all') {
+      return buildContinuousRecordedSeries(data.daily_ai_trend);
+    }
+    return null;
+  }, [data]);
+
+  const needsAllTimeFallback =
+    (velocityView === 'all' && serverAllTimeTrend === null) ||
+    (monthlyView === 'all' && !Array.isArray(data?.monthly_ai_trend_all_time) && serverAllTimeTrend === null);
+
+  useEffect(() => {
+    if (!needsAllTimeFallback || !onFetchAllTimeTrend) {
+      return;
+    }
+    if (fallbackAllTime && fallbackAllTime.orgId === selectedOrgId) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingAllTime(true);
+    void onFetchAllTimeTrend()
+      .then((raw) => {
+        if (cancelled) return;
+        setFallbackAllTime({
+          orgId: selectedOrgId,
+          series: buildContinuousRecordedSeries(raw)
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFallbackAllTime({ orgId: selectedOrgId, series: [] });
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAllTime(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsAllTimeFallback, onFetchAllTimeTrend, selectedOrgId, fallbackAllTime]);
+
+  const activeAllTimeSeries = useMemo(() => {
+    if (serverAllTimeTrend !== null) return serverAllTimeTrend;
+    if (fallbackAllTime && fallbackAllTime.orgId === selectedOrgId) return fallbackAllTime.series;
+    return [];
+  }, [serverAllTimeTrend, fallbackAllTime, selectedOrgId]);
+
+  const activeVelocityData = velocityView === 'all' ? activeAllTimeSeries : (data?.daily_ai_trend ?? []);
+  const velocitySpansMultipleYears = useMemo(() => {
+    if (activeVelocityData.length < 2) return false;
+    const firstYear = activeVelocityData[0]?.date_pt?.slice(0, 4);
+    const lastYear = activeVelocityData[activeVelocityData.length - 1]?.date_pt?.slice(0, 4);
+    return Boolean(firstYear && lastYear && firstYear !== lastYear);
+  }, [activeVelocityData]);
+
+  const allRecordedChartMinWidth = useMemo(() => {
+    if (velocityView !== 'all' || activeVelocityData.length <= 30) return undefined;
+    return `${Math.min(activeVelocityData.length * 28, 12000)}px`;
+  }, [velocityView, activeVelocityData.length]);
+
+  const activeAllTimeMonths = useMemo(() => {
+    if (!data) return [];
+    if (Array.isArray(data.monthly_ai_trend_all_time)) {
+      return data.monthly_ai_trend_all_time;
+    }
+    return buildContinuousRecordedMonths(data.monthly_ai_trend, activeAllTimeSeries, data.current_pt_month);
+  }, [data, activeAllTimeSeries]);
+
+  const activeMonthlyData = monthlyView === 'all' ? activeAllTimeMonths : (data?.monthly_ai_trend ?? []);
+  const allRecordedMonthlyMinWidth = useMemo(() => {
+    if (monthlyView !== 'all' || activeMonthlyData.length <= 6) return undefined;
+    return `${Math.min(activeMonthlyData.length * 64, 7200)}px`;
+  }, [monthlyView, activeMonthlyData.length]);
   if (loading && !data) {
     return (
       <div className="rounded-xl border border-border bg-bg-surface p-10 text-center space-y-2">
@@ -260,92 +463,211 @@ export const MonitoringOverviewTab: React.FC<MonitoringOverviewTabProps> = ({
       {/* Charts Row: Daily Consumption + 6-Month Archived/Live PT Comparison */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 rounded-xl border border-border bg-bg-surface p-5 space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="text-sm font-bold text-text-primary">Daily AI Credit Velocity (PT)</h3>
               <p className="text-xs text-text-secondary">
-                Credit consumption and USD cost across the selected observation window
+                {velocityView === 'all'
+                  ? activeAllTimeSeries.length > 0
+                    ? `All recorded dates: ${activeAllTimeSeries[0].date_pt} → ${activeAllTimeSeries[activeAllTimeSeries.length - 1].date_pt} (PT)`
+                    : 'Credit consumption and USD cost across all recorded dates (PT)'
+                  : 'Credit consumption and USD cost across the selected observation window'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('ai_credits')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span>Deep Analytics</span>
-              <ArrowUpRight size={13} />
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              <div
+                role="group"
+                aria-label="Daily AI Credit Velocity range switch"
+                className="inline-flex items-center rounded-lg border border-border bg-bg-primary p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setVelocityView('window')}
+                  aria-pressed={velocityView === 'window'}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    velocityView === 'window'
+                      ? 'bg-accent text-slate-950'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  Selected Window
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVelocityView('all')}
+                  aria-pressed={velocityView === 'all'}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    velocityView === 'all'
+                      ? 'bg-accent text-slate-950'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  All Recorded
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('ai_credits')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Deep Analytics</span>
+                <ArrowUpRight size={13} />
+              </button>
+            </div>
           </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={daily_ai_trend} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="monCreditsGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#ED8936" stopOpacity={0.38} />
-                    <stop offset="95%" stopColor="#ED8936" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                <XAxis
-                  dataKey="date_pt"
-                  tick={{ fontSize: 11, fill: '#94a3b8' }}
-                  tickFormatter={(v: string) => (v ? v.slice(5) : '')}
-                />
-                <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#121416',
-                    borderColor: '#2D3748',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    color: '#F4F4F9'
-                  }}
-                  formatter={(value: any, name: any) =>
-                    name === 'cost_usd'
-                      ? [formatUsd(Number(value), 4), 'Cost USD']
-                      : [formatCredits(Number(value)), 'Credits']
-                  }
-                />
-                <Area
-                  type="monotone"
-                  dataKey="credits_consumed"
-                  stroke="#ED8936"
-                  strokeWidth={2}
-                  fill="url(#monCreditsGrad)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+          <div
+            className={
+              velocityView === 'all'
+                ? 'w-full overflow-x-auto custom-scrollbar-horizontal-neutral pb-1.5'
+                : 'h-64 w-full'
+            }
+          >
+            {velocityView === 'all' && loadingAllTime ? (
+              <div className="h-64 w-full flex flex-col items-center justify-center gap-2 text-xs text-text-secondary">
+                <RefreshCw size={18} className="animate-spin text-accent" />
+                <span>Loading all recorded dates...</span>
+              </div>
+            ) : velocityView === 'all' && activeVelocityData.length === 0 ? (
+              <div className="h-64 w-full flex items-center justify-center text-xs text-text-secondary">
+                No recorded AI credit activity yet.
+              </div>
+            ) : (
+              <div
+                className="h-64 w-full"
+                style={allRecordedChartMinWidth ? { minWidth: allRecordedChartMinWidth } : undefined}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={activeVelocityData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="monCreditsGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#ED8936" stopOpacity={0.38} />
+                        <stop offset="95%" stopColor="#ED8936" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                    <XAxis
+                      dataKey="date_pt"
+                      minTickGap={24}
+                      tick={{ fontSize: 11, fill: '#94a3b8' }}
+                      tickFormatter={(v: string) =>
+                        !v ? '' : velocitySpansMultipleYears ? v.slice(2) : v.slice(5)
+                      }
+                    />
+                    <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#121416',
+                        borderColor: '#2D3748',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                        color: '#F4F4F9'
+                      }}
+                      labelFormatter={(label: any) => (label ? `${label} (PT)` : '')}
+                      formatter={(value: any, name: any) =>
+                        name === 'cost_usd'
+                          ? [formatUsd(Number(value), 4), 'Cost USD']
+                          : [formatCredits(Number(value)), 'Credits']
+                      }
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="credits_consumed"
+                      stroke="#ED8936"
+                      strokeWidth={2}
+                      fill="url(#monCreditsGrad)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
         </div>
 
         <div className="lg:col-span-5 rounded-xl border border-border bg-bg-surface p-5 space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="text-sm font-bold text-text-primary">6-Month PT Consumption History</h3>
               <p className="text-xs text-text-secondary">
-                Closed monthly archives merged with live {data.current_pt_month} totals
+                {monthlyView === 'all'
+                  ? activeAllTimeMonths.length > 0
+                    ? `All recorded months: ${activeAllTimeMonths[0].period_month} → ${activeAllTimeMonths[activeAllTimeMonths.length - 1].period_month} (PT)`
+                    : 'All recorded monthly archives merged with live totals (PT)'
+                  : `Closed monthly archives merged with live ${data.current_pt_month} totals`}
               </p>
             </div>
+            <div
+              role="group"
+              aria-label="PT Consumption History range switch"
+              className="inline-flex items-center rounded-lg border border-border bg-bg-primary p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => setMonthlyView('6m')}
+                aria-pressed={monthlyView === '6m'}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  monthlyView === '6m'
+                    ? 'bg-accent text-slate-950'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                6 Months
+              </button>
+              <button
+                type="button"
+                onClick={() => setMonthlyView('all')}
+                aria-pressed={monthlyView === 'all'}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  monthlyView === 'all'
+                    ? 'bg-accent text-slate-950'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                All Recorded
+              </button>
+            </div>
           </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthly_ai_trend} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                <XAxis dataKey="period_month" tick={{ fontSize: 11, fill: '#94a3b8' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#121416',
-                    borderColor: '#2D3748',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    color: '#F4F4F9'
-                  }}
-                  formatter={(value: any) => [formatCredits(Number(value)), 'Credits Consumed']}
-                />
-                <Bar dataKey="credits_consumed" fill="#00A3E0" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+          <div
+            className={
+              monthlyView === 'all'
+                ? 'w-full overflow-x-auto custom-scrollbar-horizontal-neutral pb-1.5'
+                : 'h-64 w-full'
+            }
+          >
+            {monthlyView === 'all' && loadingAllTime && !Array.isArray(data.monthly_ai_trend_all_time) ? (
+              <div className="h-64 w-full flex flex-col items-center justify-center gap-2 text-xs text-text-secondary">
+                <RefreshCw size={18} className="animate-spin text-accent" />
+                <span>Loading all recorded months...</span>
+              </div>
+            ) : monthlyView === 'all' && activeMonthlyData.length === 0 ? (
+              <div className="h-64 w-full flex items-center justify-center text-xs text-text-secondary">
+                No recorded monthly AI credit consumption yet.
+              </div>
+            ) : (
+              <div
+                className="h-64 w-full"
+                style={allRecordedMonthlyMinWidth ? { minWidth: allRecordedMonthlyMinWidth } : undefined}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={activeMonthlyData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                    <XAxis dataKey="period_month" tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                    <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#121416',
+                        borderColor: '#2D3748',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                        color: '#F4F4F9'
+                      }}
+                      labelFormatter={(label: any) => (label ? `${label} (PT)` : '')}
+                      formatter={(value: any) => [formatCredits(Number(value)), 'Credits Consumed']}
+                    />
+                    <Bar dataKey="credits_consumed" fill="#00A3E0" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -398,7 +720,7 @@ export const MonitoringOverviewTab: React.FC<MonitoringOverviewTabProps> = ({
         <div className="lg:col-span-7 rounded-xl border border-border bg-bg-surface p-5 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-text-primary">Top AI-Consuming Organizations</h3>
+              <h3 className="text-sm font-bold text-text-primary">Top 10 AI-Consuming Organizations</h3>
               <p className="text-xs text-text-secondary">Click any workspace to inspect member attribution and EFME matrix alignment</p>
             </div>
             <button
@@ -416,40 +738,40 @@ export const MonitoringOverviewTab: React.FC<MonitoringOverviewTabProps> = ({
               No organization AI credit records found yet.
             </div>
           ) : (
-            <div className="overflow-x-auto custom-scrollbar-horizontal pb-1.5">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border text-text-secondary text-left">
-                    <th className="py-2 pr-3 font-semibold">Organization</th>
-                    <th className="py-2 px-3 font-semibold">Tier</th>
-                    <th className="py-2 px-3 font-semibold text-right">Credits Used / Pool</th>
-                    <th className="py-2 px-3 font-semibold text-right">Util %</th>
-                    <th className="py-2 pl-3 font-semibold text-right">Est. Cost</th>
+            <div className="max-h-[196px] overflow-x-auto overflow-y-auto custom-scrollbar-horizontal-neutral pr-1.5">
+              <table className="w-full text-xs border-separate border-spacing-0">
+                <thead className="sticky top-0 z-10 bg-bg-surface">
+                  <tr className="h-[34px] text-text-secondary text-left">
+                    <th className="py-2 pr-3 font-semibold border-b border-border bg-bg-surface whitespace-nowrap">Organization</th>
+                    <th className="py-2 px-3 font-semibold border-b border-border bg-bg-surface whitespace-nowrap">Tier</th>
+                    <th className="py-2 px-3 font-semibold text-right border-b border-border bg-bg-surface whitespace-nowrap">Credits Used / Pool</th>
+                    <th className="py-2 px-3 font-semibold text-right border-b border-border bg-bg-surface whitespace-nowrap">Util %</th>
+                    <th className="py-2 pl-3 font-semibold text-right border-b border-border bg-bg-surface whitespace-nowrap">Est. Cost</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/60">
+                <tbody className="[&_tr:last-child_td]:border-b-0">
                   {top_ai_orgs.map((org) => {
                     const risk = getRiskMeta(org.ai_credit_band);
                     return (
                       <tr
                         key={org.organization_id}
                         onClick={() => onInspectOrg(org.organization_id)}
-                        className="hover:bg-bg-primary/60 cursor-pointer transition-colors"
+                        className="h-[54px] hover:bg-bg-primary/60 cursor-pointer transition-colors"
                       >
-                        <td className="py-2.5 pr-3">
+                        <td className="py-2 pr-3 border-b border-border/60">
                           <div className="font-semibold text-text-primary truncate max-w-[200px]">{org.name}</div>
                           <div className="text-[11px] text-text-secondary truncate max-w-[200px]">
                             {org.org_type} · {org.owner_email || org.owner_name}
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 text-text-secondary whitespace-nowrap">{org.plan_name}</td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-text-primary whitespace-nowrap">
+                        <td className="py-2 px-3 border-b border-border/60 text-text-secondary whitespace-nowrap">{org.plan_name}</td>
+                        <td className="py-2 px-3 border-b border-border/60 text-right font-mono tabular-nums text-text-primary whitespace-nowrap">
                           {formatCredits(org.ai_credits_used)} / {formatCredits(org.ai_credit_pool)}
                         </td>
-                        <td className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${risk.textClass}`}>
+                        <td className={`py-2 px-3 border-b border-border/60 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${risk.textClass}`}>
                           {org.ai_credit_pct.toFixed(1)}%
                         </td>
-                        <td className="py-2.5 pl-3 text-right font-mono tabular-nums text-text-secondary whitespace-nowrap">
+                        <td className="py-2 pl-3 border-b border-border/60 text-right font-mono tabular-nums text-text-secondary whitespace-nowrap">
                           {formatUsd(org.estimated_ai_cost_usd_month, 3)}
                         </td>
                       </tr>
@@ -474,8 +796,8 @@ export const MonitoringOverviewTab: React.FC<MonitoringOverviewTabProps> = ({
               All monitored organizations are below 80% threshold and outside the 14-day expiry window.
             </div>
           ) : (
-            <div className="divide-y divide-border/60">
-              {watchlist.slice(0, 6).map((org) => {
+            <div className="max-h-[324px] overflow-x-auto overflow-y-auto custom-scrollbar-horizontal-neutral divide-y divide-border/60 pr-1.5">
+              {watchlist.map((org) => {
                 const risk = getRiskMeta(org.highest_risk_band);
                 const maxResourcePct = Math.max(
                   org.ai_credit_pct,
@@ -525,8 +847,8 @@ export const MonitoringOverviewTab: React.FC<MonitoringOverviewTabProps> = ({
               No EFME reconciliation findings recorded yet. Run an audit from Transactions & Audit.
             </div>
           ) : (
-            <div className="divide-y divide-border/60">
-              {recent_alerts.slice(0, 6).map((al) => {
+            <div className="max-h-[324px] overflow-x-auto overflow-y-auto custom-scrollbar-horizontal-neutral divide-y divide-border/60 pr-1.5">
+              {recent_alerts.map((al) => {
                 const sevClass =
                   al.severity === 'critical'
                     ? 'text-rose-500'
