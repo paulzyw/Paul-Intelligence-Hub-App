@@ -514,11 +514,14 @@ test("WP6 Cross-Tenant Isolation: rejects spoofed tenant/identity, ignores spoof
   assert.equal(badOrgProbe.body.error.code, "FUIM_INVALID_INPUT");
 });
 
-test("WP6 31-Feature Catalog (PIPE-006 included) & Zero Anon DB Grants", async () => {
-  assert.equal(CANONICAL_FEATURE_CATALOG.length, 31);
+test("WP6 32-Feature Catalog (PIPE-006 & PIPE-007 included) & Zero Anon DB Grants", async () => {
+  assert.equal(CANONICAL_FEATURE_CATALOG.length, 32);
   const pipe006 = CANONICAL_FEATURE_CATALOG.find((f) => f.id === "PIPE-006");
   assert.ok(pipe006, "PIPE-006 must exist in CANONICAL_FEATURE_CATALOG");
   assert.equal(pipe006.feature_key, "pipe.business_case_intelligence");
+  const pipe007 = CANONICAL_FEATURE_CATALOG.find((f) => f.id === "PIPE-007");
+  assert.ok(pipe007, "PIPE-007 must exist in CANONICAL_FEATURE_CATALOG");
+  assert.equal(pipe007.feature_key, "pipe.competitive_intelligence");
 
   const { supabaseAdmin, tokens } = createFuimSecurityHarness();
   const metaRes = await invokeFuimEndpoint(supabaseAdmin, {
@@ -527,8 +530,9 @@ test("WP6 31-Feature Catalog (PIPE-006 included) & Zero Anon DB Grants", async (
     payload: {}
   });
   assert.equal(metaRes.status, 200);
-  assert.equal(metaRes.body.data.features_count, 31);
+  assert.equal(metaRes.body.data.features_count, 32);
   assert.ok(metaRes.body.data.features.some((f: any) => f.id === "PIPE-006"));
+  assert.ok(metaRes.body.data.features.some((f: any) => f.id === "PIPE-007"));
 
   const m1 = fs.readFileSync(
     path.join(ROOT, "supabase/migrations/20270104_fuim_foundation.sql"),

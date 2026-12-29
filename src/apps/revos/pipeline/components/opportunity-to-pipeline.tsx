@@ -35,6 +35,7 @@ import { PipelineIntelligenceWorkspace } from './PipelineIntelligenceWorkspace';
 import { OpportunityHandoverDetail } from './OpportunityHandoverDetail';
 import { InitialOpportunityContextSummary } from './InitialOpportunityContextSummary';
 import { BusinessCaseIntelligenceSection } from './BusinessCaseIntelligenceSection';
+import { CompetitiveIntelligenceSection } from './ci/CompetitiveIntelligenceSection';
 import { PipelineForm } from './PipelineForm';
 import { isCreatedOpportunitySource } from '../utils/sourceCategory';
 
@@ -860,6 +861,12 @@ export const OpportunityToPipeline: React.FC<OpportunityToPipelineProps> = ({
         opportunity={pipelineOpp}
         latestAssessment={latestAssessment}
         lastRunSummary={lastRunSummary}
+      />
+
+      {/* Competitive Intelligence & Battlecard (PIPE-007 Embedded Collapsible Section) */}
+      <CompetitiveIntelligenceSection
+        opportunity={pipelineOpp}
+        lastRunAssessmentId={lastRunSummary?.assessment?.assessment_id || latestAssessment?.assessment_id || null}
       />
 
       {/* Pipeline Form (After Active 16 SWOT Factor Matrix — Supabase Persistence) */}

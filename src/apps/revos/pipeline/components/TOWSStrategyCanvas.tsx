@@ -23,12 +23,18 @@ import {
   ResolvedAssessmentBciState
 } from './bci/bciAttribution';
 import { BciAttributionInline } from './bci/BciAttributionInline';
+import {
+  resolveRecordCiAttribution,
+  ResolvedAssessmentCiState
+} from './ci/ciAttribution';
+import { CiSourceAttributionChip } from './ci/CiAttributionBadge';
 
 export interface TOWSStrategyCanvasProps {
   strategies: PipelineStrategy[];
   actions: PipelineAction[];
   evidence?: PipelineEvidence[];
   bciState?: ResolvedAssessmentBciState | null;
+  ciState?: ResolvedAssessmentCiState | null;
   onStrategyUpdated?: (updated: PipelineStrategy) => void;
   onActionUpdated?: (updated: PipelineAction) => void;
 }
@@ -129,6 +135,7 @@ export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
   actions,
   evidence = [],
   bciState = null,
+  ciState = null,
   onStrategyUpdated,
   onActionUpdated
 }) => {
@@ -305,6 +312,18 @@ export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
                               compact
                             />
                           )}
+
+                          {(() => {
+                            const ciLabel = resolveRecordCiAttribution(
+                              strat,
+                              Boolean(ciState?.ciActive)
+                            );
+                            return ciLabel ? (
+                              <div className="pt-0.5">
+                                <CiSourceAttributionChip label={ciLabel} />
+                              </div>
+                            ) : null;
+                          })()}
 
                           <div className="pt-2 border-t border-border/50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-secondary">
                             <span className="inline-flex items-center gap-1 text-emerald-400">
@@ -483,6 +502,17 @@ export const TOWSStrategyCanvas: React.FC<TOWSStrategyCanvasProps> = ({
                         compact
                       />
                     )}
+                    {(() => {
+                      const ciLabel = resolveRecordCiAttribution(
+                        act,
+                        Boolean(ciState?.ciActive)
+                      );
+                      return ciLabel ? (
+                        <div className="pt-0.5">
+                          <CiSourceAttributionChip label={ciLabel} />
+                        </div>
+                      ) : null;
+                    })()}
                   </div>
 
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">

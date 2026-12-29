@@ -49,6 +49,8 @@ import { PipelineGovernanceAuditPanel } from './PipelineGovernanceAuditPanel';
 import { WinningStrategyView } from './WinningStrategyView';
 import { FeatureGate, useFeatureAccess } from '../../components/FeatureGate';
 import { resolveAssessmentBciState } from './bci/bciAttribution';
+import { resolveAssessmentCiState } from './ci/ciAttribution';
+import { CiProvenanceBadge } from './ci/CiAttributionBadge';
 import { trackFeatureEvent } from '../../services/fuimTelemetryService';
 
 export type WorkspaceTabKey =
@@ -268,6 +270,11 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
         bciSnapshots
       }),
     [assessment, bciSnapshot, bciSnapshots]
+  );
+
+  const ciState = React.useMemo(
+    () => resolveAssessmentCiState(assessment),
+    [assessment]
   );
 
   const reassessmentAudit = PipelineDataService.evaluateReassessmentNeeds({
@@ -515,6 +522,12 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
                   <span className="font-mono">{opportunity.pipeline_id}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono">{sourceChannel}</span>
+                  {ciState.ciActive && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <CiProvenanceBadge ciState={ciState} showSnapshotMeta />
+                    </>
+                  )}
                 </div>
 
                 <h1 className="text-2xl font-bold text-text-primary tracking-tight">
@@ -889,6 +902,7 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
             revenueMotionId={opportunity.revenue_motion_id}
             industryId={opportunity.industry_id}
             bciState={bciState}
+            ciState={ciState}
           />
         ) : (
           <div className="p-10 rounded-2xl border border-amber-500/30 bg-bg-surface text-center space-y-3 max-w-lg mx-auto my-6">
@@ -913,6 +927,7 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
             actions={actions}
             evidence={evidence}
             bciState={bciState}
+            ciState={ciState}
             onStrategyUpdated={(updated) =>
               setStrategies((prev) =>
                 prev.map((s) =>
@@ -944,6 +959,7 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
             towsStrategies={strategies}
             evidence={evidence}
             bciState={bciState}
+            ciState={ciState}
             onAssessmentUpdated={async (updatedAssessment) => {
               setAssessment(updatedAssessment);
               const snapList = await PipelineDataService.getAssessmentSnapshots(opportunity.pipeline_id);

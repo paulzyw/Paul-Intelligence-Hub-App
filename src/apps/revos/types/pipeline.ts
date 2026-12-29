@@ -255,6 +255,9 @@ export interface PipelineRecommendedActionItem {
   expected_impact: string;
   owner?: string;
   timeframe?: string;
+  source_attribution?: PaCiSourceAttribution;
+  ci_reference_ids?: string[];
+  ve_reference_ids?: string[];
 }
 
 export type WinningStrategyExecutionStatus =
@@ -300,6 +303,9 @@ export interface WinningStrategyActionItem {
   owner_role?: string;
   timeframe?: string;
   expected_outcome?: string;
+  source_attribution?: PaCiSourceAttribution;
+  ci_reference_ids?: string[];
+  target_competitor?: string;
 }
 
 export interface PipelineWinningStrategy {
@@ -325,10 +331,13 @@ export interface PipelineWinningStrategy {
   expected_evidence_of_improvement: string[]; // Q7
   execution_status: WinningStrategyExecutionStatus;
   causal_chain: WinningStrategyCausalChain;
-  source_attribution?: 'PA Evidence' | 'VE Business Case' | 'PA Evidence + VE Business Case' | string;
+  source_attribution?: PaCiSourceAttribution;
+  source_provenance?: string;
   claim_reliability?: 'Evidence-Backed' | 'Assumption' | 'Hypothesis' | string;
   ve_reference_ids?: string[];
   bva_dimension_ids?: string[];
+  ci_reference_ids?: string[];
+  ci_findings?: Record<string, unknown> | null;
 }
 
 export interface PipelineWinningStrategySummary {
@@ -386,6 +395,11 @@ export interface PipelineAssessment {
   business_case_used?: boolean;
   business_case_provenance?: BciProvenanceSummary | null;
   bva_summary?: BciBvaSummary | null;
+  ci_used?: boolean;
+  competitive_intelligence_used?: boolean;
+  ci_snapshot_id?: string | null;
+  ci_provenance?: CiProvenanceSummary | null;
+  ci_findings?: Record<string, unknown> | null;
   executive_summary?: PipelineExecutiveSummary;
   created_by?: string;
   completed_at?: string;
@@ -458,9 +472,12 @@ export interface PipelineSWOTResult {
   supporting_evidence_ids?: string[];
   contradicting_evidence_ids?: string[];
   related_padf_dimensions?: string[];
-  source_attribution?: 'PA Evidence' | 'VE Business Case' | 'PA Evidence + VE Business Case' | string;
+  source_attribution?: PaCiSourceAttribution;
+  source_provenance?: string;
   claim_reliability?: 'Evidence-Backed' | 'Assumption' | 'Hypothesis' | string;
   ve_reference_ids?: string[];
+  ci_reference_ids?: string[];
+  ci_findings?: Record<string, unknown> | null;
   created_at?: string;
 }
 
@@ -502,9 +519,12 @@ export interface PipelineStrategy {
   feasibility: 'HIGH' | 'MODERATE' | 'CHALLENGING';
   dependencies?: string[];
   strategy_status: 'PROPOSED' | 'APPROVED' | 'IN_PROGRESS' | 'COMPLETED' | 'SUPERSEDED';
-  source_attribution?: 'PA Evidence' | 'VE Business Case' | 'PA Evidence + VE Business Case' | string;
+  source_attribution?: PaCiSourceAttribution;
+  source_provenance?: string;
   claim_reliability?: 'Evidence-Backed' | 'Assumption' | 'Hypothesis' | string;
   ve_reference_ids?: string[];
+  ci_reference_ids?: string[];
+  ci_findings?: Record<string, unknown> | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -521,9 +541,11 @@ export interface PipelineAction {
   target_date?: string;
   action_status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'BLOCKED' | 'CANCELLED';
   completion_notes?: string;
-  source_attribution?: 'PA Evidence' | 'VE Business Case' | 'PA Evidence + VE Business Case' | string;
+  source_attribution?: PaCiSourceAttribution;
+  source_provenance?: string;
   claim_reliability?: 'Evidence-Backed' | 'Assumption' | 'Hypothesis' | string;
   ve_reference_ids?: string[];
+  ci_reference_ids?: string[];
   created_at?: string;
   updated_at?: string;
 }
@@ -555,6 +577,11 @@ export interface PipelineAssessmentSnapshot {
     business_case_used?: boolean;
     business_case_provenance?: BciProvenanceSummary | null;
     bva_summary?: BciBvaSummary | null;
+    ci_used?: boolean;
+    competitive_intelligence_used?: boolean;
+    ci_snapshot_id?: string | null;
+    ci_provenance?: CiProvenanceSummary | null;
+    ci_findings?: Record<string, unknown> | null;
   };
   created_at?: string;
 }
@@ -861,7 +888,20 @@ export interface PipelineFormRecord {
 // BUSINESS CASE INTELLIGENCE INTEGRATION (VE -> PIPELINE ASSESSMENT)
 // =========================================================================
 
-export type PipelineReasoningMode = 'standard' | 'business_case_enhanced';
+export type PipelineReasoningMode =
+  | 'standard'
+  | 'business_case_enhanced'
+  | 'competitive_enhanced'
+  | 'bci_and_competitive_enhanced';
+
+export type PaCiSourceAttribution =
+  | 'PA Evidence'
+  | 'VE Business Case'
+  | 'PA Evidence + VE Business Case'
+  | 'Competitive Intelligence'
+  | 'PA Evidence + Competitive Intelligence'
+  | 'Combined'
+  | string;
 
 export type VeBusinessCaseStatus = 'approved' | 'in_review' | 'draft' | 'outdated' | 'archived';
 
@@ -1178,5 +1218,637 @@ export interface ExtractBusinessCaseIntelligenceResponse {
   staleness: BciStalenessInfo;
   usage_recorded?: Record<string, unknown>;
 }
+
+// =========================================================================
+// COMPETITIVE INTELLIGENCE & BATTLECARD (PIPE-007)
+// =========================================================================
+
+export const CI_FEATURE_ID = 'PIPE-007' as const;
+export const CI_FEATURE_KEY = 'pipe.competitive_intelligence' as const;
+
+export const CI_COMPETITOR_TYPES = [
+  'Direct Competitor',
+  'Indirect / Substitute Solution',
+  'Incumbent Vendor',
+  'Status Quo / No Decision',
+  'Internal / Build-in-House Alternative',
+  'Emerging / Disruptive Entrant'
+] as const;
+export type CiCompetitorType = (typeof CI_COMPETITOR_TYPES)[number];
+
+export const CI_THREAT_TIERS = ['Primary', 'Secondary', 'Emerging', 'Monitor'] as const;
+export type CiThreatTier = (typeof CI_THREAT_TIERS)[number];
+
+export const CI_THREAT_PRIORITY_LEVELS = ['Low', 'Moderate', 'High', 'Critical'] as const;
+export type CiThreatPriorityLevel = (typeof CI_THREAT_PRIORITY_LEVELS)[number];
+
+export const CI_EVIDENCE_TIERS = ['E1', 'E2', 'E3', 'E4', 'E5'] as const;
+export type CiEvidenceTier = (typeof CI_EVIDENCE_TIERS)[number];
+
+export const CI_VALIDATION_STATUSES = ['Verified', 'Unverified', 'Contradicted'] as const;
+export type CiValidationStatus = (typeof CI_VALIDATION_STATUSES)[number];
+
+export const CI_PROVENANCE_TYPES = ['User Input', 'AI Extracted', 'System Imported'] as const;
+export type CiProvenanceType = (typeof CI_PROVENANCE_TYPES)[number];
+
+export const CI_SCORE_STATES = ['Scored', 'Unknown', 'N/A'] as const;
+export type CiScoreState = (typeof CI_SCORE_STATES)[number];
+
+export const CI_CUSTOMER_PRIORITY_LEVELS = ['Critical', 'High', 'Medium', 'Low'] as const;
+export type CiCustomerPriorityLevel = (typeof CI_CUSTOMER_PRIORITY_LEVELS)[number];
+
+export const CI_REVIEW_STATUSES = [
+  'AI Generated',
+  'User Reviewed',
+  'User Approved',
+  'Requires Review'
+] as const;
+export type CiReviewStatus = (typeof CI_REVIEW_STATUSES)[number];
+
+export const CI_STALENESS_STATUSES = ['Current', 'Requires Update'] as const;
+export type CiStalenessStatus = (typeof CI_STALENESS_STATUSES)[number];
+
+export const CI_AI_GENERATION_STATUSES = [
+  'Not Generated',
+  'Generating',
+  'Generated',
+  'Partial',
+  'Failed'
+] as const;
+export type CiAiGenerationStatus = (typeof CI_AI_GENERATION_STATUSES)[number];
+
+export const CI_OVERALL_WORKSPACE_STATUSES = [
+  'Not Started',
+  'In Progress',
+  'Ready',
+  'Requires Update',
+  'Failed'
+] as const;
+export type CiOverallWorkspaceStatus = (typeof CI_OVERALL_WORKSPACE_STATUSES)[number];
+
+export const CI_COMPETITOR_PROFILE_DIMENSION_KEYS = [
+  'company_positioning',
+  'products_solutions',
+  'industry_expertise',
+  'technical_competence',
+  'implementation_delivery',
+  'commercial_positioning',
+  'service_support',
+  'customer_relationship',
+  'business_value',
+  'strategic_positioning'
+] as const;
+export type CiCompetitorProfileDimensionKey =
+  (typeof CI_COMPETITOR_PROFILE_DIMENSION_KEYS)[number];
+
+export const CI_COMPETITOR_PROFILE_DIMENSIONS: Array<{
+  key: CiCompetitorProfileDimensionKey;
+  label: string;
+  focus: string;
+}> = [
+  {
+    key: 'company_positioning',
+    label: 'Company and Market Positioning',
+    focus: 'Market presence, target customers, industry positioning, and reputation.'
+  },
+  {
+    key: 'products_solutions',
+    label: 'Products and Solutions',
+    focus: 'Functional coverage, technical capabilities, and solution maturity.'
+  },
+  {
+    key: 'industry_expertise',
+    label: 'Industry and Domain Expertise',
+    focus: 'Relevant industry knowledge, domain experience, and customer references.'
+  },
+  {
+    key: 'technical_competence',
+    label: 'Technical Competence',
+    focus: 'Architecture, performance, integration, scalability, and technology.'
+  },
+  {
+    key: 'implementation_delivery',
+    label: 'Implementation and Delivery',
+    focus: 'Deployment approach, implementation capability, and delivery experience.'
+  },
+  {
+    key: 'commercial_positioning',
+    label: 'Commercial Positioning',
+    focus: 'Pricing approach, contractual flexibility, and commercial model.'
+  },
+  {
+    key: 'service_support',
+    label: 'Service and Support',
+    focus: 'Support model, service capabilities, and ongoing customer assistance.'
+  },
+  {
+    key: 'customer_relationship',
+    label: 'Customer Relationship',
+    focus: 'Existing relationships, customer familiarity, and incumbent advantages.'
+  },
+  {
+    key: 'business_value',
+    label: 'Business Value Proposition',
+    focus: 'Ability to demonstrate measurable customer outcomes.'
+  },
+  {
+    key: 'strategic_positioning',
+    label: 'Strategic Positioning',
+    focus: 'Long-term relevance and alignment with customer objectives.'
+  }
+];
+
+export interface CiDimensionProfileEntry {
+  summary?: string;
+  strengths?: string[];
+  weaknesses?: string[];
+  evidence_ids?: string[];
+  confidence?: number;
+  unknown_gaps?: string[];
+  [key: string]: unknown;
+}
+
+export interface CiWorkspaceRecord {
+  pipeline_id: string;
+  org_id: string;
+  use_competitive_intelligence: boolean;
+  overall_status: CiOverallWorkspaceStatus;
+  source_fingerprint?: string | null;
+  last_ai_run_id?: string | null;
+  deactivated_at?: string | null;
+  metadata?: Record<string, unknown>;
+  updated_at?: string;
+}
+
+export interface CiCompetitorRecord {
+  id: string;
+  pipeline_id: string;
+  competitor_name: string;
+  competitor_type: CiCompetitorType;
+  threat_tier: CiThreatTier;
+  likelihood_score?: number | null;
+  impact_score?: number | null;
+  threat_priority_score?: number | null;
+  is_confirmed: boolean;
+  review_status: CiReviewStatus;
+  staleness_status: CiStalenessStatus;
+  ai_generation_status: CiAiGenerationStatus;
+  stale_reasons?: string[];
+  dimensions_profile?: Partial<Record<CiCompetitorProfileDimensionKey, CiDimensionProfileEntry>> &
+    Record<string, unknown>;
+  notes?: string | null;
+  source_metadata?: Record<string, unknown>;
+  prompt_version?: string | null;
+  model_used?: string | null;
+  display_order?: number;
+  updated_at?: string;
+}
+
+export interface CiCompetitorInput {
+  id?: string;
+  competitor_name: string;
+  competitor_type: CiCompetitorType;
+  threat_tier?: CiThreatTier;
+  likelihood_score?: number | null;
+  impact_score?: number | null;
+  is_confirmed?: boolean;
+  review_status?: CiReviewStatus;
+  dimensions_profile?: Partial<Record<CiCompetitorProfileDimensionKey, CiDimensionProfileEntry>> &
+    Record<string, unknown>;
+  notes?: string | null;
+  source_metadata?: Record<string, unknown>;
+  display_order?: number;
+}
+
+export interface CiEvidenceRecord {
+  id: string;
+  pipeline_id: string;
+  competitor_id?: string | null;
+  dimension_key?: string | null;
+  title: string;
+  excerpt: string;
+  evidence_tier: CiEvidenceTier;
+  source_type: string;
+  source_reference?: string | null;
+  evidence_date?: string | null;
+  credibility_rating: number;
+  validation_status: CiValidationStatus;
+  customer_confirmed: boolean;
+  provenance_type: CiProvenanceType;
+  metadata?: Record<string, unknown>;
+  updated_at?: string;
+}
+
+export interface CiEvidenceInput {
+  id?: string;
+  competitor_id?: string | null;
+  dimension_key?: string | null;
+  title: string;
+  excerpt: string;
+  evidence_tier: CiEvidenceTier;
+  source_type: string;
+  source_reference?: string | null;
+  evidence_date?: string | null;
+  credibility_rating?: number;
+  validation_status?: CiValidationStatus;
+  customer_confirmed?: boolean;
+  provenance_type?: CiProvenanceType;
+  metadata?: Record<string, unknown>;
+}
+
+export interface CiEvidenceSummary {
+  total_count: number;
+  verified_count: number;
+  unverified_count: number;
+  contradicted_count: number;
+  customer_confirmed_count: number;
+  by_tier?: Record<string, number>;
+  stale_count?: number;
+  [key: string]: unknown;
+}
+
+export interface CiComparisonCriterionRecord {
+  id: string;
+  pipeline_id: string;
+  dimension_key: string;
+  dimension_name: string;
+  weight_pct: number;
+  customer_priority_level: CiCustomerPriorityLevel;
+  is_custom?: boolean;
+  display_order?: number;
+  description?: string | null;
+  updated_at?: string;
+}
+
+export interface CiComparisonScoreRecord {
+  id?: string;
+  pipeline_id: string;
+  criterion_id: string;
+  competitor_id: string | null;
+  is_our_solution: boolean;
+  score_value: number | null;
+  score_state: CiScoreState;
+  rationale?: string | null;
+  evidence_ids?: string[];
+  confidence_score?: number;
+  review_status?: CiReviewStatus;
+  staleness_status?: CiStalenessStatus;
+  stale_reasons?: string[];
+  prompt_version?: string | null;
+  model_used?: string | null;
+  updated_at?: string;
+}
+
+export interface CiBattlecardObjectionResponse {
+  objection?: string;
+  response?: string;
+  proof_point?: string;
+  [key: string]: unknown;
+}
+
+export interface CiBattlecardPayload {
+  executive_summary?: string;
+  competitor_overview?: string;
+  competitor_strengths?: string[];
+  competitor_weaknesses?: string[];
+  where_we_win?: string[];
+  where_we_are_vulnerable?: string[];
+  key_differentiators?: string[];
+  landmines_to_set?: string[];
+  landmines_to_defuse?: string[];
+  discovery_questions?: string[];
+  objection_handling?: Array<CiBattlecardObjectionResponse | string>;
+  proof_points_required?: string[];
+  recommended_sales_actions?: string[];
+  talk_tracks?: string[];
+  cost_of_inaction_framing?: string | Record<string, unknown> | null;
+  build_vs_buy_framing?: string | Record<string, unknown> | null;
+  unknown_gaps?: string[];
+  confidence_note?: string;
+  [key: string]: unknown;
+}
+
+export interface CiBattlecardRecord {
+  id?: string;
+  pipeline_id: string;
+  competitor_id: string;
+  version_number?: number;
+  ai_status: CiAiGenerationStatus;
+  review_status: CiReviewStatus;
+  staleness_status: CiStalenessStatus;
+  stale_reasons?: string[];
+  prompt_version?: string | null;
+  model_used?: string | null;
+  battlecard_payload: CiBattlecardPayload;
+  user_edits?: Record<string, unknown>;
+  evidence_ids?: string[];
+  source_fingerprint?: string | null;
+  generated_at?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  updated_at?: string;
+}
+
+export interface CiWinStrategyAction {
+  action: string;
+  priority?: string;
+  owner_role?: string;
+  timeframe?: string;
+  expected_outcome?: string;
+  target_competitor?: string;
+  [key: string]: unknown;
+}
+
+export interface CiWinStrategyPayload {
+  executive_win_thesis?: string;
+  competitive_positioning?: string;
+  primary_battlegrounds?: string[];
+  defensive_plays?: string[];
+  offensive_plays?: string[];
+  proof_and_validation_plan?: string[];
+  pricing_and_commercial_strategy?: string;
+  stakeholder_alignment_plan?: string[];
+  recommended_actions?: CiWinStrategyAction[];
+  key_risks_and_contingencies?: string[];
+  unknown_gaps?: string[];
+  [key: string]: unknown;
+}
+
+export interface CiWinStrategyRecord {
+  id?: string;
+  pipeline_id: string;
+  version_number?: number;
+  ai_status: CiAiGenerationStatus;
+  review_status: CiReviewStatus;
+  staleness_status: CiStalenessStatus;
+  stale_reasons?: string[];
+  prompt_version?: string | null;
+  model_used?: string | null;
+  win_strategy_payload: CiWinStrategyPayload;
+  user_edits?: Record<string, unknown>;
+  evidence_ids?: string[];
+  source_fingerprint?: string | null;
+  generated_at?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  updated_at?: string;
+}
+
+export interface CiEntityScorecard {
+  entity_id: string;
+  entity_name: string;
+  is_our_solution: boolean;
+  competitor_type?: CiCompetitorType | null;
+  weighted_score: number | null;
+  is_provisional: boolean;
+  scored_criteria_count: number;
+  unknown_criteria_count: number;
+  na_criteria_count: number;
+  total_applicable_criteria: number;
+  scored_coverage_pct: number;
+  evidence_coverage_pct: number;
+  verified_evidence_pct: number;
+  unknown_weight_pct: number;
+  confidence_score: number;
+  confidence_label: 'Very High' | 'High' | 'Moderate' | 'Low' | 'Very Low' | string;
+  confidence_penalty_reasons: string[];
+  missing_criteria: string[];
+  unsubstantiated_scored_criteria: string[];
+}
+
+export interface CiComparativeDifferenceCell {
+  criterion_id: string;
+  dimension_key: string;
+  dimension_name: string;
+  customer_priority_level: CiCustomerPriorityLevel;
+  raw_weight_pct: number;
+  normalized_weight_pct: number;
+  our_score_state: CiScoreState;
+  our_score_value: number | null;
+  competitor_id: string;
+  competitor_name: string;
+  competitor_score_state: CiScoreState;
+  competitor_score_value: number | null;
+  comparative_difference: number | null;
+  difference_classification:
+    | 'Significant Advantage'
+    | 'Advantage'
+    | 'Competitive Parity'
+    | 'Disadvantage'
+    | 'Significant Disadvantage'
+    | 'Insufficient Information'
+    | string;
+}
+
+export interface CiComparisonSummary {
+  normalized_criteria: Array<{
+    criterion_id: string;
+    dimension_key: string;
+    dimension_name: string;
+    customer_priority_level: CiCustomerPriorityLevel;
+    raw_weight_pct: number;
+    normalized_weight_pct: number;
+  }>;
+  our_solution: CiEntityScorecard;
+  competitors: CiEntityScorecard[];
+  comparative_matrix: CiComparativeDifferenceCell[];
+  leading_entity_id: string | null;
+  leading_entity_name: string | null;
+  our_win_margin_vs_top_competitor: number | null;
+  overall_evidence_coverage_pct: number;
+  has_incomplete_data: boolean;
+}
+
+export interface CiIntegrationEligibility {
+  eligible: boolean;
+  ci_used?: boolean;
+  reason?: string | null;
+  workspace_status?: CiOverallWorkspaceStatus | string | null;
+  conditions?: {
+    entitled_pipe_007?: boolean;
+    activated_checkbox?: boolean;
+    verified_access?: boolean;
+    usable_outputs_exist?: boolean;
+  };
+  usable_counts?: {
+    competitors?: number;
+    evidence?: number;
+    battlecards?: number;
+    has_win_strategy?: boolean;
+    [key: string]: unknown;
+  };
+  caveats?: string[];
+  [key: string]: unknown;
+}
+
+export interface CiSnapshotRecord {
+  id: string;
+  pipeline_id: string;
+  assessment_id?: string | null;
+  source_fingerprint?: string | null;
+  overall_status?: CiOverallWorkspaceStatus | string | null;
+  snapshot_payload?: Record<string, unknown>;
+  competitor_count?: number;
+  battlecard_count?: number;
+  created_at?: string;
+  captured_at?: string;
+}
+
+export interface CiProvenanceSummary {
+  ci_used: boolean;
+  snapshot_id?: string | null;
+  reason?: string | null;
+  workspace_status?: CiOverallWorkspaceStatus | string | null;
+  source_fingerprint?: string | null;
+  prompt_module_version?: string | null;
+  competitor_count?: number;
+  battlecard_count?: number;
+  has_win_strategy?: boolean;
+  stale_count?: number;
+  caveats?: string[];
+  captured_at?: string | null;
+  [key: string]: unknown;
+}
+
+export interface CiBaseResponse {
+  status: string;
+  action: string;
+  pipeline_id: string;
+}
+
+export interface CiGetWorkspaceResponse extends CiBaseResponse {
+  workspace: CiWorkspaceRecord;
+  competitors: CiCompetitorRecord[];
+  evidence: CiEvidenceRecord[];
+  criteria: CiComparisonCriterionRecord[];
+  scores: CiComparisonScoreRecord[];
+  battlecards: CiBattlecardRecord[];
+  win_strategy: CiWinStrategyRecord | null;
+  snapshots: CiSnapshotRecord[];
+  scorecard: CiComparisonSummary;
+  evidence_summary: CiEvidenceSummary;
+  computed_overall_status: CiOverallWorkspaceStatus;
+  source_fingerprint: string | null;
+  eligibility: CiIntegrationEligibility;
+}
+
+export interface CiToggleActivationResponse extends CiBaseResponse {
+  workspace: CiWorkspaceRecord;
+  competitors: CiCompetitorRecord[];
+  criteria: CiComparisonCriterionRecord[];
+  scorecard: CiComparisonSummary;
+  eligibility: CiIntegrationEligibility;
+  use_competitive_intelligence: boolean;
+}
+
+export interface CiSaveCompetitorResponse extends CiBaseResponse {
+  competitor: CiCompetitorRecord;
+  workspace: CiWorkspaceRecord;
+  competitors: CiCompetitorRecord[];
+  computed_overall_status: CiOverallWorkspaceStatus;
+  source_fingerprint: string | null;
+}
+
+export interface CiDeleteCompetitorResponse extends CiBaseResponse {
+  deleted_competitor_id: string;
+  workspace: CiWorkspaceRecord;
+  competitors: CiCompetitorRecord[];
+  scorecard: CiComparisonSummary;
+}
+
+export interface CiSaveEvidenceResponse extends CiBaseResponse {
+  evidence_item: CiEvidenceRecord;
+  evidence_summary: CiEvidenceSummary;
+  workspace: CiWorkspaceRecord;
+  scorecard: CiComparisonSummary;
+}
+
+export interface CiDeleteEvidenceResponse extends CiBaseResponse {
+  deleted_evidence_id: string;
+  evidence_summary: CiEvidenceSummary;
+  workspace: CiWorkspaceRecord;
+}
+
+export interface CiSaveComparisonResponse extends CiBaseResponse {
+  criteria: CiComparisonCriterionRecord[];
+  scores: CiComparisonScoreRecord[];
+  scorecard: CiComparisonSummary;
+  workspace: CiWorkspaceRecord;
+}
+
+export interface CiApproveArtifactResponse extends CiBaseResponse {
+  artifact_type: 'competitor' | 'battlecard' | 'win_strategy' | 'score';
+  artifact_id?: string | null;
+  review_status: CiReviewStatus;
+  workspace?: CiWorkspaceRecord;
+  [key: string]: unknown;
+}
+
+export interface CiDiscoverLandscapeResponse extends CiBaseResponse {
+  landscape_summary?: string;
+  discovered_candidates?: Array<Record<string, unknown>>;
+  competitors: CiCompetitorRecord[];
+  workspace: CiWorkspaceRecord;
+  prompt_version?: string | null;
+  model_used?: string | null;
+}
+
+export interface CiSynthesizeProfileResponse extends CiBaseResponse {
+  competitor: CiCompetitorRecord;
+  workspace: CiWorkspaceRecord;
+  prompt_version?: string | null;
+  model_used?: string | null;
+}
+
+export interface CiEvaluateEvidenceResponse extends CiBaseResponse {
+  ledger_hygiene_summary?: string;
+  evidence_assessments?: Array<Record<string, unknown>>;
+  missing_evidence_priorities?: string[];
+  evidence: CiEvidenceRecord[];
+  evidence_summary: CiEvidenceSummary;
+  prompt_version?: string | null;
+  model_used?: string | null;
+}
+
+export interface CiScoreComparisonResponse extends CiBaseResponse {
+  criteria: CiComparisonCriterionRecord[];
+  scores: CiComparisonScoreRecord[];
+  scorecard: CiComparisonSummary;
+  workspace: CiWorkspaceRecord;
+  prompt_version?: string | null;
+  model_used?: string | null;
+}
+
+export interface CiGenerateBattlecardResponse extends CiBaseResponse {
+  battlecard: CiBattlecardRecord;
+  preserved_user_fields?: string[];
+  workspace: CiWorkspaceRecord;
+  prompt_version?: string | null;
+  model_used?: string | null;
+}
+
+export interface CiRefreshStaleBattlecardsResponse extends CiBaseResponse {
+  refreshed_count: number;
+  refreshed_battlecards: CiBattlecardRecord[];
+  preserved_user_fields_by_competitor?: Record<string, string[]>;
+  workspace: CiWorkspaceRecord;
+}
+
+export interface CiGenerateWinStrategyResponse extends CiBaseResponse {
+  win_strategy: CiWinStrategyRecord;
+  preserved_user_fields?: string[];
+  workspace: CiWorkspaceRecord;
+  computed_overall_status: CiOverallWorkspaceStatus;
+  prompt_version?: string | null;
+  model_used?: string | null;
+}
+
+export interface CiSyncPaIntegrationResponse extends CiBaseResponse {
+  eligibility: CiIntegrationEligibility;
+  synced_actions_count: number;
+  synced_actions: PipelineAction[];
+  workspace: CiWorkspaceRecord;
+}
+
 
 

@@ -386,7 +386,7 @@ test('SQL migration seeds all 30 features, confirmed matrix rules, dual-key veri
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.verify_revos_authorization\(UUID, TEXT, UUID\) TO service_role/i);
 });
 
-test('revos-auth-admin serves 31-feature matrix (including PIPE-006), dual-key verify-access, live matrix overrides, PA-001 vs PA-002, and sparse user_entitlements diffing', async () => {
+test('revos-auth-admin serves 32-feature matrix (including PIPE-006 and PIPE-007), dual-key verify-access, live matrix overrides, PA-001 vs PA-002, and sparse user_entitlements diffing', async () => {
   const harness = createMatrixHarness('supabase/functions/revos-auth-admin/index.ts', {
     authUsers: {
       'hdr.payload.super': { id: 'u-super', email: 'super@revos.io' },
@@ -410,10 +410,10 @@ test('revos-auth-admin serves 31-feature matrix (including PIPE-006), dual-key v
     }
   });
 
-  // 1. Fetch canonical matrix -> 31 features covering all 7 roles & confirmed defaults
+  // 1. Fetch canonical matrix -> 32 features covering all 7 roles & confirmed defaults
   const getRes = await harness.invoke({ action: 'get-feature-access-matrix' }, 'hdr.payload.revadmin');
   assert.equal(getRes.status, 200);
-  assert.equal(getRes.data.features.length, 31);
+  assert.equal(getRes.data.features.length, 32);
 
   const byId = new Map<string, any>(getRes.data.features.map((f: any) => [f.id, f]));
   assert.equal(byId.get('PIPE-002').roles.free_user, false);
@@ -426,6 +426,14 @@ test('revos-auth-admin serves 31-feature matrix (including PIPE-006), dual-key v
   assert.equal(byId.get('PIPE-006').roles.strategic_partner, true);
   assert.equal(byId.get('PIPE-006').roles.revos_admin, true);
   assert.equal(byId.get('PIPE-006').roles.super_admin, true);
+  assert.equal(byId.get('PIPE-007').feature_key, 'pipe.competitive_intelligence');
+  assert.equal(byId.get('PIPE-007').roles.free_user, false);
+  assert.equal(byId.get('PIPE-007').roles.paid_user, true);
+  assert.equal(byId.get('PIPE-007').roles.super_paid_user, true);
+  assert.equal(byId.get('PIPE-007').roles.enterprise_user, true);
+  assert.equal(byId.get('PIPE-007').roles.strategic_partner, true);
+  assert.equal(byId.get('PIPE-007').roles.revos_admin, true);
+  assert.equal(byId.get('PIPE-007').roles.super_admin, true);
   assert.equal(byId.get('REV-000').roles.free_user, false);
   assert.equal(byId.get('REV-000').roles.paid_user, false);
   assert.equal(byId.get('REV-000').roles.super_paid_user, true);
@@ -435,13 +443,19 @@ test('revos-auth-admin serves 31-feature matrix (including PIPE-006), dual-key v
   assert.equal(byId.get('PA-002').roles.super_admin, true);
   assert.equal(byId.get('T-VE-000').roles.free_user, true);
 
-  // PIPE-006 dual-key verify-access: blocked for free_user, allowed for paid_user
+  // PIPE-006 & PIPE-007 dual-key verify-access: blocked for free_user, allowed for paid_user
   const freePipe006 = await harness.invoke({ action: 'verify-access', feature_key: 'PIPE-006' }, 'hdr.payload.free');
   assert.equal(freePipe006.status, 403);
   assert.equal(freePipe006.data.authorized, false);
   const paidPipe006 = await harness.invoke({ action: 'verify-access', feature_key: 'pipe.business_case_intelligence' }, 'hdr.payload.paid');
   assert.equal(paidPipe006.status, 200);
   assert.equal(paidPipe006.data.authorized, true);
+  const freePipe007 = await harness.invoke({ action: 'verify-access', feature_key: 'PIPE-007' }, 'hdr.payload.free');
+  assert.equal(freePipe007.status, 403);
+  assert.equal(freePipe007.data.authorized, false);
+  const paidPipe007 = await harness.invoke({ action: 'verify-access', feature_key: 'pipe.competitive_intelligence' }, 'hdr.payload.paid');
+  assert.equal(paidPipe007.status, 200);
+  assert.equal(paidPipe007.data.authorized, true);
 
   // 2. PA-001 vs PA-002 separation via verify-access (dual keys + case-insensitivity)
   const revPa001 = await harness.invoke({ action: 'verify-access', feature_key: 'PA-001' }, 'hdr.payload.revadmin');
@@ -487,7 +501,7 @@ test('revos-auth-admin serves 31-feature matrix (including PIPE-006), dual-key v
 
   const superRestore = await harness.invoke({ action: 'restore-canonical-feature-matrix' }, 'hdr.payload.super');
   assert.equal(superRestore.status, 200);
-  assert.equal(superRestore.data.restored_count, 217); // 31 features x 7 roles
+  assert.equal(superRestore.data.restored_count, 224); // 32 features x 7 roles
 
   const freeReDenied = await harness.invoke({ action: 'verify-access', feature_key: 'GTMOS-001' }, 'hdr.payload.free');
   assert.equal(freeReDenied.status, 403);

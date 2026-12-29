@@ -22,6 +22,11 @@ import {
   ResolvedAssessmentBciState
 } from './bci/bciAttribution';
 import { BciAttributionInline } from './bci/BciAttributionInline';
+import {
+  resolveRecordCiAttribution,
+  ResolvedAssessmentCiState
+} from './ci/ciAttribution';
+import { CiSourceAttributionChip } from './ci/CiAttributionBadge';
 
 export interface SWOTIntelligenceBoardProps {
   swotResults: PipelineSWOTResult[];
@@ -30,6 +35,7 @@ export interface SWOTIntelligenceBoardProps {
   revenueMotionId: string;
   industryId: string;
   bciState?: ResolvedAssessmentBciState | null;
+  ciState?: ResolvedAssessmentCiState | null;
 }
 
 const QUADRANT_CONFIG: Array<{
@@ -75,7 +81,8 @@ export const SWOTIntelligenceBoard: React.FC<SWOTIntelligenceBoardProps> = ({
   evidenceRelationships = [],
   revenueMotionId,
   industryId,
-  bciState = null
+  bciState = null,
+  ciState = null
 }) => {
   const [layerFilter, setLayerFilter] = useState<
     'all' | 'universal_baseline' | 'revenue_motion_override' | 'industry_override'
@@ -360,6 +367,18 @@ export const SWOTIntelligenceBoard: React.FC<SWOTIntelligenceBoardProps> = ({
                             showVeRefsToggle={false}
                           />
                         )}
+
+                        {(() => {
+                          const ciLabel = resolveRecordCiAttribution(
+                            factor,
+                            Boolean(ciState?.ciActive)
+                          );
+                          return ciLabel ? (
+                            <div className="pt-0.5">
+                              <CiSourceAttributionChip label={ciLabel} />
+                            </div>
+                          ) : null;
+                        })()}
 
                         {/* Discrete Ordinal 1-5 Strip (never summed into fake composite) */}
                         <div className="pt-2 border-t border-border/50 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums text-text-secondary">

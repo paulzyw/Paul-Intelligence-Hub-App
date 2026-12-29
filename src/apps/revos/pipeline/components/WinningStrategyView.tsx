@@ -37,6 +37,12 @@ import {
   getBcStatusPresentation,
   getBvaConfidenceTextClass
 } from './bci/bciFormatters';
+import {
+  resolveAssessmentCiState,
+  resolveRecordCiAttribution,
+  ResolvedAssessmentCiState
+} from './ci/ciAttribution';
+import { CiProvenanceBadge, CiSourceAttributionChip } from './ci/CiAttributionBadge';
 
 export interface WinningStrategyViewProps {
   opportunity: PipelineOpportunity;
@@ -47,6 +53,7 @@ export interface WinningStrategyViewProps {
   towsStrategies: PipelineStrategy[];
   evidence: PipelineEvidence[];
   bciState?: ResolvedAssessmentBciState | null;
+  ciState?: ResolvedAssessmentCiState | null;
   onAssessmentUpdated?: (updated: PipelineAssessment) => void;
   onTriggerReassessment?: () => void;
 }
@@ -102,9 +109,14 @@ export const WinningStrategyView: React.FC<WinningStrategyViewProps> = ({
   towsStrategies,
   evidence,
   bciState = null,
+  ciState = null,
   onAssessmentUpdated,
   onTriggerReassessment
 }) => {
+  const effectiveCiState = useMemo(
+    () => ciState || resolveAssessmentCiState(assessment),
+    [ciState, assessment]
+  );
   const winningStrategies: PipelineWinningStrategy[] = useMemo(() => {
     const raw = assessment.raw_reasoning_output?.winning_strategies;
     if (!Array.isArray(raw)) return [];
@@ -252,6 +264,9 @@ export const WinningStrategyView: React.FC<WinningStrategyViewProps> = ({
               <span>{criticalOrHighCount} Critical/High Priority</span>
               <span aria-hidden="true">·</span>
               <span>{activeCount} Approved / In Execution</span>
+              {effectiveCiState.ciActive && (
+                <CiProvenanceBadge ciState={effectiveCiState} showSnapshotMeta />
+              )}
             </div>
             <h2 className="text-lg font-bold text-text-primary leading-snug">
               {summary?.primary_winning_thesis ||
@@ -460,6 +475,18 @@ export const WinningStrategyView: React.FC<WinningStrategyViewProps> = ({
                         />
                       </div>
                     )}
+
+                    {(() => {
+                      const ciLabel = resolveRecordCiAttribution(
+                        ws,
+                        effectiveCiState.ciActive
+                      );
+                      return ciLabel ? (
+                        <div className="pt-1">
+                          <CiSourceAttributionChip label={ciLabel} />
+                        </div>
+                      ) : null;
+                    })()}
                   </div>
 
                   {/* Working Execution Status Control */}
