@@ -287,7 +287,7 @@ export function TrafficMonitor() {
                <div className="p-4 bg-bg-surface border-b border-border font-bold text-xs uppercase tracking-widest flex items-center gap-2">
                  <MapPin size={14} className="text-accent" /> Top Geographic Origins
                </div>
-               <div className="h-[300px] overflow-y-auto custom-scrollbar">
+               <div className="h-[300px] overflow-y-auto custom-scrollbar-vertical">
                  <table className="w-full text-left text-sm">
                    <thead>
                      <tr className="border-b border-border text-text-secondary">
@@ -326,7 +326,7 @@ export function TrafficMonitor() {
               <div className="p-4 bg-bg-surface border-b border-border font-bold text-xs uppercase tracking-widest flex items-center gap-2">
                 <Clock size={14} className="text-orange-500" /> Real-time Activity Feed
               </div>
-              <div className="divide-y divide-border h-[300px] overflow-y-auto custom-scrollbar">
+              <div className="divide-y divide-border h-[300px] overflow-y-auto custom-scrollbar-vertical">
                 {(stats?.recent_feed || []).map((visit: any, i: number) => (
                   <div key={i} className="p-4 flex items-center justify-between hover:bg-white/5 transition-colors">
                     <div className="flex items-center gap-3">

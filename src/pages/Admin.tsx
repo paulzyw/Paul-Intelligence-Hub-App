@@ -4,6 +4,7 @@ import { Plus, Edit, Trash2, Save, X, UploadCloud, Image as ImageIcon, FolderPlu
 import { useAuth } from '../hooks/useAuth';
 import { Navigate, useNavigate, Link } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
+import { trackFeatureEvent } from '../apps/revos/services/fuimTelemetryService';
 
 const AccessCodeGenerator = () => {
   const [hours, setHours] = useState<number>(24);
@@ -253,6 +254,19 @@ export function Admin() {
       fetchReportTypes();
     }
   }, [user, profile]);
+
+  // Track PA-001 (Admin Panel /admin) access in Feature Usage Monitoring (FUIM)
+  useEffect(() => {
+    if (authLoading || !user?.id) return;
+    const role = String(profile?.role || '').toLowerCase();
+    if (role !== 'super_admin' && role !== 'revos_admin') return;
+    trackFeatureEvent({
+      featureId: 'PA-001',
+      eventType: 'ACCESS',
+      actionName: 'admin_panel_mount',
+      metadata: { route: '/admin' }
+    });
+  }, [authLoading, user?.id, profile?.role]);
 
   const fetchCategories = async () => {
     const { data, error } = await supabase
