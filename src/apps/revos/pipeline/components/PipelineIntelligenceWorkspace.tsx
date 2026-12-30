@@ -69,6 +69,7 @@ export interface PipelineIntelligenceWorkspaceProps {
   sourceChannel?: string;
   initialResult?: any;
   embedded?: boolean;
+  refreshActionsTick?: number;
   onOpportunityUpdated?: (opp: PipelineOpportunity) => void;
   onRequestEditDimensionEvidence?: (dimensionId: PADFDimensionId) => void;
   onTriggerReassessment?: () => void;
@@ -88,6 +89,7 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
   sourceChannel = 'pipeline_canvas',
   initialResult,
   embedded = false,
+  refreshActionsTick = 0,
   onOpportunityUpdated,
   onRequestEditDimensionEvidence,
   onTriggerReassessment
@@ -261,6 +263,11 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
   useEffect(() => {
     hydrateWorkspace(opportunity.pipeline_id, Boolean(initialResult?.assessment));
   }, [opportunity.pipeline_id, hydrateWorkspace, initialResult?.assessment]);
+
+  useEffect(() => {
+    if (!refreshActionsTick || !opportunity.pipeline_id) return;
+    void hydrateWorkspace(opportunity.pipeline_id, true);
+  }, [refreshActionsTick, opportunity.pipeline_id, hydrateWorkspace]);
 
   const bciState = React.useMemo(
     () =>

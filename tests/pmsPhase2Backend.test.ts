@@ -5,6 +5,7 @@ import {
   calculateAnnualPricingBreakdown,
   calculateEnterpriseIndicativeTotal,
   validateAnnualOfferConsistency,
+  validateMonthlyPromoConsistency,
   validateOfferCommercialRules,
   isSafeCtaRoute,
   sanitizeContentBody,
@@ -920,4 +921,148 @@ test("Blank draft scaffolding, initialize-draft-scaffold, and sync-missing-catal
   );
   assert.equal(lockedInitRes.status, 409);
 });
+
+test("Monthly promotional discounts validate against reference_monthly_price and leave annual baseline untouched", async () => {
+  // 1. Valid monthly promo passes validateMonthlyPromoConsistency & validateOfferCommercialRules
+  const okPromo = validateMonthlyPromoConsistency({
+    listMonthlyPrice: 49.99,
+    promoMonthlyPrice: 39.99,
+    discountPercentage: 20,
+    currencyCode: "USD"
+  });
+  assert.equal(okPromo.valid, true);
+
+  const okSub = validateOfferCommercialRules({
+    offer_code: "PAID_MONTHLY",
+    billing_model: "SUBSCRIPTION",
+    billing_interval: "MONTHLY",
+    term_months: 1,
+    renewal_mode: "AUTO",
+    price_amount: 39.99,
+    reference_monthly_price: 49.99,
+    discount_percentage: 20,
+    currency_code: "USD",
+    price_unit: "ACCOUNT",
+    price_reference_period: "MONTH",
+    is_online_checkout_allowed: true
+  });
+  assert.equal(okSub.valid, true);
+  assert.equal(okSub.normalizedDiscount, 20);
+
+  // 2. Rejects promo missing list price, promo >= list price, and mismatching %
+  const noList = validateMonthlyPromoConsistency({
+    listMonthlyPrice: 0,
+    promoMonthlyPrice: 39.99,
+    discountPercentage: 20,
+    currencyCode: "USD"
+  });
+  assert.equal(noList.valid, false);
+
+  const promoHigher = validateMonthlyPromoConsistency({
+    listMonthlyPrice: 49.99,
+    promoMonthlyPrice: 55,
+    discountPercentage: 10,
+    currencyCode: "USD"
+  });
+  assert.equal(promoHigher.valid, false);
+
+  const mismatch = validateMonthlyPromoConsistency({
+    listMonthlyPrice: 49.99,
+    promoMonthlyPrice: 39.99,
+    discountPercentage: 40,
+    currencyCode: "USD"
+  });
+  assert.equal(mismatch.valid, false);
+
+  // 3. Router update of PAID_MONTHLY keeps reference_monthly_price=49.99 while price_amount=39.99,
+  //    and updating PAID_ANNUAL_AUTO still validates against baseline 49.99 (not promo 39.99)
+  const { client, tables } = createInMemorySupabase(buildBaselineFixture());
+  const headers = {
+    Authorization: "Bearer header.superadmin.sig",
+    "Content-Type": "application/json"
+  };
+
+  const moPromoRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "update-pricing-configuration",
+        payload: {
+          pricing_version_id: "ver-pms-1",
+          entity_type: "PRICE_OFFER",
+          operation: "UPDATE",
+          entity_id: "offer-paid-mo",
+          data: {
+            price_amount: 39.99,
+            reference_monthly_price: 49.99,
+            discount_percentage: 20
+          }
+        }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(moPromoRes.status, 200);
+  const updatedMo = tables.pms_pricing_offers.find((o) => o.id === "offer-paid-mo");
+  assert.equal(updatedMo.price_amount, 39.99);
+  assert.equal(updatedMo.reference_monthly_price, 49.99);
+  assert.equal(updatedMo.discount_percentage, 20);
+
+  // Annual update ($555 / 7.5%) succeeds because baseline list is still $49.99 (12 * 49.99 = 599.88)
+  const annualRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "update-pricing-configuration",
+        payload: {
+          pricing_version_id: "ver-pms-1",
+          entity_type: "PRICE_OFFER",
+          operation: "UPDATE",
+          entity_id: "offer-paid-aa",
+          data: {
+            price_amount: 555,
+            discount_percentage: 7.5
+          }
+        }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(annualRes.status, 200);
+  const updatedAnnual = tables.pms_pricing_offers.find((o) => o.id === "offer-paid-aa");
+  assert.equal(updatedAnnual.reference_monthly_price, 49.99);
+
+  // Non-discounted monthly edit syncs reference_monthly_price back to price_amount when not explicitly provided
+  const moResetRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "update-pricing-configuration",
+        payload: {
+          pricing_version_id: "ver-pms-1",
+          entity_type: "PRICE_OFFER",
+          operation: "UPDATE",
+          entity_id: "offer-paid-mo",
+          data: {
+            price_amount: 59.99,
+            discount_percentage: 0
+          }
+        }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(moResetRes.status, 200);
+  const resetMo = tables.pms_pricing_offers.find((o) => o.id === "offer-paid-mo");
+  assert.equal(resetMo.price_amount, 59.99);
+  assert.equal(resetMo.reference_monthly_price, 59.99);
+  assert.equal(resetMo.discount_percentage, 0);
+});
+
 

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   CheckCircle2,
@@ -81,6 +82,15 @@ export const CiBattlecardsTab: React.FC<CiBattlecardsTabProps> = ({
   const [copied, setCopied] = useState(false);
   const [confirmRegen, setConfirmRegen] = useState<null | { mode: 'single' | 'stale' }>(null);
   const [overwriteEdits, setOverwriteEdits] = useState(false);
+
+  useEffect(() => {
+    if (!confirmRegen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmRegen(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmRegen]);
 
   if (competitors.length === 0) {
     return (
@@ -448,63 +458,69 @@ export const CiBattlecardsTab: React.FC<CiBattlecardsTabProps> = ({
         </div>
       )}
 
-      {/* In-Component Regeneration Confirmation Modal */}
-      {confirmRegen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 print:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="ci-regen-bc-modal-title"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-bg-surface border border-border p-5 space-y-4 shadow-xl">
-            <div className="flex items-start justify-between gap-3">
-              <h3 id="ci-regen-bc-modal-title" className="text-sm font-bold text-text-primary">
-                {confirmRegen.mode === 'stale'
-                  ? `Refresh ${staleCount} Stale Battlecard(s)?`
-                  : `Regenerate ${activeCompetitor?.competitor_name} Battlecard?`}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setConfirmRegen(null)}
-                aria-label="Close regeneration modal"
-                className="text-text-secondary hover:text-text-primary cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
+      {/* In-Component Regeneration Confirmation Modal (portaled to body to prevent stacking-context freeze) */}
+      {confirmRegen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 print:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ci-regen-bc-modal-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setConfirmRegen(null);
+            }}
+          >
+            <div className="w-full max-w-md rounded-2xl bg-bg-surface border border-border p-5 space-y-4 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <h3 id="ci-regen-bc-modal-title" className="text-sm font-bold text-text-primary">
+                  {confirmRegen.mode === 'stale'
+                    ? `Refresh ${staleCount} Stale Battlecard(s)?`
+                    : `Regenerate ${activeCompetitor?.competitor_name} Battlecard?`}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setConfirmRegen(null)}
+                  aria-label="Close regeneration modal"
+                  className="text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="text-xs text-text-secondary leading-relaxed">
+                This will regenerate battlecard content using the latest competitor profile, verified evidence, and comparison matrix scores.
+              </p>
+              <label className="flex items-start gap-2.5 text-xs text-text-primary cursor-pointer p-2.5 rounded-lg bg-bg-primary border border-border">
+                <input
+                  type="checkbox"
+                  checked={overwriteEdits}
+                  onChange={(e) => setOverwriteEdits(e.target.checked)}
+                  className="mt-0.5 accent-accent"
+                />
+                <span>
+                  Overwrite saved user edits (leave unchecked to preserve manual customizations)
+                </span>
+              </label>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmRegen(null)}
+                  className="px-3.5 py-2 text-xs font-medium rounded-xl border border-border text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmRegen()}
+                  className="px-3.5 py-2 text-xs font-bold rounded-xl bg-accent text-black hover:opacity-90 cursor-pointer"
+                >
+                  Confirm Refresh
+                </button>
+              </div>
             </div>
-            <p className="text-xs text-text-secondary leading-relaxed">
-              This will regenerate battlecard content using the latest competitor profile, verified evidence, and comparison matrix scores.
-            </p>
-            <label className="flex items-start gap-2.5 text-xs text-text-primary cursor-pointer p-2.5 rounded-lg bg-bg-primary border border-border">
-              <input
-                type="checkbox"
-                checked={overwriteEdits}
-                onChange={(e) => setOverwriteEdits(e.target.checked)}
-                className="mt-0.5 accent-accent"
-              />
-              <span>
-                Overwrite saved user edits (leave unchecked to preserve manual customizations)
-              </span>
-            </label>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmRegen(null)}
-                className="px-3.5 py-2 text-xs font-medium rounded-xl border border-border text-text-secondary hover:text-text-primary cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmRegen()}
-                className="px-3.5 py-2 text-xs font-bold rounded-xl bg-accent text-black hover:opacity-90 cursor-pointer"
-              >
-                Confirm Refresh
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

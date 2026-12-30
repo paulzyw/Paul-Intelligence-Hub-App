@@ -69,6 +69,7 @@ export interface PublicCommercialOffer {
   renewal_mode: PublicRenewalMode;
   renewal_period_months: number | null;
   price_amount: number;
+  original_price_amount?: number | null;
   currency_code: string;
   tax_display: 'EXCLUSIVE';
   price_unit: 'PLAN' | 'ACCOUNT' | 'SEAT' | 'NONE';

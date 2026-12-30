@@ -45,9 +45,8 @@ test('WP5 Page 1-5 scrollbar, matrix, framing, staleness, and print/copy contrac
 
   const winStrategy = read('src/apps/revos/pipeline/components/ci/CiWinStrategyTab.tsx');
   assert.ok(winStrategy.includes('Win Strategy Requires Update'));
-  assert.ok(winStrategy.includes('Consolidated Multi-Competitor Win Thesis'));
-  assert.ok(winStrategy.includes('Buyer-Priority & Stakeholder Counter-Strategy'));
-  assert.ok(winStrategy.includes('Concrete Next Actions'));
+  assert.ok(winStrategy.includes('Executive Win Thesis'));
+  assert.ok(winStrategy.includes('Prioritized Execution Playbook'));
   assert.ok(winStrategy.includes('custom-scrollbar-vertical'));
 });
 
@@ -221,3 +220,47 @@ test('CI Competitor Profiles tab aligns with CI-P02 nested 10D profile & CI-P03 
   assert.ok(section.includes('ledger_hygiene_summary'));
 });
 
+test('CI & Battlecard 6-item regression checks (badge, timeout, portals, PA gate, sync refresh, CI-P07 strategy)', () => {
+  // Item 1: Folded badge displays green "On" when active, "Off" when inactive
+  const section = read('src/apps/revos/pipeline/components/ci/CompetitiveIntelligenceSection.tsx');
+  assert.ok(section.includes("'On' : 'Off'"));
+  assert.ok(!section.includes("'Active' : 'Off'"));
+
+  // Item 2: AI Scoring Assist avoids signal abort via larger timeout, slim payload, and disableThinking
+  const edgeFn = read('supabase/functions/pipeline-assessment/index.ts');
+  assert.ok(edgeFn.includes('disableThinking: true'));
+  assert.ok(edgeFn.includes('timeoutMs: 52000'));
+  assert.ok(edgeFn.includes('AI analysis timed out after'));
+
+  // Item 3: Battlecards & CI deactivation modals portal to document.body with high z-index and Escape close
+  const battlecards = read('src/apps/revos/pipeline/components/ci/CiBattlecardsTab.tsx');
+  assert.ok(battlecards.includes('createPortal'));
+  assert.ok(battlecards.includes('z-[99999]'));
+  assert.ok(battlecards.includes("e.key === 'Escape'"));
+  assert.ok(section.includes('createPortal'));
+  assert.ok(section.includes('z-[99999]'));
+
+  // Item 4: PA Integration Gate handles both eligible/reason and included/exclusion_reason aliases
+  const winStrategy = read('src/apps/revos/pipeline/components/ci/CiWinStrategyTab.tsx');
+  assert.ok(winStrategy.includes('eligibility?.eligible ?? eligibility?.included'));
+  assert.ok(winStrategy.includes('eligibility?.reason || eligibility?.exclusion_reason'));
+  assert.ok(winStrategy.includes('Requires Update'));
+  assert.ok(edgeFn.includes('eligible: false'));
+  assert.ok(edgeFn.includes('eligible: true'));
+
+  // Item 5: Sync Actions to Pipeline checks insertErr, surfaces synced list, and triggers workspace refresh
+  assert.ok(edgeFn.includes('error: insertErr'));
+  assert.ok(section.includes('onActionsSynced'));
+  assert.ok(winStrategy.includes('lastSyncedActions'));
+  const oppToPipeline = read('src/apps/revos/pipeline/components/opportunity-to-pipeline.tsx');
+  assert.ok(oppToPipeline.includes('ciActionsSyncTick'));
+  assert.ok(oppToPipeline.includes('refreshActionsTick={ciActionsSyncTick}'));
+  const workspace = read('src/apps/revos/pipeline/components/PipelineIntelligenceWorkspace.tsx');
+  assert.ok(workspace.includes('refreshActionsTick'));
+
+  // Item 6: Win Strategy renders canonical CI-P07 fields
+  assert.ok(winStrategy.includes('competitive_win_strategy_summary'));
+  assert.ok(winStrategy.includes('competitive_situation'));
+  assert.ok(winStrategy.includes('primary_competitive_threat'));
+  assert.ok(winStrategy.includes('recommended_sales_actions'));
+});

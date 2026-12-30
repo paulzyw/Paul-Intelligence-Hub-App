@@ -188,7 +188,12 @@ export interface PmsEnterpriseCapabilityPresentation {
   capability_name: string;
   capability_description?: string | null;
   uoams_reference: string;
-  implementation_status: 'VERIFIED' | 'PARTIAL' | 'NOT_VERIFIED' | 'UNAVAILABLE';
+  implementation_status:
+    | 'NOT_VERIFIED'
+    | 'IN_DEVELOPMENT'
+    | 'IMPLEMENTED'
+    | 'VERIFIED'
+    | 'DEPRECATED';
   source_verified: boolean;
   verified_by?: string | null;
   verified_at?: string | null;
@@ -719,6 +724,59 @@ export const computeAnnualPreview = (monthlyPrice: number, annualPrice: number) 
     effectiveMonthly,
     actualDiscountPct
   };
+};
+
+export const PMS_BENEFIT_CATEGORIES: ReadonlyArray<{ value: string; label: string }> = [
+  { value: 'CORE_CAPABILITY', label: 'Core Capability' },
+  { value: 'ADVANCED_CAPABILITY', label: 'Advanced Capability' },
+  { value: 'AI_INTELLIGENCE', label: 'AI Intelligence' },
+  { value: 'USAGE_ALLOWANCE', label: 'Usage Allowance' },
+  { value: 'ORGANIZATIONAL_CAPABILITY', label: 'Organizational' },
+  { value: 'SERVICE_AND_SUPPORT', label: 'Service & Support' },
+  { value: 'ACCOUNT_VALIDITY', label: 'Account Validity' }
+];
+
+export const PMS_CAPABILITY_STATUSES: ReadonlyArray<
+  PmsEnterpriseCapabilityPresentation['implementation_status']
+> = ['NOT_VERIFIED', 'IN_DEVELOPMENT', 'IMPLEMENTED', 'VERIFIED', 'DEPRECATED'];
+
+export const computeAnnualPriceFromDiscount = (
+  monthlyPrice: number,
+  discountPercentage: number,
+  currencyCode = 'USD'
+): number | null => {
+  if (!Number.isFinite(monthlyPrice) || monthlyPrice <= 0) return null;
+  if (!Number.isFinite(discountPercentage)) return null;
+  const clampedPct = Math.min(95, Math.max(0, discountPercentage));
+  const rawAnnual = monthlyPrice * 12 * (1 - clampedPct / 100);
+  const decimals = String(currencyCode || 'USD').toUpperCase() === 'JPY' ? 0 : 2;
+  const factor = Math.pow(10, decimals);
+  return Math.round((rawAnnual + Number.EPSILON) * factor) / factor;
+};
+
+export const computeMonthlyPriceFromDiscount = (
+  listMonthlyPrice: number,
+  discountPercentage: number,
+  currencyCode = 'USD'
+): number | null => {
+  if (!Number.isFinite(listMonthlyPrice) || listMonthlyPrice <= 0) return null;
+  if (!Number.isFinite(discountPercentage)) return null;
+  const clampedPct = Math.min(95, Math.max(0, discountPercentage));
+  const rawMonthly = listMonthlyPrice * (1 - clampedPct / 100);
+  const decimals = String(currencyCode || 'USD').toUpperCase() === 'JPY' ? 0 : 2;
+  const factor = Math.pow(10, decimals);
+  return Math.round((rawMonthly + Number.EPSILON) * factor) / factor;
+};
+
+export const computeMonthlyPromoDiscountPct = (
+  listMonthlyPrice: number,
+  promoMonthlyPrice: number
+): number => {
+  if (!Number.isFinite(listMonthlyPrice) || listMonthlyPrice <= 0) return 0;
+  if (!Number.isFinite(promoMonthlyPrice) || promoMonthlyPrice < 0 || promoMonthlyPrice >= listMonthlyPrice) {
+    return 0;
+  }
+  return Number((((listMonthlyPrice - promoMonthlyPrice) / listMonthlyPrice) * 100).toFixed(2));
 };
 
 export const computeEnterpriseIndicativePreview = (

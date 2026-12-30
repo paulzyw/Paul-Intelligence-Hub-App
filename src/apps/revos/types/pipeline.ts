@@ -1585,6 +1585,7 @@ export interface CiBattlecardRecord {
 
 export interface CiWinStrategyAction {
   action: string;
+  strategic_rationale?: string;
   priority?: string;
   owner_role?: string;
   timeframe?: string;
@@ -1593,9 +1594,33 @@ export interface CiWinStrategyAction {
   [key: string]: unknown;
 }
 
+export interface CiWinStrategyPosition {
+  overall_stance?: string;
+  strongest_anchors?: string[];
+  critical_vulnerabilities?: string[];
+}
+
 export interface CiWinStrategyPayload {
-  executive_win_thesis?: string;
+  // Canonical CI-P07 backend fields
+  competitive_win_strategy_summary?: string;
+  competitive_situation?: string;
+  primary_competitive_threat?: string;
+  customer_decision_priorities?: string[];
+  our_competitive_position?: CiWinStrategyPosition;
+  priority_differentiators?: string[];
+  priority_threats?: string[];
   competitive_positioning?: string;
+  competitive_response_strategies?: string[];
+  status_quo_defeat_plan?: string;
+  build_vs_buy_counter_plan?: string;
+  risk_mitigation_actions?: string[];
+  recommended_sales_actions?: CiWinStrategyAction[];
+  outstanding_intelligence_gaps?: string[];
+  strategic_limitations?: string[];
+  evidence_references?: string[];
+  overall_confidence?: number | null;
+  // Legacy optional fields
+  executive_win_thesis?: string;
   primary_battlegrounds?: string[];
   defensive_plays?: string[];
   offensive_plays?: string[];
@@ -1694,10 +1719,14 @@ export interface CiComparisonSummary {
 }
 
 export interface CiIntegrationEligibility {
-  eligible: boolean;
+  eligible?: boolean;
+  included?: boolean;
   ci_used?: boolean;
   reason?: string | null;
+  exclusion_reason?: string | null;
   workspace_status?: CiOverallWorkspaceStatus | string | null;
+  has_stale_inputs?: boolean;
+  has_partial_inputs?: boolean;
   conditions?: {
     entitled_pipe_007?: boolean;
     activated_checkbox?: boolean;

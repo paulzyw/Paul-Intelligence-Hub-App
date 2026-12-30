@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ChevronDown,
@@ -54,11 +55,13 @@ const CI_TABS: Array<{ id: CiSectionTab; label: string }> = [
 export interface CompetitiveIntelligenceSectionProps {
   opportunity: PipelineOpportunity;
   lastRunAssessmentId?: string | null;
+  onActionsSynced?: (syncedActions: any[]) => void;
 }
 
 export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSectionProps> = ({
   opportunity,
-  lastRunAssessmentId = null
+  lastRunAssessmentId = null,
+  onActionsSynced
 }) => {
   const pipelineId = opportunity.pipeline_id;
   const canEdit = opportunity.can_edit !== false && opportunity.access_mode !== 'view';
@@ -93,6 +96,16 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
     ledger_gaps?: string[];
     evaluated_count?: number;
   } | null>(null);
+  const [lastSyncedActions, setLastSyncedActions] = useState<Array<{ action_id?: string; action_description?: string; priority?: string; action_owner?: string }>>([]);
+
+  useEffect(() => {
+    if (!deactivateModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDeactivateModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deactivateModalOpen]);
 
   const loadedForRef = useRef<string | null>(null);
 
@@ -150,6 +163,7 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
     setEvidenceEvaluation(null);
     setErrorMessage(null);
     setSyncFeedback(null);
+    setLastSyncedActions([]);
     setDeactivateModalOpen(false);
     if (expanded && featureAllowed) {
       loadWorkspace();
@@ -483,6 +497,11 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
       const res = await CompetitiveIntelligenceService.syncPaIntegration(pipelineId, true);
       setEligibility(res.eligibility || null);
       setWorkspace(res.workspace);
+      const syncedList = Array.isArray(res.synced_actions) ? res.synced_actions : [];
+      setLastSyncedActions(syncedList);
+      if (res.synced_actions_count > 0) {
+        onActionsSynced?.(syncedList);
+      }
       setSyncFeedback(
         res.synced_actions_count > 0
           ? `Synced ${res.synced_actions_count} competitive counter-action(s) to Pipeline Actions.`
@@ -528,7 +547,7 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
                       : 'bg-bg-primary text-text-secondary border-border'
                 }`}
               >
-                {!featureAllowed ? 'Paid+' : isCiActive ? 'Active' : 'Off'}
+                {!featureAllowed ? 'Paid+' : isCiActive ? 'On' : 'Off'}
               </span>
               {featureAllowed && hasLoadedOnce && (
                 <>
@@ -755,6 +774,7 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
                       canEdit={canEdit}
                       busyAction={busyAction}
                       syncFeedback={syncFeedback}
+                      lastSyncedActions={lastSyncedActions}
                       onGenerateWinStrategy={handleGenerateWinStrategy}
                       onApproveWinStrategy={handleApproveWinStrategy}
                       onSyncActionsToPipeline={handleSyncActionsToPipeline}
@@ -768,49 +788,55 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
       )}
 
       {/* Non-destructive Deactivation Confirmation Modal */}
-      {deactivateModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="ci-deactivate-modal-title"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-bg-surface border border-border p-5 space-y-4 shadow-xl">
-            <div className="flex items-start justify-between gap-3">
-              <h3 id="ci-deactivate-modal-title" className="text-sm font-bold text-text-primary">
-                Deactivate Competitive Intelligence?
-              </h3>
-              <button
-                type="button"
-                onClick={() => setDeactivateModalOpen(false)}
-                aria-label="Close confirmation dialog"
-                className="text-text-secondary hover:text-text-primary cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
+      {deactivateModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ci-deactivate-modal-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDeactivateModalOpen(false);
+            }}
+          >
+            <div className="w-full max-w-md rounded-2xl bg-bg-surface border border-border p-5 space-y-4 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <h3 id="ci-deactivate-modal-title" className="text-sm font-bold text-text-primary">
+                  Deactivate Competitive Intelligence?
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setDeactivateModalOpen(false)}
+                  aria-label="Close confirmation dialog"
+                  className="text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="text-xs text-text-secondary leading-relaxed">
+                Your existing competitors, evidence records, comparison scores, battlecards, and win strategy will be <strong className="text-text-primary">preserved safely</strong>. However, Competitive Intelligence will be <strong className="text-text-primary">excluded from future Pipeline Assessment AI reasoning runs</strong> until you reactivate it.
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDeactivateModalOpen(false)}
+                  className="px-3.5 py-2 text-xs font-medium rounded-xl border border-border text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  Keep Active
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDeactivation}
+                  className="px-3.5 py-2 text-xs font-bold rounded-xl bg-amber-500 text-black hover:opacity-90 cursor-pointer"
+                >
+                  Deactivate &amp; Preserve Data
+                </button>
+              </div>
             </div>
-            <p className="text-xs text-text-secondary leading-relaxed">
-              Your existing competitors, evidence records, comparison scores, battlecards, and win strategy will be <strong className="text-text-primary">preserved safely</strong>. However, Competitive Intelligence will be <strong className="text-text-primary">excluded from future Pipeline Assessment AI reasoning runs</strong> until you reactivate it.
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setDeactivateModalOpen(false)}
-                className="px-3.5 py-2 text-xs font-medium rounded-xl border border-border text-text-secondary hover:text-text-primary cursor-pointer"
-              >
-                Keep Active
-              </button>
-              <button
-                type="button"
-                onClick={confirmDeactivation}
-                className="px-3.5 py-2 text-xs font-bold rounded-xl bg-amber-500 text-black hover:opacity-90 cursor-pointer"
-              >
-                Deactivate &amp; Preserve Data
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -488,3 +488,39 @@ test("DOC-09 API-002..005 & include/method validation + Contact Sales-only Enter
   const incompleteJson: any = await incompleteRes.json();
   assert.equal(incompleteJson.error.code, "PMS_PUBLIC_DATA_INCOMPLETE");
 });
+
+test("Public pricing API exposes original_price_amount on monthly promo without altering annual baseline savings", async () => {
+  invalidatePublicPricingCache();
+  const { client, tables } = createPhase4Supabase();
+
+  const paidMo = tables.pms_pricing_offers.find((o) => o.offer_code === "PAID_MONTHLY");
+  assert.ok(paidMo);
+  paidMo.price_amount = 39.99;
+  paidMo.reference_monthly_price = 49.99;
+  paidMo.discount_percentage = 20;
+
+  const res = await handlePublicPricingRequest(
+    new Request("https://fn.local/get-public-pricing", { method: "GET" }),
+    client
+  );
+  assert.equal(res.status, 200);
+  const json: any = await res.json();
+  const offers = json.data.commercial_offers;
+
+  const pubPaidMo = offers.find((o: any) => o.offer_code === "PAID_MONTHLY");
+  assert.equal(pubPaidMo.price_amount, 39.99);
+  assert.equal(pubPaidMo.discount_percentage, 20);
+  assert.equal(pubPaidMo.original_price_amount, 49.99);
+
+  // Non-discounted monthly & annual offers return null original_price_amount
+  const pubSuperMo = offers.find((o: any) => o.offer_code === "SUPER_PAID_MONTHLY");
+  assert.equal(pubSuperMo.original_price_amount, null);
+
+  const pubPaidAnnual = offers.find((o: any) => o.offer_code === "PAID_ANNUAL_AUTO");
+  assert.equal(pubPaidAnnual.original_price_amount, null);
+  // Annual reference total MUST remain 12 * 49.99 = 599.88 (NOT 12 * 39.99 = 479.88)
+  assert.equal(pubPaidAnnual.annual_reference_total, 599.88);
+  assert.equal(pubPaidAnnual.annual_savings, 44.88);
+  assert.equal(pubPaidAnnual.effective_monthly_equivalent, 46.25);
+});
+

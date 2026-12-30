@@ -702,6 +702,46 @@ var validateAnnualOfferConsistency = (params) => {
   }
   return { valid: true, breakdown };
 };
+var validateMonthlyPromoConsistency = (params) => {
+  const currency = normalizeCurrencyCode(params.currencyCode || "USD") || "USD";
+  if (!Number.isFinite(params.promoMonthlyPrice) || params.promoMonthlyPrice <= 0) {
+    return { valid: false, error: "Monthly price must be greater than zero." };
+  }
+  if (!Number.isFinite(params.discountPercentage) || params.discountPercentage < 0 || params.discountPercentage > 95) {
+    return { valid: false, error: "Monthly discount percentage must be between 0 and 95." };
+  }
+  if (params.discountPercentage === 0) {
+    return { valid: true, actualDiscountPercentage: 0 };
+  }
+  if (params.listMonthlyPrice === null || params.listMonthlyPrice === void 0 || !Number.isFinite(params.listMonthlyPrice) || params.listMonthlyPrice <= 0) {
+    return {
+      valid: false,
+      error: "List / Original Monthly Price is required when a monthly discount percentage is set."
+    };
+  }
+  const exp = getCurrencyExponent(currency);
+  const factor = Math.pow(10, exp);
+  const listMinor = toMinorUnits(params.listMonthlyPrice, currency) ?? 0;
+  const promoMinor = toMinorUnits(params.promoMonthlyPrice, currency) ?? 0;
+  if (promoMinor >= listMinor) {
+    return {
+      valid: false,
+      error: `Discounted monthly price (${params.promoMonthlyPrice}) must be less than the List / Original Monthly Price (${params.listMonthlyPrice}).`
+    };
+  }
+  const expectedMinor = Math.round(listMinor * (1 - params.discountPercentage / 100));
+  const delta = Math.abs(promoMinor - expectedMinor) / factor;
+  const maxDelta = currency === "JPY" ? 50 : 0.5;
+  if (delta > maxDelta) {
+    const expectedPrice = Number((expectedMinor / factor).toFixed(exp));
+    return {
+      valid: false,
+      error: `Monthly price (${params.promoMonthlyPrice}) differs from List Price (${params.listMonthlyPrice}) with ${params.discountPercentage}% discount (expected ~${expectedPrice}).`
+    };
+  }
+  const actualPct = Number(((listMinor - promoMinor) / listMinor * 100).toFixed(2));
+  return { valid: true, actualDiscountPercentage: actualPct };
+};
 var validateOfferCommercialRules = (offer) => {
   const currency = normalizeCurrencyCode(offer.currency_code);
   if (!currency) {
@@ -749,10 +789,25 @@ var validateOfferCommercialRules = (offer) => {
         error: "Monthly subscription offers require billing_interval=MONTHLY, renewal_mode=AUTO, price_unit=ACCOUNT, and positive price."
       };
     }
+    const refListMonthly = offer.reference_monthly_price !== void 0 && offer.reference_monthly_price !== null ? Number(offer.reference_monthly_price) : null;
+    const monthlyCheck = validateMonthlyPromoConsistency({
+      listMonthlyPrice: refListMonthly,
+      promoMonthlyPrice: normalizedPrice,
+      discountPercentage: Number(discount.toFixed(2)),
+      currencyCode: currency
+    });
+    if (!monthlyCheck.valid) {
+      return { valid: false, error: monthlyCheck.error };
+    }
     if (normalizedRenewalPrice === null && offer.renewal_price_policy === "SAME_AS_INITIAL") {
       normalizedRenewalPrice = normalizedPrice;
     }
-    return { valid: true, normalizedPrice, normalizedDiscount: 0, normalizedRenewalPrice };
+    return {
+      valid: true,
+      normalizedPrice,
+      normalizedDiscount: Number(discount.toFixed(2)),
+      normalizedRenewalPrice
+    };
   }
   if (offer.billing_model === "PREPAID_TERM") {
     if (offer.billing_interval !== "ANNUAL" || offer.term_months !== 12 || offer.renewal_mode !== "AUTO" && offer.renewal_mode !== "MANUAL" || offer.price_unit !== "ACCOUNT") {
@@ -2020,10 +2075,14 @@ var mutateDraftConfiguration = async (adminSupabase, auth, payload) => {
       };
       if (merged.billing_model === "PREPAID_TERM" && (merged.reference_monthly_price === null || merged.reference_monthly_price === void 0)) {
         const monthlyCode = existing.offer_code.startsWith("SUPER_PAID_") ? "SUPER_PAID_MONTHLY" : "PAID_MONTHLY";
-        const { data: monthlyRow } = await adminSupabase.from("pms_pricing_offers").select("price_amount").eq("pricing_version_id", versionId).eq("offer_code", monthlyCode).maybeSingle();
-        if (monthlyRow?.price_amount !== void 0) {
-          merged.reference_monthly_price = Number(monthlyRow.price_amount);
+        const { data: monthlyRow } = await adminSupabase.from("pms_pricing_offers").select("price_amount, reference_monthly_price").eq("pricing_version_id", versionId).eq("offer_code", monthlyCode).maybeSingle();
+        if (monthlyRow) {
+          const baselineList = monthlyRow.reference_monthly_price !== null && monthlyRow.reference_monthly_price !== void 0 && Number(monthlyRow.reference_monthly_price) > 0 ? Number(monthlyRow.reference_monthly_price) : Number(monthlyRow.price_amount);
+          merged.reference_monthly_price = baselineList;
         }
+      }
+      if (merged.billing_model === "SUBSCRIPTION" && Number(merged.discount_percentage ?? 0) === 0 && (data.reference_monthly_price === void 0 || data.reference_monthly_price === null)) {
+        merged.reference_monthly_price = Number(merged.price_amount);
       }
       const ruleCheck = validateOfferCommercialRules(merged);
       if (!ruleCheck.valid) {
@@ -2120,20 +2179,59 @@ var mutateDraftConfiguration = async (adminSupabase, auth, payload) => {
         resultRow = { deleted_id: targetId };
         break;
       }
+      const ALLOWED_BENEFIT_CATEGORIES = /* @__PURE__ */ new Set([
+        "CORE_CAPABILITY",
+        "ADVANCED_CAPABILITY",
+        "AI_INTELLIGENCE",
+        "USAGE_ALLOWANCE",
+        "ORGANIZATIONAL_CAPABILITY",
+        "SERVICE_AND_SUPPORT",
+        "ACCOUNT_VALIDITY"
+      ]);
+      const ALLOWED_BENEFIT_SOURCES = /* @__PURE__ */ new Set(["EFME", "UOAMS", "FEATURE_CATALOG", "PMS"]);
       if (operation === "CREATE") {
+        const benefitCategory = String(data.benefit_category || "CORE_CAPABILITY").trim();
+        if (!ALLOWED_BENEFIT_CATEGORIES.has(benefitCategory)) {
+          return errResult(
+            "PMS_INVALID_INPUT",
+            `Invalid benefit_category "${benefitCategory}". Allowed values: ${Array.from(ALLOWED_BENEFIT_CATEGORIES).join(", ")}.`,
+            400
+          );
+        }
+        const sourceSystem = String(data.source_system || "EFME").trim();
+        if (!ALLOWED_BENEFIT_SOURCES.has(sourceSystem)) {
+          return errResult(
+            "PMS_INVALID_INPUT",
+            `Invalid source_system "${sourceSystem}". Allowed values: ${Array.from(ALLOWED_BENEFIT_SOURCES).join(", ")}.`,
+            400
+          );
+        }
+        const benefitCode = sanitizePlainText(data.benefit_code, 80).toUpperCase();
+        const benefitTitle = sanitizePlainText(data.benefit_title, 160);
+        const benefitDesc = sanitizePlainText(data.benefit_description, 1e3);
+        if (!data.plan_id || !benefitCode || !benefitTitle || !benefitDesc) {
+          return errResult("PMS_INVALID_INPUT", "plan_id, benefit_code, benefit_title, and benefit_description are required.", 400);
+        }
         const { data: inserted, error: error2 } = await adminSupabase.from("pms_plan_benefit_profiles").insert({
           pricing_version_id: versionId,
           plan_id: data.plan_id,
-          benefit_code: sanitizePlainText(data.benefit_code, 80),
-          benefit_title: sanitizePlainText(data.benefit_title, 160),
-          benefit_description: sanitizePlainText(data.benefit_description, 1e3),
-          benefit_category: data.benefit_category || "CORE_CAPABILITY",
-          source_system: data.source_system || "EFME",
+          benefit_code: benefitCode,
+          benefit_title: benefitTitle,
+          benefit_description: benefitDesc,
+          benefit_category: benefitCategory,
+          source_system: sourceSystem,
           source_reference: sanitizeOptionalText(data.source_reference, 240),
           display_order: Math.max(1, Number(data.display_order ?? 1)),
           is_visible: data.is_visible !== false
         }).select("*").maybeSingle();
-        if (error2 || !inserted) return errResult("PMS_INVALID_INPUT", error2?.message || "Benefit creation failed.", 400);
+        if (error2 || !inserted) {
+          const isDup = String(error2?.message || "").includes("uq_pms_plan_benefit_code") || error2?.code === "23505";
+          return errResult(
+            "PMS_INVALID_INPUT",
+            isDup ? `A benefit bullet with code "${benefitCode}" already exists for this plan in this version.` : error2?.message || "Benefit creation failed.",
+            isDup ? 409 : 400
+          );
+        }
         newValues = inserted;
         resultRow = inserted;
         break;
@@ -2141,6 +2239,20 @@ var mutateDraftConfiguration = async (adminSupabase, auth, payload) => {
       if (!targetId) return errResult("PMS_INVALID_INPUT", "entity_id required.", 400);
       const { data: existing } = await adminSupabase.from("pms_plan_benefit_profiles").select("*").eq("id", targetId).eq("pricing_version_id", versionId).maybeSingle();
       if (!existing) return errResult("PMS_INVALID_INPUT", "Benefit record not found.", 404);
+      if (data.benefit_category !== void 0 && !ALLOWED_BENEFIT_CATEGORIES.has(String(data.benefit_category))) {
+        return errResult(
+          "PMS_INVALID_INPUT",
+          `Invalid benefit_category "${data.benefit_category}". Allowed values: ${Array.from(ALLOWED_BENEFIT_CATEGORIES).join(", ")}.`,
+          400
+        );
+      }
+      if (data.source_system !== void 0 && !ALLOWED_BENEFIT_SOURCES.has(String(data.source_system))) {
+        return errResult(
+          "PMS_INVALID_INPUT",
+          `Invalid source_system "${data.source_system}". Allowed values: ${Array.from(ALLOWED_BENEFIT_SOURCES).join(", ")}.`,
+          400
+        );
+      }
       const { data: updated, error } = await adminSupabase.from("pms_plan_benefit_profiles").update({
         ...data.benefit_title !== void 0 ? { benefit_title: sanitizePlainText(data.benefit_title, 160) } : {},
         ...data.benefit_description !== void 0 ? { benefit_description: sanitizePlainText(data.benefit_description, 1e3) } : {},
@@ -2262,8 +2374,22 @@ var mutateDraftConfiguration = async (adminSupabase, auth, payload) => {
         resultRow = { deleted_id: targetId };
         break;
       }
+      const ALLOWED_CAP_STATUSES = /* @__PURE__ */ new Set([
+        "NOT_VERIFIED",
+        "IN_DEVELOPMENT",
+        "IMPLEMENTED",
+        "VERIFIED",
+        "DEPRECATED"
+      ]);
       if (operation === "CREATE") {
-        const implStatus = String(data.implementation_status || "NOT_VERIFIED");
+        const implStatus = String(data.implementation_status || "NOT_VERIFIED").trim();
+        if (!ALLOWED_CAP_STATUSES.has(implStatus)) {
+          return errResult(
+            "PMS_INVALID_INPUT",
+            `Invalid implementation_status "${implStatus}". Allowed values: ${Array.from(ALLOWED_CAP_STATUSES).join(", ")}.`,
+            400
+          );
+        }
         const srcVerified = Boolean(data.source_verified);
         const visible = Boolean(data.is_visible);
         if (visible && (implStatus !== "VERIFIED" || !srcVerified)) {
@@ -2273,13 +2399,19 @@ var mutateDraftConfiguration = async (adminSupabase, auth, payload) => {
             400
           );
         }
+        const capCode = sanitizePlainText(data.capability_code, 80).toUpperCase();
+        const capName = sanitizePlainText(data.capability_name, 160);
+        const uoamsRef = sanitizePlainText(data.uoams_reference || "organizations", 200);
+        if (!data.plan_id || !capCode || !capName) {
+          return errResult("PMS_INVALID_INPUT", "plan_id, capability_code, and capability_name are required.", 400);
+        }
         const { data: inserted, error: error2 } = await adminSupabase.from("pms_enterprise_capability_presentations").insert({
           pricing_version_id: versionId,
           plan_id: data.plan_id,
-          capability_code: sanitizePlainText(data.capability_code, 80),
-          capability_name: sanitizePlainText(data.capability_name, 160),
+          capability_code: capCode,
+          capability_name: capName,
           capability_description: sanitizeOptionalText(data.capability_description, 1e3),
-          uoams_reference: sanitizePlainText(data.uoams_reference, 200),
+          uoams_reference: uoamsRef,
           implementation_status: implStatus,
           source_verified: srcVerified,
           verified_by: srcVerified ? auth.userId : null,
@@ -2287,7 +2419,14 @@ var mutateDraftConfiguration = async (adminSupabase, auth, payload) => {
           display_order: Math.max(1, Number(data.display_order ?? 1)),
           is_visible: visible
         }).select("*").maybeSingle();
-        if (error2 || !inserted) return errResult("PMS_INVALID_INPUT", error2?.message || "Org capability creation failed.", 400);
+        if (error2 || !inserted) {
+          const isDup = String(error2?.message || "").includes("uq_pms_enterprise_cap_code") || error2?.code === "23505";
+          return errResult(
+            "PMS_INVALID_INPUT",
+            isDup ? `An organizational capability with code "${capCode}" already exists in this version.` : error2?.message || "Org capability creation failed.",
+            isDup ? 409 : 400
+          );
+        }
         newValues = inserted;
         resultRow = inserted;
         break;
@@ -2295,7 +2434,14 @@ var mutateDraftConfiguration = async (adminSupabase, auth, payload) => {
       if (!targetId) return errResult("PMS_INVALID_INPUT", "entity_id required.", 400);
       const { data: existing } = await adminSupabase.from("pms_enterprise_capability_presentations").select("*").eq("id", targetId).eq("pricing_version_id", versionId).maybeSingle();
       if (!existing) return errResult("PMS_INVALID_INPUT", "Organizational capability not found.", 404);
-      const nextStatus = String(data.implementation_status ?? existing.implementation_status);
+      const nextStatus = String(data.implementation_status ?? existing.implementation_status).trim();
+      if (!ALLOWED_CAP_STATUSES.has(nextStatus)) {
+        return errResult(
+          "PMS_INVALID_INPUT",
+          `Invalid implementation_status "${nextStatus}". Allowed values: ${Array.from(ALLOWED_CAP_STATUSES).join(", ")}.`,
+          400
+        );
+      }
       const nextVerified = data.source_verified !== void 0 ? Boolean(data.source_verified) : Boolean(existing.source_verified);
       const nextVisible = data.is_visible !== void 0 ? Boolean(data.is_visible) : Boolean(existing.is_visible);
       if (nextVisible && (nextStatus !== "VERIFIED" || !nextVerified)) {
@@ -2334,11 +2480,13 @@ var mutateDraftConfiguration = async (adminSupabase, auth, payload) => {
       }
       if (operation === "CREATE") {
         const contentType2 = String(data.content_type || "TEXT");
+        const contentKey = sanitizePlainText(data.content_key, 80).toUpperCase();
+        if (!contentKey) return errResult("PMS_INVALID_INPUT", "content_key is required.", 400);
         const bodyRes2 = sanitizeContentBody(contentType2, data.content_body);
         if (!bodyRes2.ok) return errResult("PMS_INVALID_INPUT", bodyRes2.error, 400);
         const { data: inserted, error: error2 } = await adminSupabase.from("pms_pricing_page_contents").insert({
           pricing_version_id: versionId,
-          content_key: sanitizePlainText(data.content_key, 80).toUpperCase(),
+          content_key: contentKey,
           content_type: contentType2,
           content_title: sanitizeOptionalText(data.content_title, 200),
           content_body: bodyRes2.value,
@@ -2346,7 +2494,14 @@ var mutateDraftConfiguration = async (adminSupabase, auth, payload) => {
           display_order: Math.max(1, Number(data.display_order ?? 1)),
           is_visible: data.is_visible !== false
         }).select("*").maybeSingle();
-        if (error2 || !inserted) return errResult("PMS_INVALID_INPUT", error2?.message || "Content block creation failed.", 400);
+        if (error2 || !inserted) {
+          const isDup = String(error2?.message || "").includes("uq_pms_content_version_key") || error2?.code === "23505";
+          return errResult(
+            "PMS_INVALID_INPUT",
+            isDup ? `A content block with key "${contentKey}" already exists in this version.` : error2?.message || "Content block creation failed.",
+            isDup ? 409 : 400
+          );
+        }
         newValues = inserted;
         resultRow = inserted;
         break;
@@ -3313,9 +3468,10 @@ var evaluatePricingVersionRules = async (adminSupabase, bundle, options = {}) =>
     }
     const monthlyRefCode = code.startsWith("SUPER_PAID_") ? "SUPER_PAID_MONTHLY" : "PAID_MONTHLY";
     const monthlySibling = offerByCode.get(monthlyRefCode);
+    const monthlyBaseline = monthlySibling && monthlySibling.reference_monthly_price !== null && monthlySibling.reference_monthly_price !== void 0 && Number(monthlySibling.reference_monthly_price) > 0 ? Number(monthlySibling.reference_monthly_price) : monthlySibling ? Number(monthlySibling.price_amount) : null;
     const enrichedOffer = {
       ...offer,
-      reference_monthly_price: offer.reference_monthly_price ?? (offer.billing_model === "PREPAID_TERM" && monthlySibling ? Number(monthlySibling.price_amount) : null)
+      reference_monthly_price: offer.reference_monthly_price ?? (offer.billing_model === "PREPAID_TERM" ? monthlyBaseline : null)
     };
     const ruleRes = validateOfferCommercialRules(enrichedOffer);
     if (!ruleRes.valid) {
@@ -3326,9 +3482,9 @@ var evaluatePricingVersionRules = async (adminSupabase, bundle, options = {}) =>
         entity: code,
         message: ruleRes.error || `Offer "${code}" failed commercial validation.`
       });
-    } else if (offer.billing_model === "PREPAID_TERM" && monthlySibling) {
+    } else if (offer.billing_model === "PREPAID_TERM" && monthlyBaseline !== null) {
       const annualCheck = validateAnnualOfferConsistency({
-        monthlyPrice: Number(monthlySibling.price_amount),
+        monthlyPrice: monthlyBaseline,
         annualPrice: Number(offer.price_amount),
         discountPercentage: Number(offer.discount_percentage ?? 0),
         currencyCode: String(offer.currency_code || version.currency_code)
@@ -4230,7 +4386,7 @@ var handlePmsAdminRequest = async (req, adminSupabase, anonKey) => {
 // pms-admin-entry.ts
 var getEnv = (key) => {
   try {
-    return Deno.env.get(key) || "";
+    return globalThis.Deno?.env?.get(key) || "";
   } catch {
     return "";
   }

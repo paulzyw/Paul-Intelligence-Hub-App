@@ -1599,19 +1599,34 @@ export const mutateDraftConfiguration = async (
             : Boolean(existing.is_online_checkout_allowed)
       };
 
-      // Resolve monthly sibling price if PREPAID_TERM and reference_monthly_price wasn't provided
+      // Resolve monthly sibling BASELINE list price if PREPAID_TERM and reference_monthly_price wasn't provided
       if (merged.billing_model === "PREPAID_TERM" && (merged.reference_monthly_price === null || merged.reference_monthly_price === undefined)) {
         const monthlyCode =
           existing.offer_code.startsWith("SUPER_PAID_") ? "SUPER_PAID_MONTHLY" : "PAID_MONTHLY";
         const { data: monthlyRow } = await adminSupabase
           .from("pms_pricing_offers")
-          .select("price_amount")
+          .select("price_amount, reference_monthly_price")
           .eq("pricing_version_id", versionId)
           .eq("offer_code", monthlyCode)
           .maybeSingle();
-        if (monthlyRow?.price_amount !== undefined) {
-          merged.reference_monthly_price = Number(monthlyRow.price_amount);
+        if (monthlyRow) {
+          const baselineList =
+            monthlyRow.reference_monthly_price !== null &&
+            monthlyRow.reference_monthly_price !== undefined &&
+            Number(monthlyRow.reference_monthly_price) > 0
+              ? Number(monthlyRow.reference_monthly_price)
+              : Number(monthlyRow.price_amount);
+          merged.reference_monthly_price = baselineList;
         }
+      }
+
+      // On non-discounted monthly offers, keep reference_monthly_price synced with price_amount unless explicitly provided higher
+      if (
+        merged.billing_model === "SUBSCRIPTION" &&
+        Number(merged.discount_percentage ?? 0) === 0 &&
+        (data.reference_monthly_price === undefined || data.reference_monthly_price === null)
+      ) {
+        merged.reference_monthly_price = Number(merged.price_amount);
       }
 
       const ruleCheck = validateOfferCommercialRules(merged);
@@ -1795,24 +1810,67 @@ export const mutateDraftConfiguration = async (
         break;
       }
 
+      const ALLOWED_BENEFIT_CATEGORIES = new Set([
+        "CORE_CAPABILITY",
+        "ADVANCED_CAPABILITY",
+        "AI_INTELLIGENCE",
+        "USAGE_ALLOWANCE",
+        "ORGANIZATIONAL_CAPABILITY",
+        "SERVICE_AND_SUPPORT",
+        "ACCOUNT_VALIDITY"
+      ]);
+      const ALLOWED_BENEFIT_SOURCES = new Set(["EFME", "UOAMS", "FEATURE_CATALOG", "PMS"]);
+
       if (operation === "CREATE") {
+        const benefitCategory = String(data.benefit_category || "CORE_CAPABILITY").trim();
+        if (!ALLOWED_BENEFIT_CATEGORIES.has(benefitCategory)) {
+          return errResult(
+            "PMS_INVALID_INPUT",
+            `Invalid benefit_category "${benefitCategory}". Allowed values: ${Array.from(ALLOWED_BENEFIT_CATEGORIES).join(", ")}.`,
+            400
+          );
+        }
+        const sourceSystem = String(data.source_system || "EFME").trim();
+        if (!ALLOWED_BENEFIT_SOURCES.has(sourceSystem)) {
+          return errResult(
+            "PMS_INVALID_INPUT",
+            `Invalid source_system "${sourceSystem}". Allowed values: ${Array.from(ALLOWED_BENEFIT_SOURCES).join(", ")}.`,
+            400
+          );
+        }
+        const benefitCode = sanitizePlainText(data.benefit_code, 80).toUpperCase();
+        const benefitTitle = sanitizePlainText(data.benefit_title, 160);
+        const benefitDesc = sanitizePlainText(data.benefit_description, 1000);
+        if (!data.plan_id || !benefitCode || !benefitTitle || !benefitDesc) {
+          return errResult("PMS_INVALID_INPUT", "plan_id, benefit_code, benefit_title, and benefit_description are required.", 400);
+        }
+
         const { data: inserted, error } = await adminSupabase
           .from("pms_plan_benefit_profiles")
           .insert({
             pricing_version_id: versionId,
             plan_id: data.plan_id,
-            benefit_code: sanitizePlainText(data.benefit_code, 80),
-            benefit_title: sanitizePlainText(data.benefit_title, 160),
-            benefit_description: sanitizePlainText(data.benefit_description, 1000),
-            benefit_category: data.benefit_category || "CORE_CAPABILITY",
-            source_system: data.source_system || "EFME",
+            benefit_code: benefitCode,
+            benefit_title: benefitTitle,
+            benefit_description: benefitDesc,
+            benefit_category: benefitCategory,
+            source_system: sourceSystem,
             source_reference: sanitizeOptionalText(data.source_reference, 240),
             display_order: Math.max(1, Number(data.display_order ?? 1)),
             is_visible: data.is_visible !== false
           })
           .select("*")
           .maybeSingle();
-        if (error || !inserted) return errResult("PMS_INVALID_INPUT", error?.message || "Benefit creation failed.", 400);
+        if (error || !inserted) {
+          const isDup = String(error?.message || "").includes("uq_pms_plan_benefit_code") || error?.code === "23505";
+          return errResult(
+            "PMS_INVALID_INPUT",
+            isDup
+              ? `A benefit bullet with code "${benefitCode}" already exists for this plan in this version.`
+              : error?.message || "Benefit creation failed.",
+            isDup ? 409 : 400
+          );
+        }
         newValues = inserted;
         resultRow = inserted;
         break;
@@ -1826,6 +1884,21 @@ export const mutateDraftConfiguration = async (
         .eq("pricing_version_id", versionId)
         .maybeSingle();
       if (!existing) return errResult("PMS_INVALID_INPUT", "Benefit record not found.", 404);
+
+      if (data.benefit_category !== undefined && !ALLOWED_BENEFIT_CATEGORIES.has(String(data.benefit_category))) {
+        return errResult(
+          "PMS_INVALID_INPUT",
+          `Invalid benefit_category "${data.benefit_category}". Allowed values: ${Array.from(ALLOWED_BENEFIT_CATEGORIES).join(", ")}.`,
+          400
+        );
+      }
+      if (data.source_system !== undefined && !ALLOWED_BENEFIT_SOURCES.has(String(data.source_system))) {
+        return errResult(
+          "PMS_INVALID_INPUT",
+          `Invalid source_system "${data.source_system}". Allowed values: ${Array.from(ALLOWED_BENEFIT_SOURCES).join(", ")}.`,
+          400
+        );
+      }
 
       const { data: updated, error } = await adminSupabase
         .from("pms_plan_benefit_profiles")
@@ -2043,8 +2116,23 @@ export const mutateDraftConfiguration = async (
         break;
       }
 
+      const ALLOWED_CAP_STATUSES = new Set([
+        "NOT_VERIFIED",
+        "IN_DEVELOPMENT",
+        "IMPLEMENTED",
+        "VERIFIED",
+        "DEPRECATED"
+      ]);
+
       if (operation === "CREATE") {
-        const implStatus = String(data.implementation_status || "NOT_VERIFIED");
+        const implStatus = String(data.implementation_status || "NOT_VERIFIED").trim();
+        if (!ALLOWED_CAP_STATUSES.has(implStatus)) {
+          return errResult(
+            "PMS_INVALID_INPUT",
+            `Invalid implementation_status "${implStatus}". Allowed values: ${Array.from(ALLOWED_CAP_STATUSES).join(", ")}.`,
+            400
+          );
+        }
         const srcVerified = Boolean(data.source_verified);
         const visible = Boolean(data.is_visible);
         if (visible && (implStatus !== "VERIFIED" || !srcVerified)) {
@@ -2054,15 +2142,21 @@ export const mutateDraftConfiguration = async (
             400
           );
         }
+        const capCode = sanitizePlainText(data.capability_code, 80).toUpperCase();
+        const capName = sanitizePlainText(data.capability_name, 160);
+        const uoamsRef = sanitizePlainText(data.uoams_reference || "organizations", 200);
+        if (!data.plan_id || !capCode || !capName) {
+          return errResult("PMS_INVALID_INPUT", "plan_id, capability_code, and capability_name are required.", 400);
+        }
         const { data: inserted, error } = await adminSupabase
           .from("pms_enterprise_capability_presentations")
           .insert({
             pricing_version_id: versionId,
             plan_id: data.plan_id,
-            capability_code: sanitizePlainText(data.capability_code, 80),
-            capability_name: sanitizePlainText(data.capability_name, 160),
+            capability_code: capCode,
+            capability_name: capName,
             capability_description: sanitizeOptionalText(data.capability_description, 1000),
-            uoams_reference: sanitizePlainText(data.uoams_reference, 200),
+            uoams_reference: uoamsRef,
             implementation_status: implStatus,
             source_verified: srcVerified,
             verified_by: srcVerified ? auth.userId : null,
@@ -2072,7 +2166,16 @@ export const mutateDraftConfiguration = async (
           })
           .select("*")
           .maybeSingle();
-        if (error || !inserted) return errResult("PMS_INVALID_INPUT", error?.message || "Org capability creation failed.", 400);
+        if (error || !inserted) {
+          const isDup = String(error?.message || "").includes("uq_pms_enterprise_cap_code") || error?.code === "23505";
+          return errResult(
+            "PMS_INVALID_INPUT",
+            isDup
+              ? `An organizational capability with code "${capCode}" already exists in this version.`
+              : error?.message || "Org capability creation failed.",
+            isDup ? 409 : 400
+          );
+        }
         newValues = inserted;
         resultRow = inserted;
         break;
@@ -2087,7 +2190,14 @@ export const mutateDraftConfiguration = async (
         .maybeSingle();
       if (!existing) return errResult("PMS_INVALID_INPUT", "Organizational capability not found.", 404);
 
-      const nextStatus = String(data.implementation_status ?? existing.implementation_status);
+      const nextStatus = String(data.implementation_status ?? existing.implementation_status).trim();
+      if (!ALLOWED_CAP_STATUSES.has(nextStatus)) {
+        return errResult(
+          "PMS_INVALID_INPUT",
+          `Invalid implementation_status "${nextStatus}". Allowed values: ${Array.from(ALLOWED_CAP_STATUSES).join(", ")}.`,
+          400
+        );
+      }
       const nextVerified =
         data.source_verified !== undefined ? Boolean(data.source_verified) : Boolean(existing.source_verified);
       const nextVisible = data.is_visible !== undefined ? Boolean(data.is_visible) : Boolean(existing.is_visible);
@@ -2148,13 +2258,15 @@ export const mutateDraftConfiguration = async (
 
       if (operation === "CREATE") {
         const contentType = String(data.content_type || "TEXT");
+        const contentKey = sanitizePlainText(data.content_key, 80).toUpperCase();
+        if (!contentKey) return errResult("PMS_INVALID_INPUT", "content_key is required.", 400);
         const bodyRes = sanitizeContentBody(contentType, data.content_body);
         if (!bodyRes.ok) return errResult("PMS_INVALID_INPUT", bodyRes.error, 400);
         const { data: inserted, error } = await adminSupabase
           .from("pms_pricing_page_contents")
           .insert({
             pricing_version_id: versionId,
-            content_key: sanitizePlainText(data.content_key, 80).toUpperCase(),
+            content_key: contentKey,
             content_type: contentType,
             content_title: sanitizeOptionalText(data.content_title, 200),
             content_body: bodyRes.value,
@@ -2164,7 +2276,16 @@ export const mutateDraftConfiguration = async (
           })
           .select("*")
           .maybeSingle();
-        if (error || !inserted) return errResult("PMS_INVALID_INPUT", error?.message || "Content block creation failed.", 400);
+        if (error || !inserted) {
+          const isDup = String(error?.message || "").includes("uq_pms_content_version_key") || error?.code === "23505";
+          return errResult(
+            "PMS_INVALID_INPUT",
+            isDup
+              ? `A content block with key "${contentKey}" already exists in this version.`
+              : error?.message || "Content block creation failed.",
+            isDup ? 409 : 400
+          );
+        }
         newValues = inserted;
         resultRow = inserted;
         break;

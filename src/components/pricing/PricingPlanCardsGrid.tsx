@@ -109,12 +109,12 @@ export function PricingPlanCardsGrid({
               )}
             </div>
 
-            <p className="mt-2 text-sm text-text-secondary leading-relaxed min-h-[44px]">
+            <p className="mt-2 text-sm text-text-secondary leading-relaxed min-h-[44px] md:min-h-[70px]">
               {plan.short_description}
             </p>
 
             {/* Commercial Pricing Block */}
-            <div className="mt-5 pb-5 border-b border-border min-h-[126px] flex flex-col justify-between">
+            <div className="mt-5 pb-5 border-b border-border min-h-[126px] md:min-h-[172px] flex flex-col justify-start">
               {isFree && (
                 <div>
                   <div className="flex items-baseline gap-2">
@@ -139,7 +139,7 @@ export function PricingPlanCardsGrid({
                 <div>
                   {selection === 'MONTHLY' ? (
                     <>
-                      <div className="flex items-baseline gap-1.5">
+                      <div className="flex items-baseline gap-2 flex-wrap">
                         <span className="text-3xl sm:text-4xl font-bold tracking-tight text-text-primary tabular-nums">
                           {formatPricingMoney(
                             activeOffer.price_amount,
@@ -149,6 +149,21 @@ export function PricingPlanCardsGrid({
                         <span className="text-sm font-medium text-text-secondary">
                           / month
                         </span>
+                        {activeOffer.discount_percentage > 0 &&
+                          typeof activeOffer.original_price_amount === 'number' &&
+                          activeOffer.original_price_amount > activeOffer.price_amount && (
+                            <>
+                              <span className="text-sm font-medium text-text-secondary line-through tabular-nums">
+                                {formatPricingMoney(
+                                  activeOffer.original_price_amount,
+                                  activeOffer.currency_code
+                                )}
+                              </span>
+                              <span className="rounded-md px-2 py-0.5 text-[11px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 tabular-nums">
+                                {activeOffer.discount_percentage}% OFF
+                              </span>
+                            </>
+                          )}
                       </div>
                       <p className="mt-2 text-xs text-text-secondary">
                         Taxes excluded

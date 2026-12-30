@@ -100,7 +100,10 @@ export const PricingManagementWorkspace: React.FC<PricingManagementWorkspaceProp
     await loadWorkspace(versionId);
   };
 
-  const runAction = async (fn: () => Promise<string | void>, refreshVersionId?: string | null) => {
+  const runActionWithResult = async (
+    fn: () => Promise<string | void>,
+    refreshVersionId?: string | null
+  ): Promise<boolean> => {
     setBusyAction(true);
     setBannerError(null);
     setBannerSuccess(null);
@@ -109,11 +112,20 @@ export const PricingManagementWorkspace: React.FC<PricingManagementWorkspaceProp
       if (msg) setBannerSuccess(msg);
       await loadWorkspace(refreshVersionId !== undefined ? refreshVersionId : selectedVersionId);
       if (onPricingUpdated) onPricingUpdated();
+      return true;
     } catch (err: any) {
       setBannerError(err?.message || 'PMS operation failed.');
+      return false;
     } finally {
       setBusyAction(false);
     }
+  };
+
+  const runAction = async (
+    fn: () => Promise<string | void>,
+    refreshVersionId?: string | null
+  ): Promise<void> => {
+    await runActionWithResult(fn, refreshVersionId);
   };
 
   if (loading && !data) {
@@ -482,7 +494,7 @@ export const PricingManagementWorkspace: React.FC<PricingManagementWorkspaceProp
             })
           }
           onSaveCapability={(op, id, payloadData) =>
-            runAction(async () => {
+            runActionWithResult(async () => {
               await mutatePricingConfigBackend({
                 pricing_version_id: version.id,
                 expected_revision_number: revisionGuard,
@@ -523,7 +535,7 @@ export const PricingManagementWorkspace: React.FC<PricingManagementWorkspaceProp
             })
           }
           onSaveBenefit={(op, id, payloadData) =>
-            runAction(async () => {
+            runActionWithResult(async () => {
               await mutatePricingConfigBackend({
                 pricing_version_id: version.id,
                 expected_revision_number: revisionGuard,
@@ -536,7 +548,7 @@ export const PricingManagementWorkspace: React.FC<PricingManagementWorkspaceProp
             })
           }
           onSavePageContent={(op, id, payloadData) =>
-            runAction(async () => {
+            runActionWithResult(async () => {
               await mutatePricingConfigBackend({
                 pricing_version_id: version.id,
                 expected_revision_number: revisionGuard,

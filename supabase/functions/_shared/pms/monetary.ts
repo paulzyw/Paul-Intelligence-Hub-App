@@ -169,6 +169,60 @@ export const validateAnnualOfferConsistency = (params: {
   return { valid: true, breakdown };
 };
 
+/**
+ * Validates a monthly promotional discount against its separate list/original monthly price
+ * (`reference_monthly_price`). Ensures the discounted monthly price is strictly below the
+ * list price and matches the configured discount percentage within minor strategic rounding.
+ */
+export const validateMonthlyPromoConsistency = (params: {
+  listMonthlyPrice: number | null;
+  promoMonthlyPrice: number;
+  discountPercentage: number;
+  currencyCode?: string;
+}): { valid: boolean; error?: string; actualDiscountPercentage?: number } => {
+  const currency = normalizeCurrencyCode(params.currencyCode || "USD") || "USD";
+  if (!Number.isFinite(params.promoMonthlyPrice) || params.promoMonthlyPrice <= 0) {
+    return { valid: false, error: "Monthly price must be greater than zero." };
+  }
+  if (!Number.isFinite(params.discountPercentage) || params.discountPercentage < 0 || params.discountPercentage > 95) {
+    return { valid: false, error: "Monthly discount percentage must be between 0 and 95." };
+  }
+  if (params.discountPercentage === 0) {
+    return { valid: true, actualDiscountPercentage: 0 };
+  }
+  if (params.listMonthlyPrice === null || params.listMonthlyPrice === undefined || !Number.isFinite(params.listMonthlyPrice) || params.listMonthlyPrice <= 0) {
+    return {
+      valid: false,
+      error: "List / Original Monthly Price is required when a monthly discount percentage is set."
+    };
+  }
+  const exp = getCurrencyExponent(currency);
+  const factor = Math.pow(10, exp);
+  const listMinor = toMinorUnits(params.listMonthlyPrice, currency) ?? 0;
+  const promoMinor = toMinorUnits(params.promoMonthlyPrice, currency) ?? 0;
+
+  if (promoMinor >= listMinor) {
+    return {
+      valid: false,
+      error: `Discounted monthly price (${params.promoMonthlyPrice}) must be less than the List / Original Monthly Price (${params.listMonthlyPrice}).`
+    };
+  }
+
+  const expectedMinor = Math.round(listMinor * (1 - params.discountPercentage / 100));
+  const delta = Math.abs(promoMinor - expectedMinor) / factor;
+  const maxDelta = currency === "JPY" ? 50 : 0.5;
+  if (delta > maxDelta) {
+    const expectedPrice = Number((expectedMinor / factor).toFixed(exp));
+    return {
+      valid: false,
+      error: `Monthly price (${params.promoMonthlyPrice}) differs from List Price (${params.listMonthlyPrice}) with ${params.discountPercentage}% discount (expected ~${expectedPrice}).`
+    };
+  }
+
+  const actualPct = Number((((listMinor - promoMinor) / listMinor) * 100).toFixed(2));
+  return { valid: true, actualDiscountPercentage: actualPct };
+};
+
 export interface EnterpriseIndicativeTotal {
   currency_code: string;
   indicative_price_per_seat: number;
@@ -303,10 +357,28 @@ export const validateOfferCommercialRules = (offer: {
         error: "Monthly subscription offers require billing_interval=MONTHLY, renewal_mode=AUTO, price_unit=ACCOUNT, and positive price."
       };
     }
+    const refListMonthly =
+      offer.reference_monthly_price !== undefined && offer.reference_monthly_price !== null
+        ? Number(offer.reference_monthly_price)
+        : null;
+    const monthlyCheck = validateMonthlyPromoConsistency({
+      listMonthlyPrice: refListMonthly,
+      promoMonthlyPrice: normalizedPrice,
+      discountPercentage: Number(discount.toFixed(2)),
+      currencyCode: currency
+    });
+    if (!monthlyCheck.valid) {
+      return { valid: false, error: monthlyCheck.error };
+    }
     if (normalizedRenewalPrice === null && offer.renewal_price_policy === "SAME_AS_INITIAL") {
       normalizedRenewalPrice = normalizedPrice;
     }
-    return { valid: true, normalizedPrice, normalizedDiscount: 0, normalizedRenewalPrice };
+    return {
+      valid: true,
+      normalizedPrice,
+      normalizedDiscount: Number(discount.toFixed(2)),
+      normalizedRenewalPrice
+    };
   }
 
   if (offer.billing_model === "PREPAID_TERM") {

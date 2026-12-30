@@ -6833,7 +6833,16 @@ const CI_P06_BATTLECARD = `OPERATION: COMPETITOR BATTLECARD GENERATION & DELTA R
 Generate an actionable, customer-specific sales Battlecard integrating profile, scorecard, threat priority, and evidence. Address Cost of Inaction for "Status Quo / No Decision" and Build-vs-Buy TCO for "Internal / Build-in-House Alternative". Preserve non-conflicting user_edits.`;
 
 const CI_P07_WIN_STRATEGY = `OPERATION: CONSOLIDATED COMPETITIVE WIN STRATEGY (${getCiPromptVersionTag('CI-P07')})
-Synthesize landscape, profiles, scorecard, battlecards, and optional Value Engineering context into one specialized Competitive Win Strategy (distinct from, and enriching, overall Pipeline Assessment Winning Strategy).`;
+Act as a Principal Enterprise Revenue Strategist advising the deal team on a contested live opportunity. Synthesize the landscape, 10D competitor profiles, deterministic weighted scorecard, battlecards, evidence ledger, and opportunity context into a crisp, board-ready Competitive Win Strategy (distinct from, and enriching, overall Pipeline Assessment Winning Strategy).
+
+QUALITY & INSIGHT STANDARDS:
+1. Write decisive, executive-grade prose grounded strictly in the deal's verified facts, scorecard deltas, and named competitors. Avoid filler, vague clichés ("focus on value", "build relationships"), or generic textbook advice.
+2. In "competitive_win_strategy_summary", deliver a sharp 3–4 sentence win thesis naming (a) our exact winning wedge, (b) the primary rival/alternative we must neutralize, and (c) the single proof or commercial gate that flips the deal.
+3. In "competitive_situation" and "primary_competitive_threat", diagnose buyer dynamics, switching friction, executive sponsorship asymmetries, and score deltas quantitatively where scored data exists.
+4. In "competitive_response_strategies", give explicit competitor-by-competitor counter-plays (Attack / Defend / Reframe / Trap-Set) tied to buyer criteria.
+5. In "status_quo_defeat_plan" and "build_vs_buy_counter_plan", quantify cost-of-inaction, delay penalty, engineering opportunity cost, or time-to-value risks only where substantiated (otherwise explicitly state what customer data must be quantified next).
+6. Every item in "recommended_sales_actions" MUST specify a concrete verb-led move, sharp "strategic_rationale" explaining *why* it neutralizes a named competitor or proof gap, realistic "owner_role", "timeframe", and measurable "expected_outcome".
+7. Preserve epistemic rigor: distinguish verified evidence (E1–E3) from hypotheses/gaps in "outstanding_intelligence_gaps" and "strategic_limitations".`;
 
 const PA_CI_INTEGRATION_01 = `COMPETITIVE INTELLIGENCE INTEGRATION MODULE (${getCiPromptVersionTag('PA-CI-INTEGRATION-01')})
 EXECUTION SCOPE: Conditional Enhancement ONLY when Competitive Intelligence is entitled, explicitly activated on this opportunity, has verified org/opportunity access, and has usable non-failed intelligence.
@@ -7788,11 +7797,19 @@ const evaluateCiIntegrationEligibility = (params: {
 
   const makeExcluded = (reason: string) => ({
     included: false,
+    eligible: false,
     exclusion_reason: reason,
+    reason,
     workspace_status: workspace?.overall_status || 'Not Started',
     use_competitive_intelligence: Boolean(workspace?.use_competitive_intelligence),
     has_stale_inputs: false,
     has_partial_inputs: false,
+    usable_counts: {
+      competitors: competitors.filter((c) => c.ai_generation_status !== 'Failed').length,
+      evidence: evidence.length,
+      battlecards: battlecards.filter((b) => b.ai_status !== 'Failed' && b.ai_status !== 'Not Generated').length,
+      has_win_strategy: Boolean(winStrategy && winStrategy.ai_status !== 'Failed' && winStrategy.ai_status !== 'Not Generated')
+    },
     caveats: [reason],
     source_fingerprint: fp,
     prompt_module_version: getCiPromptVersionTag('PA-CI-INTEGRATION-01'),
@@ -7996,11 +8013,19 @@ const evaluateCiIntegrationEligibility = (params: {
 
   return {
     included: true,
+    eligible: true,
     exclusion_reason: null,
+    reason: null,
     workspace_status: computedStatus,
     use_competitive_intelligence: true,
     has_stale_inputs,
     has_partial_inputs,
+    usable_counts: {
+      competitors: validCompetitors.length,
+      evidence: emptyEvidenceSummary.total_count,
+      battlecards: validBattlecards.length,
+      has_win_strategy: Boolean(validWinStrategy)
+    },
     caveats,
     source_fingerprint: fp,
     prompt_module_version: getCiPromptVersionTag('PA-CI-INTEGRATION-01'),
@@ -8520,6 +8545,8 @@ const executeCiGeminiJson = async (params: {
   promptContents: string;
   responseSchema: Record<string, any>;
   maxOutputTokens?: number;
+  timeoutMs?: number;
+  disableThinking?: boolean;
 }) => {
   const apiKey = Deno.env.get('GEMINI_API_KEY') || getEnv('GEMINI_API_KEY');
   if (!apiKey) throw new Error('GEMINI_API_KEY is not set');
@@ -8532,6 +8559,7 @@ const executeCiGeminiJson = async (params: {
   });
 
   const attemptModels = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+  const perAttemptTimeoutMs = params.timeoutMs ?? 48000;
   let parsed: any = null;
   let usedModel = attemptModels[0];
   let usageMetadata: any = null;
@@ -8559,12 +8587,15 @@ const executeCiGeminiJson = async (params: {
         responseSchema: params.responseSchema,
         httpOptions: {
           headers: { 'User-Agent': 'aistudio-build' },
-          timeout: 28000,
+          timeout: perAttemptTimeoutMs,
           retryOptions: { attempts: 1 }
         }
       };
       if (model !== 'gemini-4-hydrogen') {
         genConfig.temperature = 0.15;
+        if (params.disableThinking) {
+          genConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
       }
 
       const genResp = await ai.models.generateContent({
@@ -8626,6 +8657,13 @@ const executeCiGeminiJson = async (params: {
   }
 
   if (!parsed) {
+    const rawMsg = String(lastError?.message || lastError || '');
+    const lowerMsg = rawMsg.toLowerCase();
+    if (lowerMsg.includes('abort') || lowerMsg.includes('timeout') || lowerMsg.includes('timed out')) {
+      throw new Error(
+        `AI analysis timed out after ${Math.round(perAttemptTimeoutMs / 1000)}s while processing ${params.actionName}. Please retry in a moment.`
+      );
+    }
     throw lastError || new Error('Gemini Competitive Intelligence execution failed.');
   }
 
@@ -17208,14 +17246,37 @@ ${wrapUntrustedCiBlock('UNTRUSTED_PIPELINE_CI_DATA', {
     competitor_id: c.id,
     competitor_name: c.competitor_name,
     competitor_type: c.competitor_type,
-    dimensions_profile: c.dimensions_profile
+    threat_tier: c.threat_tier,
+    profile_summary: c.dimensions_profile?.executive_summary || null,
+    dimensions: Object.fromEntries(
+      Object.entries((c.dimensions_profile?.profile_dimensions || {}) as Record<string, any>).map(
+        ([k, d]) => [
+          k,
+          {
+            summary: d?.summary ? String(d.summary).slice(0, 260) : null,
+            confidence: d?.confidence ?? null
+          }
+        ]
+      )
+    )
   })),
-  evidence: preloadedBundle.evidence
+  evidence: preloadedBundle.evidence.slice(0, 40).map((e: any) => ({
+    id: e.id,
+    competitor_id: e.competitor_id,
+    dimension_key: e.dimension_key,
+    title: e.title,
+    excerpt: e.excerpt ? String(e.excerpt).slice(0, 320) : '',
+    evidence_tier: e.evidence_tier,
+    credibility_rating: e.credibility_rating,
+    validation_status: e.validation_status,
+    customer_confirmed: Boolean(e.customer_confirmed)
+  }))
 })}
 
 INSTRUCTIONS:
 - Score "OUR_SOLUTION" AND each competitor listed above against every criterion_id.
-- Use score_state="Scored" with score_value 1..5 ONLY when substantiated; use score_state="N/A" (score_value=null) if not applicable; use score_state="Unknown" (score_value=null) whenever verified evidence is lacking. NEVER convert Unknown to 0 or 3.`;
+- Use score_state="Scored" with score_value 1..5 ONLY when substantiated; use score_state="N/A" (score_value=null) if not applicable; use score_state="Unknown" (score_value=null) whenever verified evidence is lacking. NEVER convert Unknown to 0 or 3.
+- Keep each rationale concise (1 sentence).`;
 
         const { parsed, usedModel } = await executeCiGeminiJson({
           supabase,
@@ -17225,6 +17286,9 @@ INSTRUCTIONS:
           meteringOrgId: effectiveOrgId,
           systemInstruction: CI_SYS_01,
           promptContents: promptBlock,
+          timeoutMs: 52000,
+          disableThinking: true,
+          maxOutputTokens: 6144,
           responseSchema: {
             type: Type.OBJECT,
             properties: {
@@ -17769,10 +17833,13 @@ ${wrapUntrustedCiBlock('UNTRUSTED_PIPELINE_CI_DATA', {
             })
           }));
           if (toInsert.length > 0) {
-            const { data: insertedActs } = await supabase
+            const { data: insertedActs, error: insertErr } = await supabase
               .from('pipeline_actions')
               .insert(toInsert)
               .select('*');
+            if (insertErr) {
+              throw new Error(`Failed to insert competitive counter-actions into Pipeline Actions: ${insertErr.message}`);
+            }
             syncedActionRows = insertedActs || toInsert;
           }
         }

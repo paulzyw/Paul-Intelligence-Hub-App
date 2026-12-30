@@ -3,6 +3,7 @@ import { Building2, Calculator, CheckCircle2, Lock, Plus, Save, Trash2, AlertTri
 import {
   computeEnterpriseIndicativePreview,
   formatPmsMoney,
+  PMS_CAPABILITY_STATUSES,
   SUPPORTED_PMS_CURRENCIES,
   type LiveUoamsInspection,
   type PmsAccountPlan,
@@ -41,7 +42,7 @@ interface PmsEnterpriseUoamsPanelProps {
     operation: 'CREATE' | 'UPDATE' | 'DELETE',
     entityId?: string,
     data?: Record<string, any>
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
 }
 
 export const PmsEnterpriseUoamsPanel: React.FC<PmsEnterpriseUoamsPanelProps> = ({
@@ -457,10 +458,11 @@ export const PmsEnterpriseUoamsPanel: React.FC<PmsEnterpriseUoamsPanelProps> = (
                     }
                     className="rounded-lg border border-border bg-bg-primary px-2.5 py-1.5 text-xs text-text-primary disabled:opacity-60"
                   >
-                    <option value="VERIFIED">VERIFIED</option>
-                    <option value="PARTIAL">PARTIAL</option>
-                    <option value="NOT_VERIFIED">NOT_VERIFIED</option>
-                    <option value="UNAVAILABLE">UNAVAILABLE</option>
+                    {PMS_CAPABILITY_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
                   </select>
 
                   <label className="inline-flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
@@ -564,7 +566,7 @@ export const PmsEnterpriseUoamsPanel: React.FC<PmsEnterpriseUoamsPanelProps> = (
               type="button"
               disabled={busyAction || !newCapCode.trim() || !newCapName.trim()}
               onClick={async () => {
-                await onSaveCapability('CREATE', undefined, {
+                const ok = await onSaveCapability('CREATE', undefined, {
                   plan_id: enterprisePlan.id,
                   capability_code: newCapCode.trim().toUpperCase(),
                   capability_name: newCapName.trim(),
@@ -575,9 +577,11 @@ export const PmsEnterpriseUoamsPanel: React.FC<PmsEnterpriseUoamsPanelProps> = (
                   display_order: capabilities.length + 1,
                   is_visible: false
                 });
-                setNewCapCode('');
-                setNewCapName('');
-                setNewCapDesc('');
+                if (ok !== false) {
+                  setNewCapCode('');
+                  setNewCapName('');
+                  setNewCapDesc('');
+                }
               }}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
             >

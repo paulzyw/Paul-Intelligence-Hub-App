@@ -465,11 +465,14 @@ export const PmsEfmeReconciliationPreviewPanel: React.FC<PmsEfmeReconciliationPr
                 previewViewport === 'MOBILE' ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4'
               }`}
             >
-              {bundle.plan_configs
+              {[...bundle.plan_configs]
                 .filter((cfg) => cfg.is_visible)
+                .sort((a, b) => Number(a.display_order) - Number(b.display_order))
                 .map((cfg) => {
                   const plan = planById.get(cfg.plan_id);
-                  const planOffers = bundle.offers.filter((o) => o.plan_id === cfg.plan_id);
+                  const planOffers = bundle.offers
+                    .filter((o) => o.plan_id === cfg.plan_id && o.is_available !== false)
+                    .sort((a, b) => Number(a.display_order) - Number(b.display_order));
                   const monthly = planOffers.find((o) => o.offer_code.endsWith('_MONTHLY'));
                   const targetOffer =
                     plan?.plan_code === 'FREE'
@@ -482,14 +485,43 @@ export const PmsEfmeReconciliationPreviewPanel: React.FC<PmsEfmeReconciliationPr
                             ? planOffers.find((o) => o.offer_code.endsWith('_ANNUAL_AUTO'))
                             : planOffers.find((o) => o.offer_code.endsWith('_ANNUAL_MANUAL'));
 
+                  // Use non-promotional list baseline (reference_monthly_price) for 12-month prepaid math,
+                  // matching publicPricingService.ts and workflowService.ts.
+                  const monthlyBaseline =
+                    monthly &&
+                    monthly.reference_monthly_price !== null &&
+                    monthly.reference_monthly_price !== undefined &&
+                    Number(monthly.reference_monthly_price) > 0
+                      ? Number(monthly.reference_monthly_price)
+                      : targetOffer &&
+                          targetOffer.reference_monthly_price !== null &&
+                          targetOffer.reference_monthly_price !== undefined &&
+                          Number(targetOffer.reference_monthly_price) > 0
+                        ? Number(targetOffer.reference_monthly_price)
+                        : monthly
+                          ? Number(monthly.price_amount)
+                          : 0;
+
                   const annualPreview =
-                    monthly && targetOffer && targetOffer.billing_model === 'PREPAID_TERM'
-                      ? computeAnnualPreview(Number(monthly.price_amount), Number(targetOffer.price_amount))
+                    monthlyBaseline > 0 && targetOffer && targetOffer.billing_model === 'PREPAID_TERM'
+                      ? computeAnnualPreview(monthlyBaseline, Number(targetOffer.price_amount))
                       : null;
 
-                  const benefits = bundle.benefit_profiles
+                  const hasMonthlyPromo =
+                    Boolean(targetOffer) &&
+                    targetOffer?.billing_model === 'SUBSCRIPTION' &&
+                    Number(targetOffer?.discount_percentage ?? 0) > 0 &&
+                    targetOffer?.reference_monthly_price !== null &&
+                    targetOffer?.reference_monthly_price !== undefined &&
+                    Number(targetOffer.reference_monthly_price) > Number(targetOffer.price_amount);
+
+                  const planMaxAnnualDiscount = planOffers
+                    .filter((o) => o.billing_interval === 'ANNUAL' && Number(o.discount_percentage ?? 0) > 0)
+                    .reduce((max, o) => Math.max(max, Number(o.discount_percentage ?? 0)), 0);
+
+                  const benefits = [...bundle.benefit_profiles]
                     .filter((b) => b.plan_id === cfg.plan_id && b.is_visible)
-                    .slice(0, 4);
+                    .sort((a, b) => Number(a.display_order) - Number(b.display_order));
 
                   return (
                     <div
@@ -502,17 +534,17 @@ export const PmsEfmeReconciliationPreviewPanel: React.FC<PmsEfmeReconciliationPr
                         <div className="flex items-center justify-between gap-2">
                           <h4 className="text-sm font-bold text-text-primary">{cfg.display_name}</h4>
                           {cfg.display_badge && (
-                            <span className="px-2 py-0.5 rounded bg-accent/15 text-accent text-[10px] font-semibold">
+                            <span className="shrink-0 px-2 py-0.5 rounded bg-accent/15 text-accent text-[10px] font-semibold">
                               {cfg.display_badge}
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-text-secondary line-clamp-2">{cfg.short_description}</p>
+                        <p className="text-xs text-text-secondary leading-relaxed">{cfg.short_description}</p>
 
                         <div className="pt-2 tabular-nums">
                           {plan?.plan_code === 'FREE' ? (
                             <p className="text-2xl font-bold text-text-primary">
-                              {formatPmsMoney(0, bundle.version.currency_code)}
+                              {formatPmsMoney(targetOffer?.price_amount ?? 0, targetOffer?.currency_code || bundle.version.currency_code)}
                               <span className="text-xs font-normal text-text-secondary">
                                 {' '}
                                 /{' '}
@@ -535,24 +567,52 @@ export const PmsEfmeReconciliationPreviewPanel: React.FC<PmsEfmeReconciliationPr
                                     )
                                   : 'Custom Quote'}
                                 {bundle.enterprise_config && bundle.enterprise_config.indicative_price_per_seat > 0 && (
-                                  <span className="text-xs font-normal text-text-secondary"> / seat / mo</span>
+                                  <span className="text-xs font-normal text-text-secondary">
+                                    {' '}
+                                    / seat / {bundle.enterprise_config.reference_period === 'YEAR' ? 'yr' : 'mo'}
+                                  </span>
                                 )}
                               </p>
                               <p className="text-[11px] text-text-secondary">
-                                Min {bundle.enterprise_config?.minimum_term_months || 24} months prepaid
+                                Min {bundle.enterprise_config?.minimum_term_months || 24} months{' '}
+                                {bundle.enterprise_config?.prepaid_required === false ? 'term' : 'prepaid'}
                               </p>
                             </div>
                           ) : targetOffer ? (
                             <div>
-                              <p className="text-2xl font-bold text-text-primary">
-                                {formatPmsMoney(targetOffer.price_amount, targetOffer.currency_code)}
-                                <span className="text-xs font-normal text-text-secondary">
-                                  {targetOffer.billing_interval === 'MONTHLY' ? ' / mo' : ' / 12 mo prepaid'}
-                                </span>
-                              </p>
+                              <div className="flex items-baseline gap-1.5 flex-wrap">
+                                <p className="text-2xl font-bold text-text-primary">
+                                  {formatPmsMoney(targetOffer.price_amount, targetOffer.currency_code)}
+                                  <span className="text-xs font-normal text-text-secondary">
+                                    {targetOffer.billing_interval === 'MONTHLY' ? ' / mo' : ' / 12 mo prepaid'}
+                                  </span>
+                                </p>
+                                {hasMonthlyPromo && (
+                                  <>
+                                    <span className="text-xs font-medium text-text-secondary line-through tabular-nums">
+                                      {formatPmsMoney(
+                                        Number(targetOffer.reference_monthly_price),
+                                        targetOffer.currency_code
+                                      )}
+                                    </span>
+                                    <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 tabular-nums">
+                                      {Number(targetOffer.discount_percentage)}% OFF
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              {targetOffer.billing_interval === 'MONTHLY' && planMaxAnnualDiscount > 0 && (
+                                <p className="mt-1 text-[11px] text-text-secondary">
+                                  Save {planMaxAnnualDiscount}% on 12-month prepaid
+                                </p>
+                              )}
                               {annualPreview && (
-                                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">
+                                <p className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">
                                   Save {formatPmsMoney(annualPreview.annualSavings, targetOffer.currency_code)} ({annualPreview.actualDiscountPct}%)
+                                  <span className="text-text-secondary font-normal">
+                                    {' '}
+                                    · {formatPmsMoney(annualPreview.effectiveMonthly, targetOffer.currency_code)}/mo equiv.
+                                  </span>
                                 </p>
                               )}
                             </div>
@@ -569,9 +629,9 @@ export const PmsEfmeReconciliationPreviewPanel: React.FC<PmsEfmeReconciliationPr
                         </ul>
                       </div>
 
-                      <div className="pt-2 border-t border-border flex items-center justify-between text-[11px]">
+                      <div className="pt-2 border-t border-border flex items-center justify-between gap-2 text-[11px]">
                         <span className="font-semibold text-text-primary">{cfg.cta_label}</span>
-                        <span className="font-mono text-text-secondary">
+                        <span className="font-mono text-text-secondary text-right shrink-0">
                           {cfg.cta_route || '(Paddle Pending)'}
                         </span>
                       </div>

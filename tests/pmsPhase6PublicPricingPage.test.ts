@@ -257,4 +257,13 @@ test('Phase 6: Pricing route, Navbar, Footer Product column, and DynamicTitle ar
     compRenderIdx > 0 && entRenderIdx > compRenderIdx,
     'PricingEnterpriseShowcase must appear after PricingComparisonMatrices'
   );
+
+  // Verify Monthly promotional discount rendering (strikethrough original price + % OFF badge)
+  assert.ok(
+    cardsGridSrc.includes('activeOffer.original_price_amount') &&
+      cardsGridSrc.includes('line-through') &&
+      cardsGridSrc.includes('% OFF'),
+    'PricingPlanCardsGrid must render strikethrough original_price_amount and % OFF badge for monthly promos'
+  );
 });
+

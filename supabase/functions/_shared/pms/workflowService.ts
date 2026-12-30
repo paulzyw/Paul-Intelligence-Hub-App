@@ -353,13 +353,20 @@ export const evaluatePricingVersionRules = async (
 
     const monthlyRefCode = code.startsWith("SUPER_PAID_") ? "SUPER_PAID_MONTHLY" : "PAID_MONTHLY";
     const monthlySibling = offerByCode.get(monthlyRefCode);
+    const monthlyBaseline =
+      monthlySibling &&
+      monthlySibling.reference_monthly_price !== null &&
+      monthlySibling.reference_monthly_price !== undefined &&
+      Number(monthlySibling.reference_monthly_price) > 0
+        ? Number(monthlySibling.reference_monthly_price)
+        : monthlySibling
+          ? Number(monthlySibling.price_amount)
+          : null;
     const enrichedOffer = {
       ...offer,
       reference_monthly_price:
         offer.reference_monthly_price ??
-        (offer.billing_model === "PREPAID_TERM" && monthlySibling
-          ? Number(monthlySibling.price_amount)
-          : null)
+        (offer.billing_model === "PREPAID_TERM" ? monthlyBaseline : null)
     };
 
     const ruleRes = validateOfferCommercialRules(enrichedOffer);
@@ -371,9 +378,9 @@ export const evaluatePricingVersionRules = async (
         entity: code,
         message: ruleRes.error || `Offer "${code}" failed commercial validation.`
       });
-    } else if (offer.billing_model === "PREPAID_TERM" && monthlySibling) {
+    } else if (offer.billing_model === "PREPAID_TERM" && monthlyBaseline !== null) {
       const annualCheck = validateAnnualOfferConsistency({
-        monthlyPrice: Number(monthlySibling.price_amount),
+        monthlyPrice: monthlyBaseline,
         annualPrice: Number(offer.price_amount),
         discountPercentage: Number(offer.discount_percentage ?? 0),
         currencyCode: String(offer.currency_code || version.currency_code)

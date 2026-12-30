@@ -86,6 +86,7 @@ export const OpportunityToPipeline: React.FC<OpportunityToPipelineProps> = ({
   const [latestAssessment, setLatestAssessment] = useState<PipelineAssessment | null>(null);
   const [lastRunSummary, setLastRunSummary] = useState<any>(null);
   const [showWorkspace, setShowWorkspace] = useState(false);
+  const [ciActionsSyncTick, setCiActionsSyncTick] = useState(0);
 
   const [swotExpanded, setSwotExpanded] = useState(false);
   const [swotLayerTab, setSwotLayerTab] = useState<'all' | 'universal_baseline' | 'revenue_motion_override' | 'industry_override'>('all');
@@ -867,6 +868,7 @@ export const OpportunityToPipeline: React.FC<OpportunityToPipelineProps> = ({
       <CompetitiveIntelligenceSection
         opportunity={pipelineOpp}
         lastRunAssessmentId={lastRunSummary?.assessment?.assessment_id || latestAssessment?.assessment_id || null}
+        onActionsSynced={() => setCiActionsSyncTick((prev) => prev + 1)}
       />
 
       {/* Pipeline Form (After Active 16 SWOT Factor Matrix — Supabase Persistence) */}
@@ -934,6 +936,7 @@ export const OpportunityToPipeline: React.FC<OpportunityToPipelineProps> = ({
             inheritance={inheritance}
             sourceChannel={sourceChannel}
             initialResult={lastRunSummary}
+            refreshActionsTick={ciActionsSyncTick}
             onOpportunityUpdated={(updated) => setPipelineOpp(updated)}
             onRequestEditDimensionEvidence={(dimId) => {
               setAssessmentFormOpen(true);

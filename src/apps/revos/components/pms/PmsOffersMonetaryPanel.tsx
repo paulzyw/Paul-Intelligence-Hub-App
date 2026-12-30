@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Lock, Save, Calculator, PlusCircle } from 'lucide-react';
 import {
   computeAnnualPreview,
+  computeAnnualPriceFromDiscount,
+  computeMonthlyPriceFromDiscount,
+  computeMonthlyPromoDiscountPct,
   formatPmsMoney,
   type PmsAccountPlan,
   type PmsPlanVersionConfig,
@@ -24,6 +27,7 @@ interface PmsOffersMonetaryPanelProps {
     patch: {
       offer_name: string;
       price_amount: number;
+      reference_monthly_price?: number | null;
       discount_percentage: number;
       renewal_price_policy: PmsPricingOffer['renewal_price_policy'];
       renewal_price_amount: number | null;
@@ -36,6 +40,7 @@ interface PmsOffersMonetaryPanelProps {
 interface OfferDraftRow {
   offer_name: string;
   price_amount: string;
+  reference_monthly_price: string;
   discount_percentage: string;
   renewal_price_policy: PmsPricingOffer['renewal_price_policy'];
   renewal_price_amount: string;
@@ -63,6 +68,10 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
       initial[o.id] = {
         offer_name: o.offer_name,
         price_amount: String(o.price_amount),
+        reference_monthly_price:
+          o.reference_monthly_price !== null && o.reference_monthly_price !== undefined
+            ? String(o.reference_monthly_price)
+            : String(o.price_amount),
         discount_percentage: String(o.discount_percentage ?? 0),
         renewal_price_policy: o.renewal_price_policy,
         renewal_price_amount: o.renewal_price_amount !== null && o.renewal_price_amount !== undefined ? String(o.renewal_price_amount) : '',
@@ -94,7 +103,19 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
       (o) => o.offer_code === 'PAID_ANNUAL_MANUAL' || o.offer_code === 'SUPER_PAID_ANNUAL_MANUAL'
     );
 
-    const monthlyPrice = Number(drafts[monthlyOffer?.id || '']?.price_amount ?? monthlyOffer?.price_amount ?? 0);
+    const monthlyDraft = monthlyOffer ? drafts[monthlyOffer.id] : undefined;
+    const rawMonthlyPrice = Number(monthlyDraft?.price_amount ?? monthlyOffer?.price_amount ?? 0);
+    const rawListMonthly = Number(
+      monthlyDraft?.reference_monthly_price ?? monthlyOffer?.reference_monthly_price ?? 0
+    );
+    const rawMonthlyDiscount = Number(
+      monthlyDraft?.discount_percentage ?? monthlyOffer?.discount_percentage ?? 0
+    );
+    // Annual prepaid baseline ALWAYS uses the non-promo List / Original Monthly Price when present
+    const monthlyPrice =
+      rawListMonthly > 0 && (rawMonthlyDiscount > 0 || rawListMonthly !== rawMonthlyPrice)
+        ? rawListMonthly
+        : rawMonthlyPrice;
     const autoAnnualPrice = Number(drafts[annualAuto?.id || '']?.price_amount ?? annualAuto?.price_amount ?? 0);
     const preview = computeAnnualPreview(monthlyPrice, autoAnnualPrice);
 
@@ -149,6 +170,11 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
             const row = drafts[offer.id];
             if (!row) return null;
             const isAnnual = offer.billing_model === 'PREPAID_TERM';
+            const isMonthlySub = offer.billing_model === 'SUBSCRIPTION';
+            const rowListPrice = Number(row.reference_monthly_price || 0);
+            const rowActualMonthlyDiscount = isMonthlySub
+              ? computeMonthlyPromoDiscountPct(rowListPrice, Number(row.price_amount || 0))
+              : 0;
             const rowPreview = isAnnual
               ? computeAnnualPreview(monthlyPrice, Number(row.price_amount || 0))
               : null;
@@ -174,11 +200,20 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
                     <button
                       type="button"
                       disabled={busyAction}
-                      onClick={() =>
+                      onClick={() => {
+                        const discountNum = Number(row.discount_percentage || 0);
+                        const priceNum = Number(row.price_amount);
+                        const refListNum =
+                          row.reference_monthly_price.trim() !== ''
+                            ? Number(row.reference_monthly_price)
+                            : isMonthlySub && discountNum === 0
+                              ? priceNum
+                              : undefined;
                         void onSaveOffer(offer.id, {
                           offer_name: row.offer_name.trim(),
-                          price_amount: Number(row.price_amount),
-                          discount_percentage: Number(row.discount_percentage || 0),
+                          price_amount: priceNum,
+                          ...(isMonthlySub ? { reference_monthly_price: refListNum ?? null } : {}),
+                          discount_percentage: discountNum,
                           renewal_price_policy: row.renewal_price_policy,
                           renewal_price_amount:
                             row.renewal_price_policy === 'FIXED_RENEWAL_PRICE' && row.renewal_price_amount.trim() !== ''
@@ -186,8 +221,8 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
                               : null,
                           is_available: row.is_available,
                           commercial_notes: row.commercial_notes.trim() || null
-                        })
-                      }
+                        });
+                      }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
                     >
                       <Save size={13} />
@@ -196,7 +231,11 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div
+                  className={`grid grid-cols-1 sm:grid-cols-2 ${
+                    isMonthlySub ? 'lg:grid-cols-6' : 'lg:grid-cols-5'
+                  } gap-3`}
+                >
                   <div>
                     <label className="block text-[11px] font-medium text-text-secondary mb-1">
                       Offer Label
@@ -215,9 +254,32 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
                     />
                   </div>
 
+                  {isMonthlySub && (
+                    <div>
+                      <label className="block text-[11px] font-medium text-text-secondary mb-1">
+                        List / Original ({offer.currency_code})
+                      </label>
+                      <input
+                        type="number"
+                        step={offer.currency_code === 'JPY' ? '1' : '0.01'}
+                        min="0"
+                        disabled={readOnly}
+                        title="Regular non-promo monthly rate. Also used as the 12-month prepaid baseline."
+                        value={row.reference_monthly_price}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [offer.id]: { ...prev[offer.id], reference_monthly_price: e.target.value }
+                          }))
+                        }
+                        className="w-full rounded-lg border border-border bg-bg-primary px-3 py-1.5 text-xs text-text-primary tabular-nums disabled:opacity-60"
+                      />
+                    </div>
+                  )}
+
                   <div>
                     <label className="block text-[11px] font-medium text-text-secondary mb-1">
-                      Price ({offer.currency_code})
+                      {isMonthlySub ? `Promo / Price (${offer.currency_code})` : `Price (${offer.currency_code})`}
                     </label>
                     <input
                       type="number"
@@ -245,7 +307,14 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
                         step="0.01"
                         min="0"
                         max="95"
-                        disabled={readOnly || !isAnnual}
+                        disabled={readOnly || (!isAnnual && !isMonthlySub)}
+                        title={
+                          isAnnual
+                            ? 'Press Enter to calculate the annual price from the List monthly baseline and this discount %.'
+                            : isMonthlySub
+                              ? 'Press Enter to calculate the discounted monthly price from List / Original Price. Does not change the 12-month prepaid baseline.'
+                              : 'Discounts apply to monthly promotional or 12-month prepaid offers.'
+                        }
                         value={row.discount_percentage}
                         onChange={(e) =>
                           setDrafts((prev) => ({
@@ -253,18 +322,76 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
                             [offer.id]: { ...prev[offer.id], discount_percentage: e.target.value }
                           }))
                         }
+                        onKeyDown={(e) => {
+                          if (readOnly || e.key !== 'Enter') return;
+                          e.preventDefault();
+                          const rawPct = Number(row.discount_percentage || 0);
+                          if (!Number.isFinite(rawPct)) return;
+                          const clampedPct = Math.min(95, Math.max(0, rawPct));
+                          if (isAnnual) {
+                            const calculatedAnnual = computeAnnualPriceFromDiscount(
+                              monthlyPrice,
+                              clampedPct,
+                              offer.currency_code
+                            );
+                            if (calculatedAnnual === null) return;
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [offer.id]: {
+                                ...prev[offer.id],
+                                discount_percentage: String(clampedPct),
+                                price_amount: String(calculatedAnnual)
+                              }
+                            }));
+                          } else if (isMonthlySub) {
+                            const listBase = rowListPrice > 0 ? rowListPrice : Number(row.price_amount || 0);
+                            const calculatedMonthly = computeMonthlyPriceFromDiscount(
+                              listBase,
+                              clampedPct,
+                              offer.currency_code
+                            );
+                            if (calculatedMonthly === null) return;
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [offer.id]: {
+                                ...prev[offer.id],
+                                reference_monthly_price: String(listBase),
+                                discount_percentage: String(clampedPct),
+                                price_amount: String(calculatedMonthly)
+                              }
+                            }));
+                          }
+                        }}
                         className="w-full rounded-lg border border-border bg-bg-primary px-3 py-1.5 text-xs text-text-primary tabular-nums disabled:opacity-60"
                       />
                       {isAnnual && rowPreview && !readOnly && (
                         <button
                           type="button"
-                          title="Sync percentage from current monthly price"
+                          title="Sync percentage from current annual baseline"
                           onClick={() =>
                             setDrafts((prev) => ({
                               ...prev,
                               [offer.id]: {
                                 ...prev[offer.id],
                                 discount_percentage: String(rowPreview.actualDiscountPct)
+                              }
+                            }))
+                          }
+                          className="px-2 rounded-lg border border-border bg-bg-primary text-[11px] text-text-secondary hover:text-text-primary whitespace-nowrap"
+                        >
+                          Auto
+                        </button>
+                      )}
+                      {isMonthlySub && !readOnly && (
+                        <button
+                          type="button"
+                          title="Sync percentage from List / Original Price vs Promo Price"
+                          onClick={() =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [offer.id]: {
+                                ...prev[offer.id],
+                                discount_percentage: String(rowActualMonthlyDiscount)
                               }
                             }))
                           }
@@ -341,11 +468,23 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
                   </div>
                 </div>
 
+                {isMonthlySub && Number(row.discount_percentage || 0) > 0 && rowListPrice > Number(row.price_amount || 0) && (
+                  <div className="text-[11px] text-text-secondary flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+                    <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                      Monthly Promo: {formatPmsMoney(Number(row.price_amount || 0), offer.currency_code)}/mo
+                      {' '}(was {formatPmsMoney(rowListPrice, offer.currency_code)}/mo · {row.discount_percentage}% off)
+                    </span>
+                    <span>
+                      · 12-month prepaid baseline stays {formatPmsMoney(monthlyPrice, offer.currency_code)}/mo
+                    </span>
+                  </div>
+                )}
+
                 {isAnnual && rowPreview && (
                   <div className="text-[11px] text-text-secondary flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
                     <span>Effective Monthly: {formatPmsMoney(rowPreview.effectiveMonthly, offer.currency_code)}/mo</span>
                     <span>
-                      Annual Savings vs 12× Monthly:{' '}
+                      Annual Savings vs 12× Baseline ({formatPmsMoney(monthlyPrice, offer.currency_code)}/mo):{' '}
                       <strong className="text-emerald-700 dark:text-emerald-400">
                         {formatPmsMoney(rowPreview.annualSavings, offer.currency_code)} ({rowPreview.actualDiscountPct}%)
                       </strong>

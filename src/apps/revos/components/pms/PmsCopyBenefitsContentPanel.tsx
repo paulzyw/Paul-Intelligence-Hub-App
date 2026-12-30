@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FileText, HelpCircle, Lock, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
-import type {
-  PmsAccountPlan,
-  PmsPageContentBlock,
-  PmsPlanBenefitProfile,
-  PmsPlanVersionConfig,
-  PmsPricingVersion
+import {
+  PMS_BENEFIT_CATEGORIES,
+  type PmsAccountPlan,
+  type PmsPageContentBlock,
+  type PmsPlanBenefitProfile,
+  type PmsPlanVersionConfig,
+  type PmsPricingVersion
 } from '../../services/pmsAdminService';
 
 interface PmsCopyBenefitsContentPanelProps {
@@ -24,12 +25,12 @@ interface PmsCopyBenefitsContentPanelProps {
     operation: 'CREATE' | 'UPDATE' | 'DELETE',
     entityId?: string,
     data?: Record<string, any>
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   onSavePageContent: (
     operation: 'CREATE' | 'UPDATE' | 'DELETE',
     entityId?: string,
     data?: Record<string, any>
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
 }
 
 interface PlanCopyDraft {
@@ -79,7 +80,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
   onSavePageContent
 }) => {
   const copyReadOnly = !isEditable || !canEditCopy;
-  const faqReadOnly = !isEditable || (!canManageFaqs && !canEditCopy);
+  const faqReadOnly = !isEditable || !canManageFaqs;
 
   const planById = new Map(accountPlans.map((p) => [p.id, p]));
   const [planDrafts, setPlanDrafts] = useState<Record<string, PlanCopyDraft>>({});
@@ -100,6 +101,8 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
   const [newBlockLocation, setNewBlockLocation] = useState('NOTICES');
   const [newBlockText, setNewBlockText] = useState('');
 
+  const syncedContentSigRef = useRef<Record<string, string>>({});
+
   useEffect(() => {
     const map: Record<string, PlanCopyDraft> = {};
     for (const c of planConfigs) {
@@ -118,31 +121,60 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
       };
     }
     setPlanDrafts(map);
-    if (!newBenefitPlanId && accountPlans.length > 0) {
+    if (
+      accountPlans.length > 0 &&
+      (!newBenefitPlanId || !accountPlans.some((p) => p.id === newBenefitPlanId))
+    ) {
       setNewBenefitPlanId(accountPlans[0].id);
     }
   }, [planConfigs, accountPlans, newBenefitPlanId]);
 
   useEffect(() => {
-    const textMap: Record<string, { title: string; text: string; visible: boolean }> = {};
-    const faqMap: Record<string, { title: string; items: Array<{ question: string; answer: string }>; visible: boolean }> = {};
+    const prevSigs = syncedContentSigRef.current;
+    const nextSigs: Record<string, string> = {};
     for (const block of pageContents) {
-      if (block.content_type === 'FAQ_LIST') {
-        faqMap[block.id] = {
-          title: block.content_title || 'Frequently Asked Questions',
-          items: extractFaqArray(block.content_body),
-          visible: block.is_visible
-        };
-      } else {
-        textMap[block.id] = {
-          title: block.content_title || block.content_key,
-          text: extractTextBody(block.content_body),
-          visible: block.is_visible
-        };
-      }
+      nextSigs[block.id] = JSON.stringify({
+        t: block.content_title || '',
+        b: block.content_body,
+        v: block.is_visible
+      });
     }
-    setContentTextDrafts(textMap);
-    setFaqDrafts(faqMap);
+
+    setContentTextDrafts((prev) => {
+      const next: Record<string, { title: string; text: string; visible: boolean }> = {};
+      for (const block of pageContents) {
+        if (block.content_type === 'FAQ_LIST') continue;
+        if (prev[block.id] && prevSigs[block.id] === nextSigs[block.id]) {
+          next[block.id] = prev[block.id];
+        } else {
+          next[block.id] = {
+            title: block.content_title || block.content_key,
+            text: extractTextBody(block.content_body),
+            visible: block.is_visible
+          };
+        }
+      }
+      return next;
+    });
+
+    setFaqDrafts((prev) => {
+      const next: Record<string, { title: string; items: Array<{ question: string; answer: string }>; visible: boolean }> = {};
+      for (const block of pageContents) {
+        if (block.content_type !== 'FAQ_LIST') continue;
+        if (prev[block.id] && prevSigs[block.id] === nextSigs[block.id]) {
+          next[block.id] = prev[block.id];
+        } else {
+          next[block.id] = {
+            title: block.content_title || 'Frequently Asked Questions',
+            items: extractFaqArray(block.content_body),
+            visible: block.is_visible
+          };
+        }
+      }
+      return next;
+    });
+
+    syncedContentSigRef.current = nextSigs;
   }, [pageContents]);
 
   const filteredBenefits =
@@ -488,18 +520,19 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
               <select
                 value={newBenefitCategory}
                 onChange={(e) => setNewBenefitCategory(e.target.value)}
-                className="w-28 rounded-lg border border-border bg-bg-surface px-2 py-1.5 text-xs text-text-primary"
+                className="w-36 rounded-lg border border-border bg-bg-surface px-2 py-1.5 text-xs text-text-primary"
               >
-                <option value="CORE_CAPABILITY">Core</option>
-                <option value="AI_USAGE">AI Credits</option>
-                <option value="COMMERCIAL_TERMS">Terms</option>
-                <option value="SECURITY_GOVERNANCE">Security</option>
+                {PMS_BENEFIT_CATEGORIES.map((cat) => (
+                  <option key={cat.value} value={cat.value}>
+                    {cat.label}
+                  </option>
+                ))}
               </select>
               <button
                 type="button"
-                disabled={busyAction || !newBenefitCode.trim() || !newBenefitTitle.trim() || !newBenefitDesc.trim()}
+                disabled={busyAction || !newBenefitPlanId || !newBenefitCode.trim() || !newBenefitTitle.trim() || !newBenefitDesc.trim()}
                 onClick={async () => {
-                  await onSaveBenefit('CREATE', undefined, {
+                  const ok = await onSaveBenefit('CREATE', undefined, {
                     plan_id: newBenefitPlanId,
                     benefit_code: newBenefitCode.trim().toUpperCase(),
                     benefit_title: newBenefitTitle.trim(),
@@ -509,9 +542,11 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                     display_order: benefitProfiles.length + 1,
                     is_visible: true
                   });
-                  setNewBenefitCode('');
-                  setNewBenefitTitle('');
-                  setNewBenefitDesc('');
+                  if (ok !== false) {
+                    setNewBenefitCode('');
+                    setNewBenefitTitle('');
+                    setNewBenefitDesc('');
+                  }
                 }}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
               >
@@ -574,12 +609,23 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                       {!faqReadOnly && (
                         <button
                           type="button"
-                          disabled={busyAction}
+                          disabled={
+                            busyAction ||
+                            faqState.items.some((it) => !it.question.trim() || !it.answer.trim())
+                          }
+                          title={
+                            faqState.items.some((it) => !it.question.trim() || !it.answer.trim())
+                              ? 'Fill in both question and answer for every FAQ item before saving.'
+                              : 'Save FAQ changes'
+                          }
                           onClick={() =>
                             void onSavePageContent('UPDATE', block.id, {
                               content_type: 'FAQ_LIST',
                               content_title: faqState.title.trim(),
-                              content_body: faqState.items,
+                              content_body: faqState.items.map((it) => ({
+                                question: it.question.trim(),
+                                answer: it.answer.trim()
+                              })),
                               is_visible: faqState.visible
                             })
                           }
@@ -591,6 +637,12 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                       )}
                     </div>
                   </div>
+                  {!faqReadOnly &&
+                    faqState.items.some((it) => !it.question.trim() || !it.answer.trim()) && (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                        Complete both question and answer for each draft FAQ row, then click <strong>Save FAQs</strong> to save.
+                      </p>
+                    )}
 
                   <div className="space-y-3">
                     {faqState.items.map((item, idx) => (
@@ -695,7 +747,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                     <label className="inline-flex items-center gap-1.5 text-xs text-text-primary cursor-pointer">
                       <input
                         type="checkbox"
-                        disabled={copyReadOnly}
+                        disabled={faqReadOnly}
                         checked={textState.visible}
                         onChange={(e) =>
                           setContentTextDrafts((prev) => ({
@@ -707,7 +759,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                       />
                       <span>Visible</span>
                     </label>
-                    {!copyReadOnly && (
+                    {!faqReadOnly && (
                       <>
                         <button
                           type="button"
@@ -779,7 +831,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
           })}
         </div>
 
-        {!copyReadOnly && (
+        {!faqReadOnly && (
           <div className="p-4 bg-bg-primary/50 border-t border-border grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end">
             <div>
               <label className="block text-[11px] font-medium text-text-secondary mb-1">Block Key</label>
@@ -836,7 +888,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
               type="button"
               disabled={busyAction || !newBlockKey.trim() || !newBlockText.trim()}
               onClick={async () => {
-                await onSavePageContent('CREATE', undefined, {
+                const ok = await onSavePageContent('CREATE', undefined, {
                   content_key: newBlockKey.trim().toUpperCase(),
                   content_type: newBlockType,
                   content_title: newBlockTitle.trim() || null,
@@ -848,9 +900,11 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                   display_order: pageContents.length + 1,
                   is_visible: true
                 });
-                setNewBlockKey('');
-                setNewBlockTitle('');
-                setNewBlockText('');
+                if (ok !== false) {
+                  setNewBlockKey('');
+                  setNewBlockTitle('');
+                  setNewBlockText('');
+                }
               }}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
             >

@@ -603,18 +603,22 @@ var getPublicPricingPayload = async (adminSupabase, params = {}) => {
   ).sort((a, b) => Number(a.display_order) - Number(b.display_order));
   const monthlyByPlanCode = /* @__PURE__ */ new Map();
   for (const o of availableOffers) {
-    if (o.offer_code === "PAID_MONTHLY") monthlyByPlanCode.set("PAID", Number(o.price_amount));
-    if (o.offer_code === "SUPER_PAID_MONTHLY") monthlyByPlanCode.set("SUPER_PAID", Number(o.price_amount));
+    const baseline = o.reference_monthly_price !== null && o.reference_monthly_price !== void 0 && Number(o.reference_monthly_price) > 0 ? Number(o.reference_monthly_price) : Number(o.price_amount);
+    if (o.offer_code === "PAID_MONTHLY") monthlyByPlanCode.set("PAID", baseline);
+    if (o.offer_code === "SUPER_PAID_MONTHLY") monthlyByPlanCode.set("SUPER_PAID", baseline);
   }
   const commercialOffers = availableOffers.map((o) => {
     const planMeta = plansById.get(String(o.plan_id)) || {};
     const planCode = String(planMeta.plan_code || "");
     const priceAmount = Number(o.price_amount);
-    const refMonthly = o.reference_monthly_price !== null && o.reference_monthly_price !== void 0 ? Number(o.reference_monthly_price) : monthlyByPlanCode.get(planCode) ?? null;
+    const discountPct = Number(o.discount_percentage ?? 0);
+    const rawRefMonthly = o.reference_monthly_price !== null && o.reference_monthly_price !== void 0 ? Number(o.reference_monthly_price) : null;
+    const refMonthly = rawRefMonthly ?? monthlyByPlanCode.get(planCode) ?? null;
+    const originalPriceAmount = o.billing_model === "SUBSCRIPTION" && discountPct > 0 && rawRefMonthly !== null && rawRefMonthly > priceAmount ? rawRefMonthly : null;
     const annualBreakdown = o.billing_model === "PREPAID_TERM" && refMonthly !== null ? calculateAnnualPricingBreakdown({
       monthlyPrice: refMonthly,
       annualPrice: priceAmount,
-      configuredDiscountPercentage: Number(o.discount_percentage ?? 0),
+      configuredDiscountPercentage: discountPct,
       currencyCode: String(o.currency_code || publishedCurrency)
     }) : null;
     const renewalPeriodMonths = o.renewal_mode === "AUTO" ? o.billing_interval === "ANNUAL" ? 12 : 1 : null;
@@ -629,11 +633,12 @@ var getPublicPricingPayload = async (adminSupabase, params = {}) => {
       renewal_mode: o.renewal_mode,
       renewal_period_months: renewalPeriodMonths,
       price_amount: priceAmount,
+      original_price_amount: originalPriceAmount,
       currency_code: o.currency_code,
       tax_display: "EXCLUSIVE",
       price_unit: o.price_unit,
       price_reference_period: o.price_reference_period,
-      discount_percentage: Number(o.discount_percentage ?? 0),
+      discount_percentage: discountPct,
       effective_monthly_equivalent: annualBreakdown?.effective_monthly_equivalent ?? null,
       annual_reference_total: annualBreakdown?.annual_reference_total ?? null,
       annual_savings: annualBreakdown?.annual_savings ?? null,

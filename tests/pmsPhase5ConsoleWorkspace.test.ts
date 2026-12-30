@@ -3,9 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  PMS_BENEFIT_CATEGORIES,
+  PMS_CAPABILITY_STATUSES,
   SUPPORTED_PMS_CURRENCIES,
   computeAnnualPreview,
+  computeAnnualPriceFromDiscount,
   computeEnterpriseIndicativePreview,
+  computeMonthlyPriceFromDiscount,
+  computeMonthlyPromoDiscountPct,
   formatPmsMoney
 } from '../src/apps/revos/services/pmsAdminService';
 import { SUPER_ADMIN_PMS_PERMISSIONS } from '../supabase/functions/_shared/pms/types.ts';
@@ -83,4 +88,92 @@ test('Phase 5: draft delete audit guard, PIPE-007 backfill migration, scaffold U
   );
   assert.ok(offersPanelSrc.includes('Initialize Default Offers'));
 });
+
+test('Phase 5: benefit categories, capability statuses match SQL CHECK constraints & Enter calculates annual price', () => {
+  const schemaSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20261231_pms_phase1_schema.sql'),
+    'utf8'
+  );
+
+  for (const cat of PMS_BENEFIT_CATEGORIES) {
+    assert.ok(
+      schemaSrc.includes(`'${cat.value}'`),
+      `Benefit category "${cat.value}" is not allowed by SQL CHECK constraint`
+    );
+  }
+  assert.equal(PMS_BENEFIT_CATEGORIES.length, 7);
+
+  for (const status of PMS_CAPABILITY_STATUSES) {
+    assert.ok(
+      schemaSrc.includes(`'${status}'`),
+      `Capability status "${status}" is not allowed by SQL CHECK constraint`
+    );
+  }
+  assert.equal(PMS_CAPABILITY_STATUSES.length, 5);
+
+  // Discount % -> annual price calculation
+  assert.equal(computeAnnualPriceFromDiscount(100, 10, 'USD'), 1080);
+  assert.equal(computeAnnualPriceFromDiscount(49.99, 7.5, 'USD'), 554.89);
+  assert.equal(computeAnnualPriceFromDiscount(5000, 15, 'JPY'), 51000);
+  assert.equal(computeAnnualPriceFromDiscount(100, 120, 'USD'), 60); // clamped to max 95%
+  assert.equal(computeAnnualPriceFromDiscount(100, -5, 'USD'), 1200); // clamped to min 0%
+  assert.equal(computeAnnualPriceFromDiscount(0, 10, 'USD'), null);
+
+  // Verify panel wiring
+  const copyPanelSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/components/pms/PmsCopyBenefitsContentPanel.tsx'),
+    'utf8'
+  );
+  assert.ok(copyPanelSrc.includes('PMS_BENEFIT_CATEGORIES'));
+  assert.ok(!copyPanelSrc.includes('AI_USAGE'));
+  assert.ok(!copyPanelSrc.includes('COMMERCIAL_TERMS'));
+  assert.ok(!copyPanelSrc.includes('SECURITY_GOVERNANCE'));
+  assert.ok(copyPanelSrc.includes('const faqReadOnly = !isEditable || !canManageFaqs;'));
+
+  const uoamsPanelSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/components/pms/PmsEnterpriseUoamsPanel.tsx'),
+    'utf8'
+  );
+  assert.ok(uoamsPanelSrc.includes('PMS_CAPABILITY_STATUSES'));
+  assert.ok(!uoamsPanelSrc.includes('value="PARTIAL"'));
+  assert.ok(!uoamsPanelSrc.includes('value="UNAVAILABLE"'));
+
+  const offersPanelSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/components/pms/PmsOffersMonetaryPanel.tsx'),
+    'utf8'
+  );
+  // Monthly promo discount % <-> price calculation
+  assert.equal(computeMonthlyPriceFromDiscount(49.99, 20, 'USD'), 39.99);
+  assert.equal(computeMonthlyPriceFromDiscount(5000, 15, 'JPY'), 4250);
+  assert.equal(computeMonthlyPriceFromDiscount(49.99, 120, 'USD'), 2.5); // clamped to max 95%
+  assert.equal(computeMonthlyPriceFromDiscount(49.99, -5, 'USD'), 49.99); // clamped to min 0%
+  assert.equal(computeMonthlyPriceFromDiscount(0, 20, 'USD'), null);
+  assert.equal(computeMonthlyPromoDiscountPct(49.99, 39.99), 20);
+  assert.equal(computeMonthlyPromoDiscountPct(49.99, 59.99), 0);
+  assert.equal(computeMonthlyPromoDiscountPct(0, 39.99), 0);
+
+  assert.ok(offersPanelSrc.includes('computeAnnualPriceFromDiscount'));
+  assert.ok(offersPanelSrc.includes('computeMonthlyPriceFromDiscount'));
+  assert.ok(offersPanelSrc.includes('computeMonthlyPromoDiscountPct'));
+  assert.ok(offersPanelSrc.includes('reference_monthly_price'));
+  assert.ok(offersPanelSrc.includes("e.key !== 'Enter'"));
+  assert.ok(offersPanelSrc.includes('List / Original'));
+  assert.ok(offersPanelSrc.includes('Does not change the 12-month prepaid baseline'));
+
+  const previewPanelSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/components/pms/PmsEfmeReconciliationPreviewPanel.tsx'),
+    'utf8'
+  );
+  assert.ok(previewPanelSrc.includes('const monthlyBaseline ='));
+  assert.ok(previewPanelSrc.includes('monthly.reference_monthly_price'));
+  assert.ok(previewPanelSrc.includes('computeAnnualPreview(monthlyBaseline, Number(targetOffer.price_amount))'));
+  assert.ok(previewPanelSrc.includes('hasMonthlyPromo'));
+  assert.ok(previewPanelSrc.includes('line-through'));
+  assert.ok(previewPanelSrc.includes('% OFF'));
+  assert.ok(previewPanelSrc.includes('reference_period === \'YEAR\''));
+  assert.ok(previewPanelSrc.includes('prepaid_required === false'));
+  assert.ok(previewPanelSrc.includes('o.is_available !== false'));
+  assert.ok(previewPanelSrc.includes('.sort((a, b) => Number(a.display_order) - Number(b.display_order))'));
+});
+
 
