@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Save, Calculator } from 'lucide-react';
+import { Lock, Save, Calculator, PlusCircle } from 'lucide-react';
 import {
   computeAnnualPreview,
   formatPmsMoney,
@@ -17,6 +17,8 @@ interface PmsOffersMonetaryPanelProps {
   isEditable: boolean;
   canEdit: boolean;
   busyAction: boolean;
+  liveFreeValidityDays?: number | null;
+  onInitializeScaffold?: () => Promise<void>;
   onSaveOffer: (
     offerId: string,
     patch: {
@@ -49,6 +51,8 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
   isEditable,
   canEdit,
   busyAction,
+  liveFreeValidityDays,
+  onInitializeScaffold,
   onSaveOffer
 }) => {
   const [drafts, setDrafts] = useState<Record<string, OfferDraftRow>>({});
@@ -125,6 +129,22 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
         </div>
 
         <div className="divide-y divide-border">
+          {planOffers.length === 0 && (
+            <div className="p-5 flex flex-wrap items-center justify-between gap-3 text-xs text-text-secondary">
+              <span>No commercial pricing offers are configured for {planCfg?.display_name || title} yet.</span>
+              {!readOnly && onInitializeScaffold && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void onInitializeScaffold()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                >
+                  <PlusCircle size={13} />
+                  <span>Initialize Default Offers</span>
+                </button>
+              )}
+            </div>
+          )}
           {planOffers.map((offer) => {
             const row = drafts[offer.id];
             if (!row) return null;
@@ -348,6 +368,12 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
   const freeOffer = offers.find((o) => o.offer_code === 'FREE_ACCESS');
   const freePlan = freeOffer ? planById.get(freeOffer.plan_id) : undefined;
   const freeCfg = freePlan ? cfgByPlanId.get(freePlan.id) : undefined;
+  const paidPlan = accountPlans.find((p) => p.plan_code === 'PAID');
+  const superPlan = accountPlans.find((p) => p.plan_code === 'SUPER_PAID');
+  const paidOffersCount = paidPlan ? offers.filter((o) => o.plan_id === paidPlan.id).length : 0;
+  const superOffersCount = superPlan ? offers.filter((o) => o.plan_id === superPlan.id).length : 0;
+  const hasMissingOffers =
+    !freeOffer || paidOffersCount < 3 || superOffersCount < 3 || !offers.some((o) => o.offer_code === 'ENTERPRISE_PER_SEAT');
 
   return (
     <div className="space-y-6">
@@ -362,24 +388,41 @@ export const PmsOffersMonetaryPanel: React.FC<PmsOffersMonetaryPanelProps> = ({
         </div>
       )}
 
+      {!readOnly && hasMissingOffers && onInitializeScaffold && (
+        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span className="text-amber-700 dark:text-amber-300">
+            This draft is missing one or more required plan configurations or commercial pricing offers ({offers.length}/8 offers present).
+          </span>
+          <button
+            type="button"
+            disabled={busyAction}
+            onClick={() => void onInitializeScaffold()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+          >
+            <PlusCircle size={13} />
+            <span>Initialize Default Offers</span>
+          </button>
+        </div>
+      )}
+
       {/* Fixed Free Tier Card */}
       <div className="rounded-xl border border-border bg-bg-surface p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-bold text-text-primary">
               {freeCfg?.display_name || 'Free'} (free_user) — Governed Zero-Price Entry Tier
             </h3>
             <span className="px-2 py-0.5 rounded border border-border bg-bg-primary text-[11px] font-mono text-text-secondary">
-              FREE_ACCESS Locked
+              {freeOffer ? 'FREE_ACCESS Locked' : 'FREE_ACCESS Not Initialized'}
             </span>
           </div>
           <p className="text-xs text-text-secondary">
-            Zero price ({formatPmsMoney(0, version.currency_code)}), fixed 7-day evaluation validity (ENT-010 PT timezone), no online checkout required.
+            Zero price ({formatPmsMoney(0, version.currency_code)}), {liveFreeValidityDays ?? freeCfg?.validity_days ?? 7}-day evaluation validity (synced from EFME ENT-010 PT timezone), no online checkout required.
           </p>
         </div>
         <div className="text-right tabular-nums">
           <p className="text-lg font-bold text-text-primary">{formatPmsMoney(0, version.currency_code)}</p>
-          <p className="text-[11px] text-text-secondary">{freeCfg?.validity_days || 7} Days Fixed Validity</p>
+          <p className="text-[11px] text-text-secondary">{liveFreeValidityDays ?? freeCfg?.validity_days ?? 7} Days Validity (EFME ENT-010)</p>
         </div>
       </div>
 

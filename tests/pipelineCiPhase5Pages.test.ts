@@ -6,6 +6,11 @@ import {
   resolveAssessmentCiState,
   resolveRecordCiAttribution
 } from '../src/apps/revos/pipeline/components/ci/ciAttribution';
+import {
+  extractCiEvidenceHygieneAudit,
+  formatCiConfidenceLabel,
+  resolveCiProfileDimension
+} from '../src/apps/revos/pipeline/components/ci/ciStyles';
 
 const read = (relPath: string) =>
   fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
@@ -139,3 +144,80 @@ test('WP5 Downstream CI provenance keeps historical non-CI assessments visually 
   const tows = read('src/apps/revos/pipeline/components/TOWSStrategyCanvas.tsx');
   assert.ok(tows.includes('CiSourceAttributionChip'));
 });
+
+test('CI Competitor Profiles tab aligns with CI-P02 nested 10D profile & CI-P03 evidence hygiene audit contracts', () => {
+  // Confidence formatting must distinguish 1-5 scale from 0-1 decimals
+  assert.equal(formatCiConfidenceLabel(1), '1/5');
+  assert.equal(formatCiConfidenceLabel(3), '3/5');
+  assert.equal(formatCiConfidenceLabel(5), '5/5');
+  assert.equal(formatCiConfidenceLabel(0.75), '75%');
+  assert.equal(formatCiConfidenceLabel(null), null);
+
+  // Nested backend CI-P02 structure under profile_dimensions
+  const nestedProfile = {
+    competitor_overview: 'Established legacy vendor with strong incumbent ties.',
+    intelligence_completeness: 'Partial',
+    overall_confidence: 3,
+    profile_dimensions: {
+      company_positioning: {
+        summary: 'Strong enterprise brand presence.',
+        supported_findings: ['Active in Fortune 500 banking'],
+        evidence_references: ['ev-1'],
+        evidence_classification: 'Customer Confirmed',
+        confidence: 4,
+        information_gaps: ['Regional channel coverage']
+      }
+    }
+  };
+  const resolvedNested = resolveCiProfileDimension(nestedProfile, 'company_positioning');
+  assert.equal(resolvedNested.summary, 'Strong enterprise brand presence.');
+  assert.deepEqual(resolvedNested.supportedFindings, ['Active in Fortune 500 banking']);
+  assert.deepEqual(resolvedNested.evidenceReferences, ['ev-1']);
+  assert.equal(resolvedNested.evidenceClassification, 'Customer Confirmed');
+  assert.equal(resolvedNested.confidenceLabel, '4/5');
+  assert.deepEqual(resolvedNested.informationGaps, ['Regional channel coverage']);
+
+  // Legacy flat structure still supported
+  const legacyProfile = {
+    products_solutions: {
+      summary: 'Broad suite coverage.',
+      strengths: ['Integrated ERP'],
+      unknown_gaps: ['API latency'],
+      confidence: 0.8
+    }
+  };
+  const resolvedLegacy = resolveCiProfileDimension(legacyProfile, 'products_solutions');
+  assert.equal(resolvedLegacy.summary, 'Broad suite coverage.');
+  assert.deepEqual(resolvedLegacy.strengths, ['Integrated ERP']);
+  assert.deepEqual(resolvedLegacy.informationGaps, ['API latency']);
+  assert.equal(resolvedLegacy.confidenceLabel, '80%');
+
+  // Persisted CI-P03 evidence hygiene audit inside metadata.ai_hygiene_audit
+  assert.equal(extractCiEvidenceHygieneAudit({}), null);
+  const audit = extractCiEvidenceHygieneAudit({
+    ai_hygiene_audit: {
+      recommended_tier: 'E2',
+      credibility_assessment: 4,
+      contradiction_risk: 'Low — corroborated by procurement note.',
+      validation_next_step: 'Confirm renewal date directly with CFO.',
+      evaluated_at: '2026-12-30T01:00:00Z'
+    }
+  });
+  assert.ok(audit);
+  assert.equal(audit.recommended_tier, 'E2');
+  assert.equal(audit.credibility_assessment, 4);
+  assert.equal(audit.contradiction_risk, 'Low — corroborated by procurement note.');
+  assert.equal(audit.validation_next_step, 'Confirm renewal date directly with CFO.');
+
+  // Verify UI wiring in CiProfilesTab & CompetitiveIntelligenceSection
+  const profiles = read('src/apps/revos/pipeline/components/ci/CiProfilesTab.tsx');
+  assert.ok(profiles.includes('resolveCiProfileDimension'));
+  assert.ok(profiles.includes('extractCiEvidenceHygieneAudit'));
+  assert.ok(profiles.includes('Profile Synthesis Overview'));
+  assert.ok(profiles.includes('AI Evidence Hygiene Audit'));
+
+  const section = read('src/apps/revos/pipeline/components/ci/CompetitiveIntelligenceSection.tsx');
+  assert.ok(section.includes('evidenceEvaluation={evidenceEvaluation}'));
+  assert.ok(section.includes('ledger_hygiene_summary'));
+});
+

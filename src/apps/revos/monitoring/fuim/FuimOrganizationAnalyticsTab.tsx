@@ -100,6 +100,9 @@ interface FuimOrganizationAnalyticsTabProps {
   onRefresh: () => void;
 }
 
+const EMPTY_ORGANIZATIONS: FuimOrgUsageRow[] = [];
+const EMPTY_UNITS: FuimOrgUnitTreeRow[] = [];
+
 export const FuimOrganizationAnalyticsTab: React.FC<FuimOrganizationAnalyticsTabProps> = ({
   data,
   loading,
@@ -114,16 +117,28 @@ export const FuimOrganizationAnalyticsTab: React.FC<FuimOrganizationAnalyticsTab
   const [orgTypeFilter, setOrgTypeFilter] = useState<'all' | 'Enterprise' | 'Personal'>('all');
   const [sortBy, setSortBy] = useState<OrgSortKey>('total_events');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [expandedUnitIds, setExpandedUnitIds] = useState<Set<string>>(new Set());
+  const [expandedUnitIds, setExpandedUnitIds] = useState<Set<string>>(() => new Set());
 
-  const organizations = data?.organizations || [];
-  const units = data?.organizational_units || [];
+  const organizations = useMemo(
+    () => (Array.isArray(data?.organizations) ? data.organizations : EMPTY_ORGANIZATIONS),
+    [data?.organizations]
+  );
+  const units = useMemo(
+    () => (Array.isArray(data?.organizational_units) ? data.organizational_units : EMPTY_UNITS),
+    [data?.organizational_units]
+  );
 
   const split = useMemo(() => computeOrgTypeSplit(organizations), [organizations]);
   const unitTree = useMemo(() => buildOrgUnitHierarchyTree(units), [units]);
 
   useEffect(() => {
-    setExpandedUnitIds(new Set(units.filter((u) => u.depth_from_root <= 1).map((u) => u.unit_id)));
+    const nextIds = units.filter((u) => u.depth_from_root <= 1).map((u) => u.unit_id);
+    setExpandedUnitIds((prev) => {
+      if (prev.size === nextIds.length && nextIds.every((id) => prev.has(id))) {
+        return prev;
+      }
+      return new Set(nextIds);
+    });
   }, [units]);
 
   const filteredOrgs = useMemo(() => {

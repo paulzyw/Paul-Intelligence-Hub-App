@@ -17,12 +17,14 @@ import {
   createPricingVersionBackend,
   deleteDraftVersionBackend,
   getPmsAdminDataBackend,
+  initializeDraftScaffoldBackend,
   invalidatePublicCacheBackend,
   mutatePricingConfigBackend,
   publishPricingVersionBackend,
   reconcilePmsSourceDataBackend,
   restoreVersionAsDraftBackend,
   revertVersionToDraftBackend,
+  syncMissingCatalogPresentationsBackend,
   updateGovernanceSettingsBackend,
   validatePricingVersionBackend,
   withdrawPricingPublicationBackend,
@@ -171,6 +173,15 @@ export const PricingManagementWorkspace: React.FC<PricingManagementWorkspaceProp
   const canConfigureGov = hasPerm('pms.manage_settings');
 
   const revisionGuard = version?.revision_number;
+  const liveFreeEnt = data.live_efme.entitlements.find((e) => e.id === 'ENT-010');
+  const rawLiveFreeDays = liveFreeEnt?.role_values?.free_user?.value_numeric;
+  const liveFreeValidityDays =
+    rawLiveFreeDays !== null &&
+    rawLiveFreeDays !== undefined &&
+    Number.isFinite(Number(rawLiveFreeDays)) &&
+    Number(rawLiveFreeDays) >= 1
+      ? Math.round(Number(rawLiveFreeDays))
+      : null;
 
   return (
     <>
@@ -423,6 +434,14 @@ export const PricingManagementWorkspace: React.FC<PricingManagementWorkspaceProp
           isEditable={isEditable}
           canEdit={canEditOffers}
           busyAction={busyAction}
+          liveFreeValidityDays={liveFreeValidityDays}
+          onInitializeScaffold={() =>
+            runAction(async () => {
+              const res = await initializeDraftScaffoldBackend(version.id);
+              const s = res.scaffold_summary;
+              return `Initialized ${s.added_plan_configs} plan(s), ${s.added_offers} offer(s), and ${s.added_feature_ids.length} feature row(s).`;
+            })
+          }
           onSaveOffer={(offerId, patch) =>
             runAction(async () => {
               await mutatePricingConfigBackend({
@@ -489,6 +508,7 @@ export const PricingManagementWorkspace: React.FC<PricingManagementWorkspaceProp
           canEditCopy={canEditCopy}
           canManageFaqs={canManageFaqs}
           busyAction={busyAction}
+          liveFreeValidityDays={liveFreeValidityDays}
           onSavePlanConfig={(id, patch) =>
             runAction(async () => {
               await mutatePricingConfigBackend({
@@ -546,6 +566,19 @@ export const PricingManagementWorkspace: React.FC<PricingManagementWorkspaceProp
               const rep = await reconcilePmsSourceDataBackend(version.id, scope);
               setLastReconcileReport(rep);
               return `Source reconciliation (${scope}) completed with status ${rep.reconciliation_status}.`;
+            })
+          }
+          onSyncMissingCatalog={() =>
+            runAction(async () => {
+              const res = await syncMissingCatalogPresentationsBackend(version.id);
+              if (canReconcile) {
+                const rep = await reconcilePmsSourceDataBackend(version.id, 'ALL');
+                setLastReconcileReport(rep);
+              } else {
+                setLastReconcileReport(null);
+              }
+              const s = res.sync_summary;
+              return `Synced ${s.added_feature_ids.length} missing feature(s) and ${s.added_entitlement_ids.length} entitlement(s).`;
             })
           }
           onUpdateFeaturePresentation={(id, payloadData) =>

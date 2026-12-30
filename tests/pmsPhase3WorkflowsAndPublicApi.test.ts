@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import {
   handlePmsAdminRequest,
   handlePublicPricingRequest,
@@ -575,3 +577,69 @@ test("Validation blocks broken commercial invariants and invalid public query in
   );
   assert.equal(badCur.status, 400);
 });
+
+test("Dynamic EFME updates (ENT-010 validity 7->21d, quotas, and feature matrix toggles) reconcile & validate cleanly", async () => {
+  invalidatePublicPricingCache();
+  const { client, tables } = createPhase3Supabase();
+
+  // 1. Admin updates ENT-010 free_user valid_period from 7 -> 21 days in Entitlement Management
+  const ent10Row = tables.role_entitlement_matrix.find(
+    (r) => r.role === "free_user" && r.entitlement_id === "ENT-010"
+  );
+  assert.ok(ent10Row);
+  ent10Row.period_mode = "fixed_days";
+  ent10Row.period_days = 21;
+  ent10Row.period_label = "21 Days";
+
+  // 2. Admin also updates a quantitative entitlement (ENT-001) and toggles a feature in Dynamic Feature Matrix
+  const ent01Row = tables.role_entitlement_matrix.find(
+    (r) => r.role === "paid_user" && r.entitlement_id === "ENT-001"
+  );
+  if (ent01Row) ent01Row.numeric_value = 750;
+  const featToggleRow = tables.role_feature_matrix.find(
+    (r) => r.role === "paid_user" && r.feature_id === "PIPE-001"
+  );
+  if (featToggleRow) featToggleRow.is_enabled = !featToggleRow.is_enabled;
+
+  // 3. Reconcile All Sources auto-syncs editable draft validity_days to 21 and returns RECONCILED with zero errors
+  const recRes = await postAdmin(client, "reconcile-pms-source-data", {
+    pricing_version_id: "ver-1",
+    source_scope: "ALL"
+  });
+  assert.equal(recRes.status, 200);
+  const recJson: any = await recRes.json();
+  assert.equal(recJson.data.reconciliation_status, "RECONCILED");
+  assert.equal(recJson.data.error_count, 0);
+  assert.equal(recJson.data.findings.some((f: any) => f.code === "PMS-REC-EFME-005"), false);
+  const freeCfg = tables.pms_plan_version_configs.find((p) => p.plan_id === "plan-free");
+  assert.equal(freeCfg.validity_days, 21);
+
+  // 4. Validate Draft passes with synced 21-day Free validity
+  const valRes = await postAdmin(client, "validate-pricing-version", {
+    pricing_version_id: "ver-1"
+  });
+  assert.equal(valRes.status, 200);
+  const valJson: any = await valRes.json();
+  assert.equal(valJson.data.validation_status, "PASSED");
+  assert.equal(valJson.data.summary.errors, 0);
+
+  // 5. Invalid ENT-010 (0 days) still triggers ERROR PMS-REC-EFME-005
+  ent10Row.period_days = 0;
+  const badRecRes = await postAdmin(client, "reconcile-pms-source-data", {
+    pricing_version_id: "ver-1",
+    source_scope: "EFME"
+  });
+  const badRecJson: any = await badRecRes.json();
+  assert.equal(badRecJson.data.reconciliation_status, "DISCREPANCIES");
+  assert.ok(badRecJson.data.findings.some((f: any) => f.code === "PMS-REC-EFME-005" && f.severity === "ERROR"));
+
+  // 6. Verify dynamic DB migration replaces hardcoded 7-day check
+  const migSql = fs.readFileSync(
+    path.resolve(process.cwd(), "supabase/migrations/20270110_pms_dynamic_efme_validity_sync.sql"),
+    "utf8"
+  );
+  assert.ok(migSql.includes("role_entitlement_matrix"));
+  assert.ok(migSql.includes("ENT-010"));
+  assert.ok(migSql.includes("v_efme_free_days"));
+});
+

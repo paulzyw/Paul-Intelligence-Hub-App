@@ -22,10 +22,20 @@ import {
   CiValidationStatus
 } from '../../../types/pipeline';
 import {
+  extractCiEvidenceHygieneAudit,
+  formatCiConfidenceLabel,
   formatCiDate,
   getReviewStatusBadgeClass,
-  getValidationBadgeClass
+  getValidationBadgeClass,
+  resolveCiProfileDimension
 } from './ciStyles';
+
+export interface CiEvidenceEvaluationSummary {
+  ledger_hygiene_summary?: string;
+  missing_evidence_priorities?: string[];
+  ledger_gaps?: string[];
+  evaluated_count?: number;
+}
 
 export interface CiProfilesTabProps {
   competitors: CiCompetitorRecord[];
@@ -35,6 +45,10 @@ export interface CiProfilesTabProps {
   onSelectCompetitor: (id: string) => void;
   canEdit: boolean;
   busyAction: string | null;
+  syncFeedback?: string | null;
+  evidenceEvaluation?: CiEvidenceEvaluationSummary | null;
+  onDismissFeedback?: () => void;
+  onDismissEvaluation?: () => void;
   onSynthesizeProfile: (competitorId: string) => Promise<void>;
   onApproveCompetitor: (competitorId: string) => Promise<void>;
   onSaveEvidence: (input: CiEvidenceInput) => Promise<void>;
@@ -65,6 +79,10 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
   onSelectCompetitor,
   canEdit,
   busyAction,
+  syncFeedback,
+  evidenceEvaluation,
+  onDismissFeedback,
+  onDismissEvaluation,
   onSynthesizeProfile,
   onApproveCompetitor,
   onSaveEvidence,
@@ -90,6 +108,38 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
       (ev) => !ev.competitor_id || ev.competitor_id === activeCompetitor.id
     );
   }, [evidence, filterAllEvidence, activeCompetitor]);
+
+  const profileMeta = useMemo(() => {
+    const dp = activeCompetitor?.dimensions_profile;
+    if (!dp || typeof dp !== 'object') return null;
+    const toList = (val: unknown) =>
+      Array.isArray(val)
+        ? val.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        : [];
+    const overview = typeof dp.competitor_overview === 'string' ? dp.competitor_overview.trim() : '';
+    const completeness =
+      typeof dp.intelligence_completeness === 'string' && dp.intelligence_completeness.trim()
+        ? dp.intelligence_completeness.trim()
+        : null;
+    const overallConfidence = formatCiConfidenceLabel(
+      typeof dp.overall_confidence === 'number' ? dp.overall_confidence : null
+    );
+    const strengths = toList(dp.supported_strengths);
+    const vulnerabilities = toList(dp.supported_vulnerabilities);
+    const gaps = toList(dp.information_gaps);
+    const questions = toList(dp.recommended_validation_questions);
+    const hasAny =
+      Boolean(overview) ||
+      Boolean(completeness) ||
+      Boolean(overallConfidence) ||
+      strengths.length > 0 ||
+      vulnerabilities.length > 0 ||
+      gaps.length > 0 ||
+      questions.length > 0;
+    return hasAny
+      ? { overview, completeness, overallConfidence, strengths, vulnerabilities, gaps, questions }
+      : null;
+  }, [activeCompetitor]);
 
   const handleOpenEvidenceForm = () => {
     setEvidenceForm(createEmptyEvidence(activeCompetitor?.id || null));
@@ -184,22 +234,100 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
         )}
       </div>
 
+      {syncFeedback && (
+        <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-start justify-between gap-3 text-xs text-emerald-500">
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{syncFeedback}</span>
+          </div>
+          {onDismissFeedback && (
+            <button
+              type="button"
+              onClick={onDismissFeedback}
+              aria-label="Dismiss status message"
+              className="hover:opacity-80 cursor-pointer shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Synthesized Profile Overview */}
+      {activeCompetitor && profileMeta && (
+        <div className="p-3.5 rounded-xl bg-bg-primary border border-border space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-xs font-bold text-text-primary">Profile Synthesis Overview</h4>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-secondary tabular-nums">
+              {profileMeta.completeness && (
+                <span>
+                  Completeness:{' '}
+                  <strong className="text-text-primary">{profileMeta.completeness}</strong>
+                </span>
+              )}
+              {profileMeta.overallConfidence && (
+                <span>
+                  Confidence:{' '}
+                  <strong className="text-text-primary">{profileMeta.overallConfidence}</strong>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {profileMeta.overview && (
+            <p className="text-xs text-text-primary leading-relaxed">{profileMeta.overview}</p>
+          )}
+
+          {(profileMeta.strengths.length > 0 || profileMeta.vulnerabilities.length > 0) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+              {profileMeta.strengths.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-semibold text-emerald-500">Supported Strengths</div>
+                  <ul className="list-disc pl-4 space-y-0.5 text-text-secondary">
+                    {profileMeta.strengths.map((s, idx) => (
+                      <li key={idx}>{s}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {profileMeta.vulnerabilities.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-semibold text-rose-500">Supported Vulnerabilities</div>
+                  <ul className="list-disc pl-4 space-y-0.5 text-text-secondary">
+                    {profileMeta.vulnerabilities.map((v, idx) => (
+                      <li key={idx}>{v}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {profileMeta.gaps.length > 0 && (
+            <div className="text-[11px] text-amber-500">
+              <span className="font-semibold">Key Information Gaps: </span>
+              {profileMeta.gaps.join('; ')}
+            </div>
+          )}
+
+          {profileMeta.questions.length > 0 && (
+            <div className="text-[11px] text-text-secondary">
+              <span className="font-semibold text-text-primary">Recommended Validation Questions: </span>
+              {profileMeta.questions.join(' · ')}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 10-Dimension Profile Grid inside .custom-scrollbar-vertical */}
       {activeCompetitor && (
         <div className="max-h-[460px] overflow-y-auto custom-scrollbar-vertical pr-1.5">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {CI_COMPETITOR_PROFILE_DIMENSIONS.map((dim) => {
-              const raw = activeCompetitor.dimensions_profile?.[dim.key];
-              const entry = raw && typeof raw === 'object' ? raw : null;
-              const summaryText =
-                typeof raw === 'string'
-                  ? raw
-                  : typeof entry?.summary === 'string'
-                    ? entry.summary
-                    : '';
-              const strengths = Array.isArray(entry?.strengths) ? entry.strengths : [];
-              const weaknesses = Array.isArray(entry?.weaknesses) ? entry.weaknesses : [];
-              const gaps = Array.isArray(entry?.unknown_gaps) ? entry.unknown_gaps : [];
+              const resolved = resolveCiProfileDimension(
+                activeCompetitor.dimensions_profile,
+                dim.key
+              );
 
               return (
                 <div
@@ -211,37 +339,54 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
                       <h4 className="text-xs font-semibold text-text-primary">{dim.label}</h4>
                       <p className="text-[11px] text-text-secondary">{dim.focus}</p>
                     </div>
-                    {typeof entry?.confidence === 'number' && (
+                    {resolved.confidenceLabel && (
                       <span className="text-[11px] text-text-secondary tabular-nums shrink-0">
-                        {Math.round(entry.confidence * (entry.confidence <= 1 ? 100 : 1))}%
+                        Conf. {resolved.confidenceLabel}
                       </span>
                     )}
                   </div>
 
-                  {summaryText ? (
-                    <p className="text-xs text-text-primary leading-relaxed">{summaryText}</p>
+                  {resolved.summary ? (
+                    <p className="text-xs text-text-primary leading-relaxed">{resolved.summary}</p>
                   ) : (
                     <p className="text-[11px] text-text-secondary italic">
                       Not yet synthesized. Add evidence below or click Synthesize 10D Profile.
                     </p>
                   )}
 
-                  {strengths.length > 0 && (
+                  {resolved.supportedFindings.length > 0 && (
+                    <div className="text-[11px] text-text-secondary">
+                      <span className="font-semibold text-text-primary">Findings: </span>
+                      {resolved.supportedFindings.join('; ')}
+                    </div>
+                  )}
+                  {resolved.strengths.length > 0 && (
                     <div className="text-[11px] text-text-secondary">
                       <span className="font-semibold text-emerald-500">Strengths: </span>
-                      {strengths.join('; ')}
+                      {resolved.strengths.join('; ')}
                     </div>
                   )}
-                  {weaknesses.length > 0 && (
+                  {resolved.weaknesses.length > 0 && (
                     <div className="text-[11px] text-text-secondary">
                       <span className="font-semibold text-rose-500">Weaknesses: </span>
-                      {weaknesses.join('; ')}
+                      {resolved.weaknesses.join('; ')}
                     </div>
                   )}
-                  {gaps.length > 0 && (
+                  {resolved.informationGaps.length > 0 && (
                     <div className="text-[11px] text-amber-500">
-                      <span className="font-semibold">Unknown: </span>
-                      {gaps.join('; ')}
+                      <span className="font-semibold">Unknown / Gaps: </span>
+                      {resolved.informationGaps.join('; ')}
+                    </div>
+                  )}
+                  {(resolved.evidenceClassification || resolved.evidenceReferences.length > 0) && (
+                    <div className="text-[10px] text-text-secondary tabular-nums pt-0.5">
+                      {resolved.evidenceClassification || ''}
+                      {resolved.evidenceClassification && resolved.evidenceReferences.length > 0
+                        ? ' · '
+                        : ''}
+                      {resolved.evidenceReferences.length > 0
+                        ? `${resolved.evidenceReferences.length} linked evidence ref(s)`
+                        : ''}
                     </div>
                   )}
                 </div>
@@ -303,6 +448,61 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
             )}
           </div>
         </div>
+
+        {evidenceEvaluation &&
+          (evidenceEvaluation.ledger_hygiene_summary ||
+            (evidenceEvaluation.missing_evidence_priorities?.length ?? 0) > 0 ||
+            (evidenceEvaluation.ledger_gaps?.length ?? 0) > 0) && (
+            <div className="p-3.5 rounded-xl bg-bg-primary border border-accent/40 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-text-primary">
+                    AI Evidence Hygiene Audit
+                    {typeof evidenceEvaluation.evaluated_count === 'number' &&
+                    evidenceEvaluation.evaluated_count > 0
+                      ? ` (${evidenceEvaluation.evaluated_count} evaluated)`
+                      : ''}
+                  </h4>
+                  <p className="text-[11px] text-text-secondary">
+                    Advisory review only — your manually set tier, credibility, and validation status are never overwritten.
+                  </p>
+                </div>
+                {onDismissEvaluation && (
+                  <button
+                    type="button"
+                    onClick={onDismissEvaluation}
+                    aria-label="Dismiss evidence audit summary"
+                    className="text-text-secondary hover:text-text-primary cursor-pointer shrink-0"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {evidenceEvaluation.ledger_hygiene_summary && (
+                <p className="text-xs text-text-primary leading-relaxed">
+                  {evidenceEvaluation.ledger_hygiene_summary}
+                </p>
+              )}
+
+              {(evidenceEvaluation.missing_evidence_priorities?.length ?? 0) > 0 && (
+                <div className="text-[11px] text-amber-500 space-y-1">
+                  <div className="font-semibold">Missing Evidence Priorities</div>
+                  <ul className="list-disc pl-4 space-y-0.5 text-text-secondary">
+                    {evidenceEvaluation.missing_evidence_priorities!.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {(evidenceEvaluation.ledger_gaps?.length ?? 0) > 0 && (
+                <div className="text-[11px] text-text-secondary">
+                  {evidenceEvaluation.ledger_gaps!.join(' ')}
+                </div>
+              )}
+            </div>
+          )}
 
         {evidenceFormOpen && canEdit && (
           <form
@@ -488,59 +688,96 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
           </div>
         ) : (
           <div className="max-h-[340px] overflow-y-auto custom-scrollbar-vertical pr-1.5 space-y-2">
-            {scopedEvidence.map((ev) => (
-              <div
-                key={ev.id}
-                className="p-3 rounded-xl bg-bg-primary border border-border flex items-start justify-between gap-3"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="px-1.5 py-0.5 rounded border border-accent/40 bg-accent/10 font-mono text-[10px] font-bold text-accent">
-                      {ev.evidence_tier}
-                    </span>
-                    <span className="font-semibold text-text-primary">{ev.title}</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${getValidationBadgeClass(
-                        ev.validation_status
+            {scopedEvidence.map((ev) => {
+              const audit = extractCiEvidenceHygieneAudit(ev.metadata);
+              return (
+                <div
+                  key={ev.id}
+                  className="p-3 rounded-xl bg-bg-primary border border-border flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1.5 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="px-1.5 py-0.5 rounded border border-accent/40 bg-accent/10 font-mono text-[10px] font-bold text-accent">
+                        {ev.evidence_tier}
+                      </span>
+                      <span className="font-semibold text-text-primary">{ev.title}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${getValidationBadgeClass(
+                          ev.validation_status
+                        )}`}
+                      >
+                        {ev.validation_status}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!canEdit || Boolean(busyAction)}
+                        onClick={() => void onToggleCustomerConfirmed(ev)}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default ${
+                          ev.customer_confirmed
+                            ? 'bg-emerald-500/12 text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/20'
+                            : 'bg-bg-surface text-text-secondary border-border hover:border-accent/40'
+                        }`}
+                      >
+                        {ev.customer_confirmed ? 'Customer Confirmed' : 'Mark Confirmed'}
+                      </button>
+                    </div>
+                    <p className="text-xs text-text-secondary leading-relaxed">{ev.excerpt}</p>
+                    <div className="text-[11px] text-text-secondary tabular-nums">
+                      {ev.source_type}
+                      {ev.source_reference ? ` · ${ev.source_reference}` : ''}
+                      {` · Credibility ${ev.credibility_rating}/5 · ${ev.provenance_type} · ${formatCiDate(
+                        ev.evidence_date || ev.updated_at
                       )}`}
-                    >
-                      {ev.validation_status}
-                    </span>
+                    </div>
+                    {audit && (
+                      <div className="mt-1.5 p-2 rounded-lg bg-bg-surface border border-border/80 space-y-1 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-2 text-text-secondary tabular-nums">
+                          <span className="font-semibold text-accent">AI Hygiene Audit</span>
+                          {audit.recommended_tier && (
+                            <span>
+                              Suggested Tier:{' '}
+                              <strong className="text-text-primary">{audit.recommended_tier}</strong>
+                            </span>
+                          )}
+                          {audit.credibility_assessment !== null && (
+                            <span>
+                              Credibility:{' '}
+                              <strong className="text-text-primary">
+                                {audit.credibility_assessment}/5
+                              </strong>
+                            </span>
+                          )}
+                          {audit.evaluated_at && <span>{formatCiDate(audit.evaluated_at)}</span>}
+                        </div>
+                        {audit.contradiction_risk && (
+                          <div className="text-amber-500">
+                            <span className="font-semibold">Contradiction Risk: </span>
+                            {audit.contradiction_risk}
+                          </div>
+                        )}
+                        {audit.validation_next_step && (
+                          <div className="text-text-secondary">
+                            <span className="font-semibold text-text-primary">Next Step: </span>
+                            {audit.validation_next_step}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {canEdit && (
                     <button
                       type="button"
-                      disabled={!canEdit || Boolean(busyAction)}
-                      onClick={() => void onToggleCustomerConfirmed(ev)}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-default ${
-                        ev.customer_confirmed
-                          ? 'bg-emerald-500/12 text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/20'
-                          : 'bg-bg-surface text-text-secondary border-border hover:border-accent/40'
-                      }`}
+                      disabled={Boolean(busyAction)}
+                      onClick={() => onDeleteEvidence(ev.id)}
+                      aria-label={`Delete evidence ${ev.title}`}
+                      className="p-1 rounded hover:bg-bg-surface text-text-secondary hover:text-rose-500 shrink-0 cursor-pointer"
                     >
-                      {ev.customer_confirmed ? 'Customer Confirmed' : 'Mark Confirmed'}
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
-                  </div>
-                  <p className="text-xs text-text-secondary leading-relaxed">{ev.excerpt}</p>
-                  <div className="text-[11px] text-text-secondary tabular-nums">
-                    {ev.source_type}
-                    {ev.source_reference ? ` · ${ev.source_reference}` : ''}
-                    {` · Credibility ${ev.credibility_rating}/5 · ${ev.provenance_type} · ${formatCiDate(
-                      ev.evidence_date || ev.updated_at
-                    )}`}
-                  </div>
+                  )}
                 </div>
-                {canEdit && (
-                  <button
-                    type="button"
-                    disabled={Boolean(busyAction)}
-                    onClick={() => onDeleteEvidence(ev.id)}
-                    aria-label={`Delete evidence ${ev.title}`}
-                    className="p-1 rounded hover:bg-bg-surface text-text-secondary hover:text-rose-500 shrink-0 cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

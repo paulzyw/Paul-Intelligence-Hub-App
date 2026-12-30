@@ -274,24 +274,44 @@ export const executeSourceReconciliation = async (
         }
       }
 
-      // Verify Free 7-day validity against EFME ENT-010
+      // Reconcile Free plan validity dynamically against live EFME ENT-010 (free_user)
       const entValidity = entById.get("ENT-010");
-      const freePlan = bundle.plan_configs.find((pc: any) => pc.display_order === 1 || pc.validity_days === 7 || pc.cta_route === "/auth?mode=signup");
+      const freePlan = bundle.plan_configs.find(
+        (pc: any) => pc.display_order === 1 || pc.cta_route === "/auth?mode=signup"
+      );
       const liveFreeValidity = entValidity?.role_values?.free_user?.value_numeric;
       checkedCount++;
-      if (liveFreeValidity !== null && liveFreeValidity !== undefined && Number(liveFreeValidity) !== 7) {
-        efmeStatus = "MISMATCH";
-        findings.push({
-          code: "PMS-REC-EFME-005",
-          source_system: "EFME",
-          severity: "ERROR",
-          status: "DIFFERENCE",
-          entity_type: "ENT-010",
-          entity_id: "free_user",
-          pms_value: freePlan?.validity_days ?? 7,
-          source_value: liveFreeValidity,
-          message: `EFME valid_period for free_user (${liveFreeValidity}) contradicts confirmed 7-day product validity policy.`
-        });
+      if (liveFreeValidity !== null && liveFreeValidity !== undefined) {
+        const parsedLiveDays = Number(liveFreeValidity);
+        if (!Number.isFinite(parsedLiveDays) || parsedLiveDays < 1) {
+          efmeStatus = "MISMATCH";
+          findings.push({
+            code: "PMS-REC-EFME-005",
+            source_system: "EFME",
+            severity: "ERROR",
+            status: "DIFFERENCE",
+            entity_type: "ENT-010",
+            entity_id: "free_user",
+            pms_value: freePlan?.validity_days ?? null,
+            source_value: liveFreeValidity,
+            message: `EFME valid_period for free_user (${liveFreeValidity}) must be a positive number of days.`
+          });
+        } else if (
+          freePlan &&
+          Number(freePlan.validity_days) !== Math.round(parsedLiveDays)
+        ) {
+          findings.push({
+            code: "PMS-REC-EFME-005-SYNC",
+            source_system: "EFME",
+            severity: "INFO",
+            status: "DIFFERENCE",
+            entity_type: "ENT-010",
+            entity_id: "free_user",
+            pms_value: freePlan.validity_days ?? null,
+            source_value: Math.round(parsedLiveDays),
+            message: `Free plan validity_days (${freePlan.validity_days ?? "null"}) differs from live EFME ENT-010 (${Math.round(parsedLiveDays)} days). Editable drafts sync automatically on reconciliation.`
+          });
+        }
       }
 
       // Verify all 4 EFME roles have coherent matrix entries
@@ -437,6 +457,47 @@ export const reconcilePmsSourceData = async (
     sourceScope: rawScope as ReconciliationSourceScope,
     hideInternalRateLimits: auth.governanceSettings.hide_internal_rate_limits
   });
+
+  // Auto-synchronize editable draft Free plan validity_days when live EFME ENT-010 updated
+  if (MUTABLE_RECON_STATUSES.has(String(bundle.version.status)) && report.live_efme) {
+    const liveFreeEnt = report.live_efme.entitlements.find((e) => e.id === "ENT-010");
+    const rawLiveFreeDays = liveFreeEnt?.role_values?.free_user?.value_numeric;
+    const syncedFreeDays =
+      rawLiveFreeDays !== null && rawLiveFreeDays !== undefined && Number.isFinite(Number(rawLiveFreeDays))
+        ? Math.round(Number(rawLiveFreeDays))
+        : null;
+
+    if (syncedFreeDays !== null && syncedFreeDays >= 1) {
+      const { data: freePlanMeta } = await adminSupabase
+        .from("pms_account_plans")
+        .select("id")
+        .eq("plan_code", "FREE")
+        .maybeSingle();
+
+      const freeCfg = freePlanMeta?.id
+        ? bundle.plan_configs.find((pc: any) => String(pc.plan_id) === String(freePlanMeta.id))
+        : bundle.plan_configs.find(
+            (pc: any) => pc.display_order === 1 || pc.cta_route === "/auth?mode=signup"
+          );
+
+      if (freeCfg?.id && Number(freeCfg.validity_days) !== syncedFreeDays) {
+        const { error: syncErr } = await adminSupabase
+          .from("pms_plan_version_configs")
+          .update({ validity_days: syncedFreeDays })
+          .eq("id", freeCfg.id)
+          .eq("pricing_version_id", versionId);
+
+        if (!syncErr) {
+          const syncFinding = report.findings.find((f) => f.code === "PMS-REC-EFME-005-SYNC");
+          if (syncFinding) {
+            syncFinding.status = "MATCH";
+            syncFinding.pms_value = syncedFreeDays;
+            syncFinding.message = `Free plan validity_days synchronized with live EFME ENT-010 (${syncedFreeDays} days).`;
+          }
+        }
+      }
+    }
+  }
 
   // Persist log record cleanly without ever mutating published commercial values
   await adminSupabase.from("pms_pricing_reconciliation_logs").insert({

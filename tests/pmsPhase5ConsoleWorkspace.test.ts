@@ -56,3 +56,31 @@ test('Phase 5: PricingManagementWorkspace permission checks match backend canoni
     assert.ok(backendPerms.has(key), `Workspace checked unknown PMS permission key "${key}"`);
   }
 });
+
+test('Phase 5: draft delete audit guard, PIPE-007 backfill migration, scaffold UI & primary scrollbar', () => {
+  const migrationSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'supabase/migrations/20270109_fix_pms_draft_delete_and_pipe007_sync.sql'),
+    'utf8'
+  );
+  assert.ok(migrationSrc.includes('OLD.pricing_version_id IS NOT NULL'));
+  assert.ok(migrationSrc.includes('NEW.pricing_version_id IS NULL'));
+  assert.ok(migrationSrc.includes('NOT EXISTS'));
+  assert.ok(migrationSrc.includes("TG_OP = 'UPDATE'"));
+  assert.ok(migrationSrc.includes("WHERE status IN ('DRAFT', 'VALIDATED')"));
+  assert.ok(migrationSrc.includes("WHERE id = 'PIPE-007'"));
+
+  const efmePanelSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/components/pms/PmsEfmeReconciliationPreviewPanel.tsx'),
+    'utf8'
+  );
+  assert.ok(efmePanelSrc.includes('custom-scrollbar-vertical'));
+  assert.ok(efmePanelSrc.includes('custom-scrollbar-horizontal-neutral'));
+  assert.ok(efmePanelSrc.includes('Sync Missing Features'));
+
+  const offersPanelSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/apps/revos/components/pms/PmsOffersMonetaryPanel.tsx'),
+    'utf8'
+  );
+  assert.ok(offersPanelSrc.includes('Initialize Default Offers'));
+});
+

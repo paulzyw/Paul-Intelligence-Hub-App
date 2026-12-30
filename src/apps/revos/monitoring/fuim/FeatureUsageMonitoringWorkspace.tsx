@@ -175,7 +175,10 @@ export const FeatureUsageMonitoringWorkspace: React.FC = () => {
     setOverviewLoading(true);
     setBannerError(null);
     try {
-      const res = await getFuimOverviewBackend(getCommonParams());
+      const res = await getFuimOverviewBackend({
+        ...getCommonParams(),
+        ...(filterState.featureId ? { feature_id: filterState.featureId } : {})
+      });
       setOverviewData(res);
       setLastRefreshedIso(new Date().toISOString());
     } catch (err: any) {
@@ -183,7 +186,7 @@ export const FeatureUsageMonitoringWorkspace: React.FC = () => {
     } finally {
       setOverviewLoading(false);
     }
-  }, [getCommonParams]);
+  }, [getCommonParams, filterState.featureId]);
 
   const loadFeatureAnalytics = useCallback(async () => {
     setFeatureLoading(true);

@@ -18,6 +18,7 @@ interface PmsCopyBenefitsContentPanelProps {
   canEditCopy: boolean;
   canManageFaqs: boolean;
   busyAction: boolean;
+  liveFreeValidityDays?: number | null;
   onSavePlanConfig: (planConfigId: string, data: Record<string, any>) => Promise<void>;
   onSaveBenefit: (
     operation: 'CREATE' | 'UPDATE' | 'DELETE',
@@ -72,6 +73,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
   canEditCopy,
   canManageFaqs,
   busyAction,
+  liveFreeValidityDays,
   onSavePlanConfig,
   onSaveBenefit,
   onSavePageContent
@@ -170,7 +172,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
               Public Plan Titles, Badges, Descriptions & CTA Routing
             </h3>
             <p className="text-xs text-text-secondary">
-              Free maps to Free (7-day fixed validity); Paid maps to Professional; Super Paid maps to Elite; Enterprise routes offline to Contact Sales. Leave Paid/Elite CTA routes blank until Paddle checkout is added.
+              Free maps to Free (validity synced from EFME ENT-010: {liveFreeValidityDays ?? 7}-day); Paid maps to Professional; Super Paid maps to Elite; Enterprise routes offline to Contact Sales. Leave Paid/Elite CTA routes blank until Paddle checkout is added.
             </p>
           </div>
         </div>
@@ -206,7 +208,11 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                           long_description: draft.long_description.trim() || null,
                           target_customer_description: draft.target_customer_description.trim() || null,
                           value_proposition: draft.value_proposition.trim() || null,
-                          validity_days: isFree ? 7 : draft.validity_days.trim() ? Number(draft.validity_days) : null,
+                          validity_days: isFree
+                            ? (liveFreeValidityDays ?? cfg.validity_days ?? 7)
+                            : draft.validity_days.trim()
+                              ? Number(draft.validity_days)
+                              : null,
                           cta_label: draft.cta_label.trim(),
                           cta_route: draft.cta_route.trim(),
                           is_visible: draft.is_visible
@@ -345,7 +351,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                   </label>
                   {isFree && (
                     <span className="text-[11px] font-mono text-text-secondary">
-                      Validity locked to 7 days (ENT-010)
+                      Validity synced to {liveFreeValidityDays ?? cfg.validity_days ?? 7} days (EFME ENT-010)
                     </span>
                   )}
                 </div>

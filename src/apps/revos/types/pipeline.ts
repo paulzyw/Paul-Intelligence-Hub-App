@@ -1360,11 +1360,44 @@ export const CI_COMPETITOR_PROFILE_DIMENSIONS: Array<{
 
 export interface CiDimensionProfileEntry {
   summary?: string;
+  supported_findings?: string[];
+  evidence_references?: string[];
+  evidence_classification?: string;
+  information_gaps?: string[];
+  user_locked?: boolean;
   strengths?: string[];
   weaknesses?: string[];
   evidence_ids?: string[];
-  confidence?: number;
+  confidence?: number | null;
   unknown_gaps?: string[];
+  [key: string]: unknown;
+}
+
+export interface CiSynthesizedDimensionsProfile {
+  competitor_overview?: string;
+  profile_dimensions?: Partial<
+    Record<CiCompetitorProfileDimensionKey, CiDimensionProfileEntry>
+  > &
+    Record<string, unknown>;
+  supported_strengths?: string[];
+  supported_vulnerabilities?: string[];
+  intelligence_completeness?: string;
+  information_gaps?: string[];
+  recommended_validation_questions?: string[];
+  evidence_references?: string[];
+  overall_confidence?: number | null;
+  [key: string]: unknown;
+}
+
+export interface CiEvidenceHygieneAudit {
+  evidence_id?: string;
+  recommended_tier?: CiEvidenceTier | string;
+  credibility_assessment?: number | null;
+  contradiction_risk?: string;
+  validation_next_step?: string;
+  prompt_version?: string | null;
+  model_used?: string | null;
+  evaluated_at?: string | null;
   [key: string]: unknown;
 }
 
@@ -1394,7 +1427,8 @@ export interface CiCompetitorRecord {
   staleness_status: CiStalenessStatus;
   ai_generation_status: CiAiGenerationStatus;
   stale_reasons?: string[];
-  dimensions_profile?: Partial<Record<CiCompetitorProfileDimensionKey, CiDimensionProfileEntry>> &
+  dimensions_profile?: CiSynthesizedDimensionsProfile &
+    Partial<Record<CiCompetitorProfileDimensionKey, CiDimensionProfileEntry>> &
     Record<string, unknown>;
   notes?: string | null;
   source_metadata?: Record<string, unknown>;
@@ -1802,8 +1836,9 @@ export interface CiSynthesizeProfileResponse extends CiBaseResponse {
 
 export interface CiEvaluateEvidenceResponse extends CiBaseResponse {
   ledger_hygiene_summary?: string;
-  evidence_assessments?: Array<Record<string, unknown>>;
+  evidence_assessments?: CiEvidenceHygieneAudit[];
   missing_evidence_priorities?: string[];
+  ledger_gaps?: string[];
   evidence: CiEvidenceRecord[];
   evidence_summary: CiEvidenceSummary;
   prompt_version?: string | null;

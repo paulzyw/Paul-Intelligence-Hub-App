@@ -1,6 +1,7 @@
 // Self-contained Supabase Edge Function bundle (generated from supabase/functions/_shared/pms/).
 // Zero relative imports so it deploys cleanly via Supabase Dashboard, Management API, or CLI.
-// <stdin>
+
+// pms-public-entry.ts
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -377,9 +378,9 @@ var fnv1aHex = (input) => {
   }
   return (hash >>> 0).toString(16).padStart(8, "0");
 };
-var buildRenewalDisclosure = (offer) => {
+var buildRenewalDisclosure = (offer, freeValidityDays = 7) => {
   if (offer.billing_model === "FREE") {
-    return "Free 7-day introductory evaluation. No payment required.";
+    return `Free ${freeValidityDays}-day introductory evaluation. No payment required.`;
   }
   if (offer.billing_model === "OFFLINE_CONTRACT") {
     return "Offline Enterprise commercial contract executed directly with RevOS Sales.";
@@ -571,9 +572,13 @@ var getPublicPricingPayload = async (adminSupabase, params = {}) => {
       display_order: Number(b.display_order)
     });
   }
+  const liveEnt10 = liveEfme.entitlements.find((e) => e.id === "ENT-010");
+  const rawLiveFreeDays = liveEnt10?.role_values?.free_user?.value_numeric;
+  const liveFreeValidityDays = liveSyncEnabled && rawLiveFreeDays !== null && rawLiveFreeDays !== void 0 && Number.isFinite(Number(rawLiveFreeDays)) && Number(rawLiveFreeDays) >= 1 ? Math.round(Number(rawLiveFreeDays)) : null;
   const pricingPlans = visiblePlanConfigs.map((pc) => {
     const planMeta = plansById.get(String(pc.plan_id)) || {};
     const planCode = String(planMeta.plan_code || "");
+    const resolvedValidityDays = planCode === "FREE" && liveFreeValidityDays !== null ? liveFreeValidityDays : pc.validity_days !== null && pc.validity_days !== void 0 ? Number(pc.validity_days) : null;
     return {
       plan_code: planCode,
       efme_role_key: planMeta.efme_role_key || null,
@@ -585,7 +590,7 @@ var getPublicPricingPayload = async (adminSupabase, params = {}) => {
       display_badge: pc.display_badge,
       highlighted: Boolean(pc.highlighted),
       display_order: Number(pc.display_order),
-      validity_days: pc.validity_days !== null && pc.validity_days !== void 0 ? Number(pc.validity_days) : null,
+      validity_days: resolvedValidityDays,
       cta_label: pc.cta_label,
       cta_route: pc.cta_route ?? "",
       benefits: (benefitByPlanId.get(String(pc.plan_id)) || []).sort(
@@ -633,7 +638,10 @@ var getPublicPricingPayload = async (adminSupabase, params = {}) => {
       annual_reference_total: annualBreakdown?.annual_reference_total ?? null,
       annual_savings: annualBreakdown?.annual_savings ?? null,
       renewal_price_policy: o.renewal_price_policy,
-      renewal_disclosure: buildRenewalDisclosure(o),
+      renewal_disclosure: buildRenewalDisclosure(
+        o,
+        liveFreeValidityDays ?? pricingPlans.find((p) => p.plan_code === "FREE")?.validity_days ?? 7
+      ),
       online_checkout_allowed: Boolean(o.is_online_checkout_allowed) && planCode !== "ENTERPRISE" && planCode !== "FREE",
       display_order: Number(o.display_order)
     };
@@ -1030,7 +1038,7 @@ var handlePublicPricingRequest = async (req, adminSupabase) => {
   }
 };
 
-// <stdin>
+// pms-public-entry.ts
 var getEnv = (key) => {
   try {
     return Deno.env.get(key) || "";

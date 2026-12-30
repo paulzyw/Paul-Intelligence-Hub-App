@@ -796,3 +796,128 @@ test("pms-admin router executes cloning with FK remapping, draft mutations, immu
   assert.ok(auditJson.data.events.length >= 3);
   assert.ok(tables.revos_auth_audit_logs.length >= 3);
 });
+
+test("Blank draft scaffolding, initialize-draft-scaffold, and sync-missing-catalog-presentations (PIPE-007)", async () => {
+  const fixture = buildBaselineFixture();
+  fixture.feature_catalog.push({
+    id: "PIPE-007",
+    feature_key: "pipe.competitive_intelligence",
+    feature_name: "Competitive Intelligence & Battlecard",
+    category: "Advanced Feature",
+    display_order: 29,
+    description: "Competitive intelligence and battlecards."
+  });
+  const { client, tables } = createInMemorySupabase(fixture);
+  const headers = {
+    Authorization: "Bearer header.superadmin.sig",
+    "Content-Type": "application/json"
+  };
+
+  // 1. Blank draft (no clone_from_version_id) automatically scaffolds plans, 8 offers, enterprise config & live catalog incl. PIPE-007
+  const blankRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "create-pricing-version",
+        payload: {
+          version_code: "PMS-BLANK-1",
+          version_name: "Blank Draft Auto Scaffold",
+          currency_code: "USD"
+        }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(blankRes.status, 201);
+  const blankJson: any = await blankRes.json();
+  assert.equal(blankJson.data.plan_configs.length, 4);
+  assert.equal(blankJson.data.offers.length, 8);
+  assert.ok(blankJson.data.enterprise_config);
+  assert.ok(blankJson.data.offers.some((o: any) => o.offer_code === "PAID_MONTHLY"));
+  assert.ok(blankJson.data.offers.some((o: any) => o.offer_code === "SUPER_PAID_MONTHLY"));
+  assert.ok(blankJson.data.feature_presentations.some((f: any) => f.feature_id === "PIPE-007"));
+  const pa1Row = blankJson.data.feature_presentations.find((f: any) => f.feature_id === "PA-001");
+  assert.equal(pa1Row?.is_visible, false);
+  assert.equal(pa1Row?.is_customer_facing, false);
+
+  // 2. initialize-draft-scaffold repairs a legacy empty draft
+  tables.pms_pricing_versions.push({
+    id: "ver-empty-legacy",
+    version_code: "PMS-LEGACY-EMPTY",
+    version_name: "Legacy Empty Draft",
+    status: "DRAFT",
+    validation_status: "FAILED",
+    reconciliation_status: "PENDING",
+    currency_code: "USD",
+    created_by: "user-super-1",
+    revision_number: 1
+  });
+  const initRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "initialize-draft-scaffold",
+        payload: { pricing_version_id: "ver-empty-legacy" }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(initRes.status, 200);
+  const initJson: any = await initRes.json();
+  assert.equal(initJson.data.bundle.offers.length, 8);
+  assert.equal(initJson.data.scaffold_summary.added_offers, 8);
+
+  // 3. sync-missing-catalog-presentations adds PIPE-007 to an editable cloned draft
+  tables.pms_pricing_versions[0].status = "DRAFT";
+  const syncRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "sync-missing-catalog-presentations",
+        payload: { pricing_version_id: "ver-pms-1" }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(syncRes.status, 200);
+  const syncJson: any = await syncRes.json();
+  assert.ok(syncJson.data.sync_summary.added_feature_ids.includes("PIPE-007"));
+  assert.ok(syncJson.data.bundle.feature_presentations.some((f: any) => f.feature_id === "PIPE-007"));
+
+  // 4. Reject scaffold & sync on PUBLISHED versions with 409
+  tables.pms_pricing_versions[0].status = "PUBLISHED";
+  const lockedSyncRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "sync-missing-catalog-presentations",
+        payload: { pricing_version_id: "ver-pms-1" }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(lockedSyncRes.status, 409);
+
+  const lockedInitRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "initialize-draft-scaffold",
+        payload: { pricing_version_id: "ver-pms-1" }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(lockedInitRes.status, 409);
+});
+

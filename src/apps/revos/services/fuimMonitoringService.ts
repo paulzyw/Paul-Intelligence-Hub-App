@@ -453,6 +453,7 @@ export interface FuimCommonQueryParams {
   organizational_unit_id?: string;
   role?: string;
   category?: string;
+  feature_id?: string;
   include_internal?: boolean;
 }
 

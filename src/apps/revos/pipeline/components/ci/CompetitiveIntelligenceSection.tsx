@@ -87,6 +87,12 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
   const [snapshots, setSnapshots] = useState<CiSnapshotRecord[]>([]);
   const [eligibility, setEligibility] = useState<CiIntegrationEligibility | null>(null);
   const [landscapeSummary, setLandscapeSummary] = useState<string | null>(null);
+  const [evidenceEvaluation, setEvidenceEvaluation] = useState<{
+    ledger_hygiene_summary?: string;
+    missing_evidence_priorities?: string[];
+    ledger_gaps?: string[];
+    evaluated_count?: number;
+  } | null>(null);
 
   const loadedForRef = useRef<string | null>(null);
 
@@ -141,6 +147,7 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
     setSnapshots([]);
     setEligibility(null);
     setLandscapeSummary(null);
+    setEvidenceEvaluation(null);
     setErrorMessage(null);
     setSyncFeedback(null);
     setDeactivateModalOpen(false);
@@ -292,7 +299,28 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
 
   const handleSynthesizeProfile = async (competitorId: string) => {
     await runAction(`synthesize_${competitorId}`, async () => {
-      await CompetitiveIntelligenceService.synthesizeProfile(pipelineId, competitorId, true);
+      const res = await CompetitiveIntelligenceService.synthesizeProfile(
+        pipelineId,
+        competitorId,
+        true
+      );
+      if (res.competitor) {
+        setCompetitors((prev) =>
+          prev.some((c) => c.id === res.competitor.id)
+            ? prev.map((c) => (c.id === res.competitor.id ? res.competitor : c))
+            : [...prev, res.competitor]
+        );
+      }
+      if (res.workspace) {
+        setWorkspace(res.workspace);
+      }
+      const compName = res.competitor?.competitor_name || 'competitor';
+      const completeness = res.competitor?.dimensions_profile?.intelligence_completeness;
+      setSyncFeedback(
+        completeness
+          ? `10D profile synthesized for ${compName} (completeness: ${completeness}).`
+          : `10D profile synthesized for ${compName}.`
+      );
       await loadWorkspace();
     });
   };
@@ -335,8 +363,30 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
   const handleEvaluateEvidence = async () => {
     await runAction('evaluate_evidence', async () => {
       const res = await CompetitiveIntelligenceService.evaluateEvidence(pipelineId);
-      setEvidence(res.evidence || []);
-      setEvidenceSummary(res.evidence_summary || null);
+      if (Array.isArray(res.evidence)) {
+        setEvidence(res.evidence);
+      }
+      if (res.evidence_summary) {
+        setEvidenceSummary(res.evidence_summary);
+      }
+      const evaluatedCount = Array.isArray(res.evidence_assessments)
+        ? res.evidence_assessments.length
+        : 0;
+      const missingPriorities = Array.isArray(res.missing_evidence_priorities)
+        ? res.missing_evidence_priorities
+        : [];
+      const ledgerGaps = Array.isArray(res.ledger_gaps) ? res.ledger_gaps : [];
+      setEvidenceEvaluation({
+        ledger_hygiene_summary: res.ledger_hygiene_summary || undefined,
+        missing_evidence_priorities: missingPriorities,
+        ledger_gaps: ledgerGaps,
+        evaluated_count: evaluatedCount
+      });
+      setSyncFeedback(
+        evaluatedCount > 0
+          ? `Evidence hygiene audit completed for ${evaluatedCount} record(s). User-set validation statuses were preserved.`
+          : ledgerGaps[0] || 'Evidence hygiene audit completed.'
+      );
     });
   };
 
@@ -654,6 +704,10 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
                       onSelectCompetitor={setSelectedCompetitorId}
                       canEdit={canEdit}
                       busyAction={busyAction}
+                      syncFeedback={syncFeedback}
+                      evidenceEvaluation={evidenceEvaluation}
+                      onDismissFeedback={() => setSyncFeedback(null)}
+                      onDismissEvaluation={() => setEvidenceEvaluation(null)}
                       onSynthesizeProfile={handleSynthesizeProfile}
                       onApproveCompetitor={handleApproveCompetitor}
                       onSaveEvidence={handleSaveEvidence}

@@ -131,7 +131,7 @@ export const PmsValidationGovernanceAuditPanel: React.FC<PmsValidationGovernance
               {version.validation_status === 'PASSED' ? (
                 <>
                   <CheckCircle2 size={15} className="text-emerald-500 shrink-0" />
-                  <span>All commercial, EFME reconciliation, Free 7-day, and CTA safety checks passed cleanly.</span>
+                  <span>All commercial, EFME reconciliation, Free validity (ENT-010), and CTA safety checks passed cleanly.</span>
                 </>
               ) : (
                 <>

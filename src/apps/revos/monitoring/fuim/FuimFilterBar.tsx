@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { RotateCcw, Search, Shield } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, RotateCcw, Search, Shield } from 'lucide-react';
 import { MonitoringDateRangePicker, getPtDateOffsetStr } from '../MonitoringDateRangePicker';
 import type {
   FuimDateRange,
@@ -199,6 +199,34 @@ export const FuimFilterBar: React.FC<FuimFilterBarProps> = ({
     [metadata?.organizational_units, value.organizationId]
   );
 
+  const [featureMenuOpen, setFeatureMenuOpen] = useState(false);
+  const featureMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!featureMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (featureMenuRef.current && !featureMenuRef.current.contains(event.target as Node)) {
+        setFeatureMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setFeatureMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [featureMenuOpen]);
+
+  const selectedFeatureMeta = useMemo(
+    () => visibleFeatures.find((f) => f.id === value.featureId) || null,
+    [visibleFeatures, value.featureId]
+  );
+
   const isDirty = hasActiveFuimFilters(value);
 
   const handleToggleIncludeInternal = () => {
@@ -322,7 +350,7 @@ export const FuimFilterBar: React.FC<FuimFilterBarProps> = ({
             }`}
           >
             <Shield size={13} className="shrink-0" />
-            <span>Include Internal/Admin:</span>
+            <span>Admin:</span>
             <span className="font-semibold text-text-primary">
               {value.includeInternal ? 'On' : 'Off'}
             </span>
@@ -391,21 +419,87 @@ export const FuimFilterBar: React.FC<FuimFilterBarProps> = ({
                 ))}
               </select>
 
-              <select
-                value={value.featureId}
-                onChange={(e) => onChange({ ...value, featureId: e.target.value })}
-                aria-label="Filter by RevOS Feature"
-                className="rounded-lg border border-border bg-bg-primary px-3 py-1.5 text-xs text-text-primary focus:outline-none focus:border-accent max-w-[290px]"
-              >
-                <option value="">
-                  All Features ({visibleFeatures.length})
-                </option>
-                {visibleFeatures.map((feat) => (
-                  <option key={feat.id} value={feat.id}>
-                    {feat.id} · {feat.feature_name}
-                  </option>
-                ))}
-              </select>
+              <div ref={featureMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-label="Filter by RevOS Feature"
+                  aria-haspopup="listbox"
+                  aria-expanded={featureMenuOpen}
+                  onClick={() => setFeatureMenuOpen((prev) => !prev)}
+                  className="inline-flex items-center justify-between gap-2 rounded-lg border border-border bg-bg-primary px-3 py-1.5 text-xs text-text-primary hover:border-accent/60 focus:outline-none focus:border-accent max-w-[290px] min-w-[180px] cursor-pointer"
+                >
+                  <span className="truncate">
+                    {selectedFeatureMeta
+                      ? `${selectedFeatureMeta.id} · ${selectedFeatureMeta.feature_name}`
+                      : `All Features (${visibleFeatures.length})`}
+                  </span>
+                  <ChevronDown
+                    size={13}
+                    className={`shrink-0 text-text-secondary transition-transform ${featureMenuOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                {featureMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="RevOS Feature filter options"
+                    className="absolute left-0 z-40 mt-1.5 w-[310px] max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-bg-surface shadow-xl overflow-hidden"
+                  >
+                    <div className="max-h-[260px] overflow-y-auto custom-scrollbar-vertical py-1">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={!value.featureId}
+                        onClick={() => {
+                          setFeatureMenuOpen(false);
+                          onChange({ ...value, featureId: '' });
+                        }}
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          !value.featureId
+                            ? 'bg-accent/15 text-accent font-semibold'
+                            : 'text-text-primary hover:bg-bg-primary'
+                        }`}
+                      >
+                        <span className="truncate">All Features ({visibleFeatures.length})</span>
+                        {!value.featureId && <Check size={13} className="shrink-0" />}
+                      </button>
+
+                      {visibleFeatures.map((feat) => {
+                        const isSelected = value.featureId === feat.id;
+                        return (
+                          <button
+                            key={feat.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => {
+                              setFeatureMenuOpen(false);
+                              onChange({ ...value, featureId: feat.id });
+                            }}
+                            className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-accent/15 text-accent font-semibold'
+                                : 'text-text-primary hover:bg-bg-primary'
+                            }`}
+                          >
+                            <span className="truncate">
+                              <span
+                                className={`font-mono mr-1.5 ${
+                                  isSelected ? 'text-accent' : 'text-text-secondary'
+                                }`}
+                              >
+                                {feat.id}
+                              </span>
+                              {feat.feature_name}
+                            </span>
+                            {isSelected && <Check size={13} className="shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             </>
           )}
 

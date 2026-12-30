@@ -4617,10 +4617,46 @@ serve(async (req: Request) => {
           ? (body.expires_at ? String(body.expires_at).slice(0, 10) : null)
           : existingSub?.expires_at ?? null;
 
+      const rawPlanCode = String(
+        body?.plan_code ||
+          existingSub?.plan_code ||
+          (existingOrg.org_type === "Enterprise" ? "enterprise_standard" : "personal_free")
+      ).trim();
+      const rawPlanName = String(
+        body?.plan_name ||
+          existingSub?.plan_name ||
+          (existingOrg.org_type === "Enterprise" ? "Enterprise Standard" : "Personal Workspace")
+      ).trim();
+
+      const nextPlanCode =
+        existingOrg.org_type === "Personal"
+          ? rawPlanCode && rawPlanCode !== "enterprise_standard"
+            ? rawPlanCode
+            : "personal_free"
+          : rawPlanCode && rawPlanCode !== "personal_free"
+            ? rawPlanCode
+            : "enterprise_standard";
+
+      const nextPlanName =
+        existingOrg.org_type === "Personal"
+          ? rawPlanName && rawPlanName !== "Enterprise Standard"
+            ? rawPlanName
+            : "Personal Workspace"
+          : rawPlanName && rawPlanName !== "Personal Workspace"
+            ? rawPlanName
+            : "Enterprise Standard";
+
+      if (existingOrg.org_type === "Personal") {
+        await adminSupabase
+          .from("membership_license_allocations")
+          .delete()
+          .eq("organization_id", organizationId);
+      }
+
       const subPayload: Record<string, unknown> = {
         organization_id: organizationId,
-        plan_code: String(body?.plan_code || existingSub?.plan_code || (existingOrg.org_type === "Enterprise" ? "enterprise_standard" : "personal_free")),
-        plan_name: String(body?.plan_name || existingSub?.plan_name || (existingOrg.org_type === "Enterprise" ? "Enterprise Standard" : "Personal Workspace")),
+        plan_code: nextPlanCode,
+        plan_name: nextPlanName,
         status: String(body?.subscription_status || existingSub?.status || "active"),
         purchased_licenses:
           existingOrg.org_type === "Personal"

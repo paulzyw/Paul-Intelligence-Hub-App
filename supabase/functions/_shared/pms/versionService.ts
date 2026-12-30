@@ -56,6 +56,641 @@ const stripTimestampColumnsForClone = <T extends Record<string, any>>(row: T): O
   return rest;
 };
 
+const DEFAULT_PMS_FEATURE_CATEGORIES = [
+  {
+    category_code: "CORE_ENGINES",
+    category_name: "Core Revenue Engines",
+    category_description: "Foundational structured engines powering GTM, qualification, pipeline assessment, and value engineering.",
+    display_order: 1
+  },
+  {
+    category_code: "GTMOS_ADV",
+    category_name: "GTMOS Advanced Capabilities",
+    category_description: "AI synthesis, ICP/persona regeneration, GTM simulation, advisor, and executive reporting.",
+    display_order: 2
+  },
+  {
+    category_code: "LEAD_INT",
+    category_name: "Lead Qualification Intelligence",
+    category_description: "Question-level AI signal audits across MQL, SQL, and OQ stages plus executive insights.",
+    display_order: 3
+  },
+  {
+    category_code: "PIPE_INT",
+    category_name: "Pipeline Assessment Intelligence",
+    category_description: "SWOT/TOWS strategic diagnostics, winning strategy playbooks, signal audits, and business case integration.",
+    display_order: 4
+  },
+  {
+    category_code: "REV_INT",
+    category_name: "Revenue Intelligence",
+    category_description: "Multi-pipeline executive trajectory modeling and cross-portfolio intelligence.",
+    display_order: 5
+  },
+  {
+    category_code: "VALUE_ENG",
+    category_name: "Value Engineering",
+    category_description: "Commercial business-case modeling and ROI realization.",
+    display_order: 6
+  },
+  {
+    category_code: "USAGE_ALLOWANCES",
+    category_name: "Usage & Account Allowances",
+    category_description: "EFME-governed AI credit allowances, entity quotas, seat licensing, and validity rules.",
+    display_order: 7
+  },
+  {
+    category_code: "ENTERPRISE_ORG",
+    category_name: "Enterprise Organizational Capabilities",
+    category_description: "Verified UOAMS multi-user organization, hierarchy, and governance capabilities.",
+    display_order: 8
+  }
+] as const;
+
+const resolveCategoryCodeForFeature = (featureId: string): string => {
+  if (featureId === "GTMOS-000" || featureId === "LEAD-000" || featureId === "PIPE-000") {
+    return "CORE_ENGINES";
+  }
+  if (featureId === "REV-000") return "REV_INT";
+  if (featureId === "T-VE-000") return "VALUE_ENG";
+  if (featureId.startsWith("GTMOS-")) return "GTMOS_ADV";
+  if (featureId.startsWith("LEAD-")) return "LEAD_INT";
+  if (featureId.startsWith("PIPE-")) return "PIPE_INT";
+  return "CORE_ENGINES";
+};
+
+const syncMissingCatalogPresentationsForVersion = async (
+  adminSupabase: SupabaseAdminLike,
+  pricingVersionId: string,
+  options: { ensureDefaultCategories?: boolean } = {}
+): Promise<{ added_feature_ids: string[]; added_entitlement_ids: string[] }> => {
+  const { data: existingCatsRaw } = await adminSupabase
+    .from("pms_feature_categories")
+    .select("*")
+    .eq("pricing_version_id", pricingVersionId)
+    .order("display_order", { ascending: true });
+
+  let categories: any[] = Array.isArray(existingCatsRaw) ? [...existingCatsRaw] : [];
+  const existingCatCodes = new Set(categories.map((c: any) => String(c.category_code)));
+
+  if (options.ensureDefaultCategories) {
+    const missingCats = DEFAULT_PMS_FEATURE_CATEGORIES.filter(
+      (c) => !existingCatCodes.has(c.category_code)
+    ).map((c) => ({
+      pricing_version_id: pricingVersionId,
+      category_code: c.category_code,
+      category_name: c.category_name,
+      category_description: c.category_description,
+      display_order: c.display_order,
+      is_visible: true
+    }));
+
+    if (missingCats.length > 0) {
+      const { error: catErr } = await adminSupabase
+        .from("pms_feature_categories")
+        .insert(missingCats);
+      if (catErr) {
+        throw new Error(`Initializing default feature categories failed: ${catErr.message}`);
+      }
+      const { data: reloadedCats } = await adminSupabase
+        .from("pms_feature_categories")
+        .select("*")
+        .eq("pricing_version_id", pricingVersionId)
+        .order("display_order", { ascending: true });
+      categories = Array.isArray(reloadedCats) ? reloadedCats : categories;
+    }
+  }
+
+  const categoryByCode = new Map<string, string>(
+    categories.map((c: any) => [String(c.category_code), String(c.id)])
+  );
+  const fallbackCategoryId = categories[0]?.id ? String(categories[0].id) : null;
+
+  const [
+    { data: liveFeatures },
+    { data: existingFeatureRows },
+    { data: liveEntitlements },
+    { data: existingEntitlementRows }
+  ] = await Promise.all([
+    adminSupabase.from("feature_catalog").select("*").order("display_order", { ascending: true }),
+    adminSupabase
+      .from("pms_plan_feature_presentations")
+      .select("id, feature_id, display_order")
+      .eq("pricing_version_id", pricingVersionId),
+    adminSupabase.from("entitlement_catalog").select("*").order("display_order", { ascending: true }),
+    adminSupabase
+      .from("pms_plan_entitlement_presentations")
+      .select("id, entitlement_id")
+      .eq("pricing_version_id", pricingVersionId)
+  ]);
+
+  const nowIso = new Date().toISOString();
+  const existingFeatIds = new Set(
+    (existingFeatureRows || []).map((r: any) => String(r.feature_id))
+  );
+  const addedFeatureIds: string[] = [];
+
+  if (Array.isArray(liveFeatures) && liveFeatures.length > 0 && fallbackCategoryId) {
+    const missingFeatRows = liveFeatures
+      .filter((fc: any) => fc?.id && !existingFeatIds.has(String(fc.id)))
+      .map((fc: any, idx: number) => {
+        const featId = String(fc.id);
+        const isInternalAdmin = featId === "PA-001" || featId === "PA-002";
+        const catId = categoryByCode.get(resolveCategoryCodeForFeature(featId)) || fallbackCategoryId;
+        addedFeatureIds.push(featId);
+        return {
+          pricing_version_id: pricingVersionId,
+          feature_id: featId,
+          category_id: catId,
+          display_name: String(fc.feature_name || featId),
+          short_description: fc.description ?? null,
+          detailed_description: fc.description ?? null,
+          display_order: Number(fc.display_order ?? idx + 1),
+          is_customer_facing: !isInternalAdmin,
+          is_visible: !isInternalAdmin,
+          source_verified: true,
+          last_verified_at: nowIso
+        };
+      });
+
+    if (addedFeatureIds.includes("PIPE-007")) {
+      const tveRow = (existingFeatureRows || []).find(
+        (r: any) => String(r.feature_id) === "T-VE-000" && Number(r.display_order) === 29
+      );
+      if (tveRow?.id) {
+        await adminSupabase
+          .from("pms_plan_feature_presentations")
+          .update({ display_order: 30 })
+          .eq("id", tveRow.id)
+          .eq("pricing_version_id", pricingVersionId);
+      }
+    }
+
+    if (missingFeatRows.length > 0) {
+      const { error: fpErr } = await adminSupabase
+        .from("pms_plan_feature_presentations")
+        .insert(missingFeatRows);
+      if (fpErr) {
+        throw new Error(`Syncing missing feature presentations failed: ${fpErr.message}`);
+      }
+    }
+  }
+
+  const existingEntIds = new Set(
+    (existingEntitlementRows || []).map((r: any) => String(r.entitlement_id))
+  );
+  const addedEntitlementIds: string[] = [];
+
+  if (Array.isArray(liveEntitlements) && liveEntitlements.length > 0) {
+    const usageCatId = categoryByCode.get("USAGE_ALLOWANCES") || fallbackCategoryId || null;
+    const missingEntRows = liveEntitlements
+      .filter((ec: any) => ec?.id && !existingEntIds.has(String(ec.id)))
+      .map((ec: any, idx: number) => {
+        const entId = String(ec.id);
+        const isRateLimit = entId === "ENT-008" || entId === "ENT-009";
+        addedEntitlementIds.push(entId);
+        return {
+          pricing_version_id: pricingVersionId,
+          entitlement_id: entId,
+          category_id: usageCatId,
+          display_name: String(ec.entitlement_name || entId),
+          short_description: ec.description ?? null,
+          unit_display_label: ec.unit_label ?? null,
+          period_label:
+            entId === "ENT-001"
+              ? "Monthly reset (PT)"
+              : entId === "ENT-007"
+                ? "Post-expiration retention"
+                : entId === "ENT-010"
+                  ? "Account validity period"
+                  : "Plan allowance",
+          enterprise_scaling_note: ec.seat_scalable
+            ? "Scales linearly per purchased Enterprise seat"
+            : null,
+          display_order: Number(ec.display_order ?? idx + 1),
+          is_internal_only: isRateLimit,
+          is_visible: !isRateLimit,
+          source_verified: true,
+          last_verified_at: nowIso
+        };
+      });
+
+    if (missingEntRows.length > 0) {
+      const { error: epErr } = await adminSupabase
+        .from("pms_plan_entitlement_presentations")
+        .insert(missingEntRows);
+      if (epErr) {
+        throw new Error(`Syncing missing entitlement presentations failed: ${epErr.message}`);
+      }
+    }
+  }
+
+  return {
+    added_feature_ids: addedFeatureIds,
+    added_entitlement_ids: addedEntitlementIds
+  };
+};
+
+const initializeDraftScaffoldRows = async (
+  adminSupabase: SupabaseAdminLike,
+  pricingVersionId: string,
+  currencyCode: string
+): Promise<{
+  added_plan_configs: number;
+  added_offers: number;
+  added_enterprise_config: boolean;
+  added_feature_ids: string[];
+  added_entitlement_ids: string[];
+}> => {
+  const { data: accountPlansRaw } = await adminSupabase
+    .from("pms_account_plans")
+    .select("id, plan_code")
+    .order("display_order", { ascending: true });
+
+  const planIdByCode = new Map<string, string>();
+  for (const p of accountPlansRaw || []) {
+    if (p?.plan_code && p?.id) {
+      planIdByCode.set(String(p.plan_code), String(p.id));
+    }
+  }
+
+  const [
+    { data: existingPlanConfigs },
+    { data: existingOffers },
+    { data: existingEntConfigs }
+  ] = await Promise.all([
+    adminSupabase
+      .from("pms_plan_version_configs")
+      .select("plan_id")
+      .eq("pricing_version_id", pricingVersionId),
+    adminSupabase
+      .from("pms_pricing_offers")
+      .select("id, offer_code")
+      .eq("pricing_version_id", pricingVersionId),
+    adminSupabase
+      .from("pms_enterprise_pricing_configs")
+      .select("id")
+      .eq("pricing_version_id", pricingVersionId)
+  ]);
+
+  const existingPlanIds = new Set((existingPlanConfigs || []).map((r: any) => String(r.plan_id)));
+  const freePlanId = planIdByCode.get("FREE");
+  const paidPlanId = planIdByCode.get("PAID");
+  const superPlanId = planIdByCode.get("SUPER_PAID");
+  const entPlanId = planIdByCode.get("ENTERPRISE");
+
+  const defaultPlanConfigs = [
+    freePlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: freePlanId,
+          display_name: "Free",
+          short_description: "Explore RevOS core engines with a 7-day introductory workspace.",
+          long_description:
+            "Experience structured Go-To-Market planning, lead qualification, pipeline assessment, and value engineering workflows with no payment required.",
+          target_customer_description: "Individual evaluators exploring RevOS structured revenue methodologies.",
+          value_proposition: "Validate RevOS structured workflows across core engines risk-free for 7 days.",
+          display_badge: "7-Day Trial",
+          highlighted: false,
+          display_order: 1,
+          validity_days: 7,
+          cta_label: "Start Free",
+          cta_route: "/auth?mode=signup",
+          is_visible: true
+        }
+      : null,
+    paidPlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: paidPlanId,
+          display_name: "Professional",
+          short_description: "Expanded AI workflows and commercial execution capacity for individual revenue professionals.",
+          long_description:
+            "Unlock operational GTMOS AI synthesis, SWOT & TOWS pipeline intelligence, Business Case Intelligence, and increased campaign, lead, and pipeline quotas.",
+          target_customer_description:
+            "Account executives, founders, and sales professionals managing active commercial pipelines.",
+          value_proposition: "Accelerate daily GTM execution and opportunity winability with AI-assisted playbooks.",
+          display_badge: null,
+          highlighted: false,
+          display_order: 2,
+          validity_days: null,
+          cta_label: "Choose Professional",
+          cta_route: "",
+          is_visible: true
+        }
+      : null,
+    superPlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: superPlanId,
+          display_name: "Elite",
+          short_description: "Full Revenue Intelligence, Monte Carlo simulation, and strategic AI diagnostics.",
+          long_description:
+            "Built for senior commercial leaders requiring Revenue Intelligence, GTM Simulation, AI Market Penetration Advisor, Executive Dashboards, and question-level AI signal audits.",
+          target_customer_description: "Revenue leaders, strategic sellers, and high-velocity GTM operators.",
+          value_proposition:
+            "Maximize forecast confidence and win probability with executive intelligence and full AI signal audits.",
+          display_badge: "Most Popular",
+          highlighted: true,
+          display_order: 3,
+          validity_days: null,
+          cta_label: "Choose Elite",
+          cta_route: "",
+          is_visible: true
+        }
+      : null,
+    entPlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: entPlanId,
+          display_name: "Enterprise",
+          short_description:
+            "Organization-wide deployment with centralized governance, hierarchy visibility, and seat-scaled pools.",
+          long_description:
+            "Deploy RevOS across multi-team commercial organizations with UOAMS hierarchy, organizational roles, pooled AI credits, seat-scaled allowances, and dedicated sales agreements.",
+          target_customer_description:
+            "Multi-team B2B revenue organizations requiring centralized governance and hierarchical visibility.",
+          value_proposition:
+            "Unify commercial teams on one governed operating system with 21-day post-expiration retention and enterprise controls.",
+          display_badge: "Custom Scale",
+          highlighted: false,
+          display_order: 4,
+          validity_days: null,
+          cta_label: "Contact Sales",
+          cta_route: "/about/contact",
+          is_visible: true
+        }
+      : null
+  ].filter((row): row is NonNullable<typeof row> => Boolean(row && !existingPlanIds.has(row.plan_id)));
+
+  if (defaultPlanConfigs.length > 0) {
+    const { error: pcErr } = await adminSupabase
+      .from("pms_plan_version_configs")
+      .insert(defaultPlanConfigs);
+    if (pcErr) {
+      throw new Error(`Initializing default plan configs failed: ${pcErr.message}`);
+    }
+  }
+
+  const existingOfferCodes = new Set(
+    (existingOffers || []).map((r: any) => String(r.offer_code))
+  );
+
+  const defaultOffers = [
+    freePlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: freePlanId,
+          offer_code: "FREE_ACCESS",
+          offer_name: "Free Access (7 Days)",
+          billing_model: "FREE",
+          billing_interval: "NONE",
+          term_months: null,
+          renewal_mode: "NOT_APPLICABLE",
+          price_amount: 0.0,
+          currency_code: currencyCode,
+          price_unit: "NONE",
+          price_reference_period: "NONE",
+          reference_monthly_price: null,
+          discount_percentage: 0.0,
+          renewal_price_amount: null,
+          renewal_currency_code: null,
+          renewal_price_policy: "NOT_APPLICABLE",
+          is_online_checkout_allowed: false,
+          is_available: true,
+          display_order: 1
+        }
+      : null,
+    paidPlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: paidPlanId,
+          offer_code: "PAID_MONTHLY",
+          offer_name: "Professional Monthly Subscription",
+          billing_model: "SUBSCRIPTION",
+          billing_interval: "MONTHLY",
+          term_months: 1,
+          renewal_mode: "AUTO",
+          price_amount: 49.99,
+          currency_code: currencyCode,
+          price_unit: "ACCOUNT",
+          price_reference_period: "MONTH",
+          reference_monthly_price: 49.99,
+          discount_percentage: 0.0,
+          renewal_price_amount: 49.99,
+          renewal_currency_code: currencyCode,
+          renewal_price_policy: "SAME_AS_INITIAL",
+          is_online_checkout_allowed: true,
+          is_available: true,
+          display_order: 2
+        }
+      : null,
+    paidPlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: paidPlanId,
+          offer_code: "PAID_ANNUAL_AUTO",
+          offer_name: "Professional 12-Month Prepaid (Auto-Renew)",
+          billing_model: "PREPAID_TERM",
+          billing_interval: "ANNUAL",
+          term_months: 12,
+          renewal_mode: "AUTO",
+          price_amount: 555.0,
+          currency_code: currencyCode,
+          price_unit: "ACCOUNT",
+          price_reference_period: "TERM",
+          reference_monthly_price: 49.99,
+          discount_percentage: 7.5,
+          renewal_price_amount: 555.0,
+          renewal_currency_code: currencyCode,
+          renewal_price_policy: "SAME_AS_INITIAL",
+          is_online_checkout_allowed: true,
+          is_available: true,
+          display_order: 3
+        }
+      : null,
+    paidPlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: paidPlanId,
+          offer_code: "PAID_ANNUAL_MANUAL",
+          offer_name: "Professional 12-Month Prepaid (Manual Renewal)",
+          billing_model: "PREPAID_TERM",
+          billing_interval: "ANNUAL",
+          term_months: 12,
+          renewal_mode: "MANUAL",
+          price_amount: 555.0,
+          currency_code: currencyCode,
+          price_unit: "ACCOUNT",
+          price_reference_period: "TERM",
+          reference_monthly_price: 49.99,
+          discount_percentage: 7.5,
+          renewal_price_amount: null,
+          renewal_currency_code: null,
+          renewal_price_policy: "CURRENT_PUBLISHED_PRICE",
+          is_online_checkout_allowed: true,
+          is_available: true,
+          display_order: 4
+        }
+      : null,
+    superPlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: superPlanId,
+          offer_code: "SUPER_PAID_MONTHLY",
+          offer_name: "Elite Monthly Subscription",
+          billing_model: "SUBSCRIPTION",
+          billing_interval: "MONTHLY",
+          term_months: 1,
+          renewal_mode: "AUTO",
+          price_amount: 69.99,
+          currency_code: currencyCode,
+          price_unit: "ACCOUNT",
+          price_reference_period: "MONTH",
+          reference_monthly_price: 69.99,
+          discount_percentage: 0.0,
+          renewal_price_amount: 69.99,
+          renewal_currency_code: currencyCode,
+          renewal_price_policy: "SAME_AS_INITIAL",
+          is_online_checkout_allowed: true,
+          is_available: true,
+          display_order: 5
+        }
+      : null,
+    superPlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: superPlanId,
+          offer_code: "SUPER_PAID_ANNUAL_AUTO",
+          offer_name: "Elite 12-Month Prepaid (Auto-Renew)",
+          billing_model: "PREPAID_TERM",
+          billing_interval: "ANNUAL",
+          term_months: 12,
+          renewal_mode: "AUTO",
+          price_amount: 777.0,
+          currency_code: currencyCode,
+          price_unit: "ACCOUNT",
+          price_reference_period: "TERM",
+          reference_monthly_price: 69.99,
+          discount_percentage: 7.5,
+          renewal_price_amount: 777.0,
+          renewal_currency_code: currencyCode,
+          renewal_price_policy: "SAME_AS_INITIAL",
+          is_online_checkout_allowed: true,
+          is_available: true,
+          display_order: 6
+        }
+      : null,
+    superPlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: superPlanId,
+          offer_code: "SUPER_PAID_ANNUAL_MANUAL",
+          offer_name: "Elite 12-Month Prepaid (Manual Renewal)",
+          billing_model: "PREPAID_TERM",
+          billing_interval: "ANNUAL",
+          term_months: 12,
+          renewal_mode: "MANUAL",
+          price_amount: 777.0,
+          currency_code: currencyCode,
+          price_unit: "ACCOUNT",
+          price_reference_period: "TERM",
+          reference_monthly_price: 69.99,
+          discount_percentage: 7.5,
+          renewal_price_amount: null,
+          renewal_currency_code: null,
+          renewal_price_policy: "CURRENT_PUBLISHED_PRICE",
+          is_online_checkout_allowed: true,
+          is_available: true,
+          display_order: 7
+        }
+      : null,
+    entPlanId
+      ? {
+          pricing_version_id: pricingVersionId,
+          plan_id: entPlanId,
+          offer_code: "ENTERPRISE_PER_SEAT",
+          offer_name: "Enterprise Per-Seat Indicative Pricing",
+          billing_model: "OFFLINE_CONTRACT",
+          billing_interval: "MONTHLY",
+          term_months: 24,
+          renewal_mode: "NOT_APPLICABLE",
+          price_amount: 399.0,
+          currency_code: currencyCode,
+          price_unit: "SEAT",
+          price_reference_period: "MONTH",
+          reference_monthly_price: 399.0,
+          discount_percentage: 0.0,
+          renewal_price_amount: null,
+          renewal_currency_code: null,
+          renewal_price_policy: "NOT_APPLICABLE",
+          is_online_checkout_allowed: false,
+          is_available: true,
+          display_order: 8
+        }
+      : null
+  ].filter((row): row is NonNullable<typeof row> => Boolean(row && !existingOfferCodes.has(row.offer_code)));
+
+  if (defaultOffers.length > 0) {
+    const { error: offErr } = await adminSupabase
+      .from("pms_pricing_offers")
+      .insert(defaultOffers);
+    if (offErr) {
+      throw new Error(`Initializing default pricing offers failed: ${offErr.message}`);
+    }
+  }
+
+  let addedEnterpriseConfig = false;
+  if (!Array.isArray(existingEntConfigs) || existingEntConfigs.length === 0) {
+    const { data: entOfferRow } = await adminSupabase
+      .from("pms_pricing_offers")
+      .select("id")
+      .eq("pricing_version_id", pricingVersionId)
+      .eq("offer_code", "ENTERPRISE_PER_SEAT")
+      .maybeSingle();
+
+    if (entOfferRow?.id) {
+      const { error: entErr } = await adminSupabase
+        .from("pms_enterprise_pricing_configs")
+        .insert({
+          pricing_version_id: pricingVersionId,
+          price_offer_id: String(entOfferRow.id),
+          indicative_price_per_seat: 399.0,
+          currency_code: currencyCode,
+          reference_period: "MONTH",
+          minimum_term_months: 24,
+          prepaid_required: true,
+          minimum_seats: 5,
+          default_seats: 10,
+          maximum_display_seats: 250,
+          show_calculator: true,
+          pricing_disclaimer:
+            `Indicative per-seat rate of 399 ${currencyCode}/seat/month with a minimum 24-month prepaid agreement. Final Enterprise contract pricing and volume terms are agreed offline with RevOS Sales.`,
+          contact_sales_label: "Contact Sales",
+          contact_sales_route: "/about/contact"
+        });
+      if (entErr) {
+        throw new Error(`Initializing default enterprise config failed: ${entErr.message}`);
+      }
+      addedEnterpriseConfig = true;
+    }
+  }
+
+  const catalogSync = await syncMissingCatalogPresentationsForVersion(
+    adminSupabase,
+    pricingVersionId,
+    { ensureDefaultCategories: true }
+  );
+
+  return {
+    added_plan_configs: defaultPlanConfigs.length,
+    added_offers: defaultOffers.length,
+    added_enterprise_config: addedEnterpriseConfig,
+    added_feature_ids: catalogSync.added_feature_ids,
+    added_entitlement_ids: catalogSync.added_entitlement_ids
+  };
+};
+
 export const loadFullVersionBundle = async (
   adminSupabase: SupabaseAdminLike,
   pricingVersionId: string
@@ -540,6 +1175,8 @@ export const createOrClonePricingVersion = async (
         );
         if (error) throw new Error(`Cloning page contents failed: ${error.message}`);
       }
+    } else {
+      await initializeDraftScaffoldRows(adminSupabase, newVersionId, currencyCode);
     }
 
     const audit = await recordPmsAuditEvent(adminSupabase, {
@@ -850,8 +1487,30 @@ export const mutateDraftConfiguration = async (
       if (data.cta_route !== undefined && !isSafeCtaRoute(data.cta_route)) {
         return errResult("PMS_INVALID_INPUT", "Unsafe CTA route supplied.", 400);
       }
-      if (planRow?.plan_code === "FREE" && data.validity_days !== undefined && Number(data.validity_days) !== 7) {
-        return errResult("PMS_INVALID_INPUT", "Free plan validity_days must remain 7 days.", 400);
+      if (planRow?.plan_code === "FREE" && data.validity_days !== undefined) {
+        const nextDays = Number(data.validity_days);
+        if (!Number.isFinite(nextDays) || nextDays < 1) {
+          return errResult("PMS_INVALID_INPUT", "Free plan validity_days must be at least 1 day.", 400);
+        }
+        const { data: liveEntRow } = await adminSupabase
+          .from("role_entitlement_matrix")
+          .select("period_mode, period_days")
+          .eq("role", "free_user")
+          .eq("entitlement_id", "ENT-010")
+          .maybeSingle();
+        if (
+          liveEntRow?.period_mode === "fixed_days" &&
+          liveEntRow?.period_days !== null &&
+          liveEntRow?.period_days !== undefined &&
+          Number.isFinite(Number(liveEntRow.period_days)) &&
+          Math.round(nextDays) !== Math.round(Number(liveEntRow.period_days))
+        ) {
+          return errResult(
+            "PMS_INVALID_INPUT",
+            `Free plan validity_days must match live EFME ENT-010 (${Math.round(Number(liveEntRow.period_days))} days).`,
+            400
+          );
+        }
       }
 
       const patch: Record<string, unknown> = {};
@@ -1769,5 +2428,139 @@ export const getPricingAuditLogs = async (
     );
   } catch (err: any) {
     return errResult("PMS_DATA_RETRIEVAL_FAILED", err?.message || "Failed querying PMS audit logs.", 500);
+  }
+};
+
+export const initializeDraftScaffold = async (
+  adminSupabase: SupabaseAdminLike,
+  auth: PmsAuthContext,
+  payload: { pricing_version_id?: string } = {}
+): Promise<ServiceResult> => {
+  const versionId = String(payload.pricing_version_id || "").trim();
+  if (!versionId) {
+    return errResult("PMS_INVALID_INPUT", "pricing_version_id is required.", 400);
+  }
+
+  const { data: version, error: verErr } = await adminSupabase
+    .from("pms_pricing_versions")
+    .select("*")
+    .eq("id", versionId)
+    .maybeSingle();
+
+  if (verErr) return errResult("PMS_DATA_RETRIEVAL_FAILED", verErr.message, 500);
+  if (!version) return errResult("PMS_VERSION_NOT_FOUND", "Pricing version not found.", 404);
+  if (
+    LOCKED_VERSION_STATUSES.has(String(version.status)) ||
+    !EDITABLE_VERSION_STATUSES.has(String(version.status))
+  ) {
+    return errResult(
+      "PMS_VERSION_IMMUTABLE",
+      `Pricing version "${version.version_code}" is locked (${version.status}) and cannot be modified.`,
+      409
+    );
+  }
+
+  try {
+    const summary = await initializeDraftScaffoldRows(
+      adminSupabase,
+      versionId,
+      String(version.currency_code || "USD")
+    );
+
+    const audit = await recordPmsAuditEvent(adminSupabase, {
+      pricingVersionId: versionId,
+      actorUserId: auth.userId,
+      actorRole: auth.callerRole,
+      actionType: "INITIALIZE_DRAFT_SCAFFOLD",
+      entityType: "pms_pricing_versions",
+      entityId: versionId,
+      newValues: summary,
+      strict: true
+    });
+    if (!audit.ok) {
+      return errResult("PMS_AUDIT_FAILURE", audit.error || "Audit recording failed.", 500);
+    }
+
+    const bundle = await loadFullVersionBundle(adminSupabase, versionId);
+    return okResult(
+      { bundle, scaffold_summary: summary },
+      summary.added_offers > 0 || summary.added_plan_configs > 0 || summary.added_feature_ids.length > 0
+        ? `Initialized ${summary.added_plan_configs} plan(s), ${summary.added_offers} offer(s), and ${summary.added_feature_ids.length} feature row(s).`
+        : "Draft already has all default plan configs, offers, and catalog rows."
+    );
+  } catch (err: any) {
+    return errResult(
+      "PMS_INTERNAL_ERROR",
+      err?.message || "Failed initializing draft scaffold.",
+      500
+    );
+  }
+};
+
+export const syncMissingCatalogPresentations = async (
+  adminSupabase: SupabaseAdminLike,
+  auth: PmsAuthContext,
+  payload: { pricing_version_id?: string } = {}
+): Promise<ServiceResult> => {
+  const versionId = String(payload.pricing_version_id || "").trim();
+  if (!versionId) {
+    return errResult("PMS_INVALID_INPUT", "pricing_version_id is required.", 400);
+  }
+
+  const { data: version, error: verErr } = await adminSupabase
+    .from("pms_pricing_versions")
+    .select("*")
+    .eq("id", versionId)
+    .maybeSingle();
+
+  if (verErr) return errResult("PMS_DATA_RETRIEVAL_FAILED", verErr.message, 500);
+  if (!version) return errResult("PMS_VERSION_NOT_FOUND", "Pricing version not found.", 404);
+  if (
+    LOCKED_VERSION_STATUSES.has(String(version.status)) ||
+    !EDITABLE_VERSION_STATUSES.has(String(version.status))
+  ) {
+    return errResult(
+      "PMS_VERSION_IMMUTABLE",
+      `Pricing version "${version.version_code}" is locked (${version.status}) and cannot be synced.`,
+      409
+    );
+  }
+
+  try {
+    const syncSummary = await syncMissingCatalogPresentationsForVersion(
+      adminSupabase,
+      versionId,
+      { ensureDefaultCategories: true }
+    );
+
+    const audit = await recordPmsAuditEvent(adminSupabase, {
+      pricingVersionId: versionId,
+      actorUserId: auth.userId,
+      actorRole: auth.callerRole,
+      actionType: "SYNC_MISSING_CATALOG_PRESENTATIONS",
+      entityType: "pms_plan_feature_presentations",
+      entityId: versionId,
+      newValues: syncSummary,
+      strict: true
+    });
+    if (!audit.ok) {
+      return errResult("PMS_AUDIT_FAILURE", audit.error || "Audit recording failed.", 500);
+    }
+
+    const bundle = await loadFullVersionBundle(adminSupabase, versionId);
+    const totalAdded =
+      syncSummary.added_feature_ids.length + syncSummary.added_entitlement_ids.length;
+    return okResult(
+      { bundle, sync_summary: syncSummary },
+      totalAdded > 0
+        ? `Synced ${syncSummary.added_feature_ids.length} missing feature(s) and ${syncSummary.added_entitlement_ids.length} entitlement(s).`
+        : "Draft is already synchronized with all live catalog entries."
+    );
+  } catch (err: any) {
+    return errResult(
+      "PMS_INTERNAL_ERROR",
+      err?.message || "Failed syncing missing catalog presentations.",
+      500
+    );
   }
 };

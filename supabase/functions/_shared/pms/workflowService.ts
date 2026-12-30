@@ -264,14 +264,50 @@ export const evaluatePricingVersionRules = async (
         message: `Plan "${requiredCode}" has an unsafe CTA route.`
       });
     }
-    if (requiredCode === "FREE" && Number(pc.validity_days) !== 7) {
-      findings.push({
-        code: "PMS-VAL-PLAN-006",
-        category: "PLAN",
-        severity: "ERROR",
-        entity: "FREE",
-        message: `Free plan validity_days must be exactly 7 days (found ${pc.validity_days ?? "null"}).`
-      });
+    if (requiredCode === "FREE") {
+      let liveEfmeFreeDays: number | null = null;
+      const ent10FromReport = options.reconciliationReport?.live_efme?.entitlements?.find(
+        (e: any) => e.id === "ENT-010"
+      );
+      const fromReportVal = ent10FromReport?.role_values?.free_user?.value_numeric;
+      if (fromReportVal !== null && fromReportVal !== undefined && Number.isFinite(Number(fromReportVal))) {
+        liveEfmeFreeDays = Math.round(Number(fromReportVal));
+      } else {
+        const { data: liveEntRow } = await adminSupabase
+          .from("role_entitlement_matrix")
+          .select("period_mode, period_days")
+          .eq("role", "free_user")
+          .eq("entitlement_id", "ENT-010")
+          .maybeSingle();
+        if (
+          liveEntRow?.period_mode === "fixed_days" &&
+          liveEntRow?.period_days !== null &&
+          liveEntRow?.period_days !== undefined &&
+          Number.isFinite(Number(liveEntRow.period_days))
+        ) {
+          liveEfmeFreeDays = Math.round(Number(liveEntRow.period_days));
+        }
+      }
+
+      if (liveEfmeFreeDays !== null && liveEfmeFreeDays >= 1) {
+        if (Number(pc.validity_days) !== liveEfmeFreeDays) {
+          findings.push({
+            code: "PMS-VAL-PLAN-006",
+            category: "PLAN",
+            severity: "ERROR",
+            entity: "FREE",
+            message: `Free plan validity_days (${pc.validity_days ?? "null"}) does not match live EFME ENT-010 (${liveEfmeFreeDays} days). Run Reconciliation to sync.`
+          });
+        }
+      } else if (!Number.isFinite(Number(pc.validity_days)) || Number(pc.validity_days) < 1) {
+        findings.push({
+          code: "PMS-VAL-PLAN-006",
+          category: "PLAN",
+          severity: "ERROR",
+          entity: "FREE",
+          message: `Free plan validity_days must be at least 1 day (found ${pc.validity_days ?? "null"}).`
+        });
+      }
     }
   }
 

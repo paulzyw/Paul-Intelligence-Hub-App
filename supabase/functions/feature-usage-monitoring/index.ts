@@ -669,6 +669,217 @@ var handleGetFilterMetadata = async (adminSupabase, _auth, payload = {}) => {
     }
   };
 };
+var isMissingOverviewFeatureParamError = (error) => {
+  const code = String(error?.code || "");
+  const msg = String(error?.message || "");
+  return (
+    code === "PGRST202" ||
+    /could not find the function.*get_fuim_overview/i.test(msg) ||
+    /p_feature_id/i.test(msg)
+  );
+};
+var addIsoDays = (isoDate, deltaDays) => {
+  const ms = Date.parse(`${isoDate}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return isoDate;
+  return new Date(ms + deltaDays * 864e5).toISOString().slice(0, 10);
+};
+var buildFilteredOverviewFallback = async (adminSupabase, opts) => {
+  const startMs = Date.parse(`${opts.startDatePt}T00:00:00Z`);
+  const endMs = Date.parse(`${opts.endDatePt}T00:00:00Z`);
+  const spanDays = Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(1, Math.round((endMs - startMs) / 864e5) + 1) : 30;
+  const prevEndPt = addIsoDays(opts.startDatePt, -1);
+  const prevStartPt = addIsoDays(opts.startDatePt, -spanDays);
+  let catalogQuery = adminSupabase.from("feature_catalog").select("id, feature_key, feature_name, category, display_order").eq("id", opts.featureId);
+  if (opts.category) catalogQuery = catalogQuery.eq("category", opts.category);
+  const { data: catalogRows, error: catalogErr } = await catalogQuery;
+  if (catalogErr) throw catalogErr;
+  const eligibleFeatures = (Array.isArray(catalogRows) ? catalogRows : []).filter((f) => opts.includeInternal || !INTERNAL_FUIM_FEATURE_IDS.has(String(f.id)));
+  const eligibleIds = new Set(eligibleFeatures.map((f) => String(f.id)));
+  const featureMeta = eligibleFeatures[0] || null;
+  let entitledUsersCount = 0;
+  if (featureMeta && typeof adminSupabase.rpc === "function") {
+    const { data: entitledRows, error: entitledErr } = await adminSupabase.rpc("get_fuim_entitled_users_map", {
+      p_end_date: opts.endDatePt,
+      p_org_id: opts.orgId,
+      p_role: opts.role,
+      p_include_internal: opts.includeInternal
+    });
+    if (!entitledErr && Array.isArray(entitledRows)) {
+      const match = entitledRows.find((r) => String(r?.feature_id || "") === opts.featureId);
+      entitledUsersCount = Number(match?.entitled_users_count || 0);
+    }
+  }
+  const allEvents = [];
+  if (eligibleIds.size > 0) {
+    const pageSize = 1e3;
+    let offset = 0;
+    while (offset < 2e4) {
+      let evQuery = adminSupabase.from("feature_usage_events").select("id, event_ts, pt_date, feature_id, event_type, execution_status, denial_reason, action_name, user_id, user_role, organization_id, organizational_unit_id, is_internal_actor, ai_credits_used").eq("feature_id", opts.featureId).gte("pt_date", prevStartPt).lte("pt_date", opts.endDatePt).order("event_ts", { ascending: false }).range(offset, offset + pageSize - 1);
+      if (opts.orgId) evQuery = evQuery.eq("organization_id", opts.orgId);
+      if (opts.unitId) evQuery = evQuery.eq("organizational_unit_id", opts.unitId);
+      if (opts.role) evQuery = evQuery.eq("user_role", opts.role.toLowerCase());
+      if (!opts.includeInternal) evQuery = evQuery.eq("is_internal_actor", false);
+      const { data: pageRows, error: evErr } = await evQuery;
+      if (evErr) throw evErr;
+      const chunk = Array.isArray(pageRows) ? pageRows : [];
+      allEvents.push(...chunk);
+      if (chunk.length < pageSize) break;
+      offset += pageSize;
+    }
+  }
+  const currentEvents = allEvents.filter((e) => e.pt_date >= opts.startDatePt && e.pt_date <= opts.endDatePt);
+  const prevEvents = allEvents.filter((e) => e.pt_date >= prevStartPt && e.pt_date <= prevEndPt);
+  let executeEvents = 0;
+  let deniedEvents = 0;
+  let failedEvents = 0;
+  let totalAiCredits = 0;
+  const activeUserSet = /* @__PURE__ */ new Set();
+  const nonDeniedUserSet = /* @__PURE__ */ new Set();
+  const activeOrgSet = /* @__PURE__ */ new Set();
+  const usedFeatureSet = /* @__PURE__ */ new Set();
+  const dayMap = /* @__PURE__ */ new Map();
+  for (const e of currentEvents) {
+    const et = String(e.event_type || "");
+    if (et === "EXECUTE") executeEvents += 1;
+    if (et === "DENIED") deniedEvents += 1;
+    if (String(e.execution_status || "") === "failed") failedEvents += 1;
+    totalAiCredits += Number(e.ai_credits_used || 0);
+    if (e.user_id) {
+      activeUserSet.add(String(e.user_id));
+      if (et !== "DENIED") nonDeniedUserSet.add(String(e.user_id));
+    }
+    if (e.organization_id) activeOrgSet.add(String(e.organization_id));
+    if (e.feature_id) usedFeatureSet.add(String(e.feature_id));
+    const ptDate = String(e.pt_date || "");
+    if (ptDate) {
+      let bucket = dayMap.get(ptDate);
+      if (!bucket) {
+        bucket = {
+          total_events: 0,
+          execute_events: 0,
+          view_access_events: 0,
+          export_events: 0,
+          denied_events: 0,
+          users: /* @__PURE__ */ new Set()
+        };
+        dayMap.set(ptDate, bucket);
+      }
+      bucket.total_events += 1;
+      if (et === "EXECUTE") bucket.execute_events += 1;
+      if (et === "ACCESS" || et === "VIEW") bucket.view_access_events += 1;
+      if (et === "EXPORT") bucket.export_events += 1;
+      if (et === "DENIED") bucket.denied_events += 1;
+      if (e.user_id) bucket.users.add(String(e.user_id));
+    }
+  }
+  const prevUserSet = /* @__PURE__ */ new Set();
+  for (const e of prevEvents) {
+    if (e.user_id) prevUserSet.add(String(e.user_id));
+  }
+  const dailyTrend = [];
+  const totalTrendDays = Math.min(spanDays, 366);
+  for (let i = 0; i < totalTrendDays; i += 1) {
+    const ptDate = addIsoDays(opts.startDatePt, i);
+    const bucket = dayMap.get(ptDate);
+    dailyTrend.push({
+      pt_date: ptDate,
+      total_events: bucket?.total_events || 0,
+      execute_events: bucket?.execute_events || 0,
+      view_access_events: bucket?.view_access_events || 0,
+      export_events: bucket?.export_events || 0,
+      denied_events: bucket?.denied_events || 0,
+      unique_users: bucket?.users.size || 0
+    });
+  }
+  const totalEvents = currentEvents.length;
+  const adoptionRatePct = entitledUsersCount > 0 ? Number(Math.min(100, nonDeniedUserSet.size / entitledUsersCount * 100).toFixed(2)) : 0;
+  const featureSummaryRows = featureMeta ? [
+    {
+      feature_id: String(featureMeta.id),
+      feature_key: String(featureMeta.feature_key || featureMeta.id),
+      feature_name: String(featureMeta.feature_name || featureMeta.id),
+      category: String(featureMeta.category || "Uncategorized"),
+      display_order: Number(featureMeta.display_order || 0),
+      total_events: totalEvents,
+      execute_events: executeEvents,
+      denied_events: deniedEvents,
+      active_users: nonDeniedUserSet.size,
+      entitled_users: entitledUsersCount,
+      adoption_rate_pct: adoptionRatePct
+    }
+  ] : [];
+  const categoryBreakdown = featureMeta ? [
+    {
+      category: String(featureMeta.category || "Uncategorized"),
+      catalog_features: 1,
+      total_events: totalEvents,
+      unique_users: activeUserSet.size
+    }
+  ] : [];
+  const anomalyRaw = currentEvents.filter((e) => String(e.event_type || "") === "DENIED" || String(e.execution_status || "") === "failed").slice(0, 15);
+  const anomalyUserIds = Array.from(new Set(anomalyRaw.map((e) => e.user_id).filter(Boolean)));
+  const anomalyOrgIds = Array.from(new Set(anomalyRaw.map((e) => e.organization_id).filter(Boolean)));
+  const userEmailMap = /* @__PURE__ */ new Map();
+  const orgNameMap = /* @__PURE__ */ new Map();
+  if (anomalyUserIds.length > 0) {
+    const { data: profRows } = await adminSupabase.from("profiles").select("id, email").in("id", anomalyUserIds);
+    for (const p of Array.isArray(profRows) ? profRows : []) {
+      if (p?.id && p?.email) userEmailMap.set(String(p.id), String(p.email));
+    }
+  }
+  if (anomalyOrgIds.length > 0) {
+    const { data: orgRows } = await adminSupabase.from("organizations").select("id, name").in("id", anomalyOrgIds);
+    for (const o of Array.isArray(orgRows) ? orgRows : []) {
+      if (o?.id && o?.name) orgNameMap.set(String(o.id), String(o.name));
+    }
+  }
+  const recentAnomalies = anomalyRaw.map((e) => ({
+    id: String(e.id),
+    event_ts: e.event_ts,
+    pt_date: e.pt_date,
+    feature_id: String(e.feature_id),
+    feature_name: String(featureMeta?.feature_name || e.feature_id),
+    event_type: e.event_type,
+    execution_status: e.execution_status,
+    denial_reason: e.denial_reason ?? null,
+    action_name: e.action_name,
+    user_id: e.user_id ?? null,
+    user_email: e.user_id && userEmailMap.get(String(e.user_id)) || (e.user_id ? String(e.user_id) : "Unknown"),
+    user_role: e.user_role,
+    organization_id: e.organization_id ?? null,
+    organization_name: e.organization_id && orgNameMap.get(String(e.organization_id)) || "Personal"
+  }));
+  return {
+    window: {
+      start_date_pt: opts.startDatePt,
+      end_date_pt: opts.endDatePt,
+      prev_start_date_pt: prevStartPt,
+      prev_end_date_pt: prevEndPt,
+      timezone: "America/Los_Angeles",
+      include_internal: opts.includeInternal
+    },
+    kpis: {
+      total_events: totalEvents,
+      prev_total_events: prevEvents.length,
+      execute_events: executeEvents,
+      denied_events: deniedEvents,
+      failed_events: failedEvents,
+      denial_rate_pct: totalEvents > 0 ? Number((deniedEvents / totalEvents * 100).toFixed(2)) : 0,
+      active_users: activeUserSet.size,
+      prev_active_users: prevUserSet.size,
+      active_organizations: activeOrgSet.size,
+      features_used: usedFeatureSet.size,
+      catalog_features_count: eligibleFeatures.length,
+      avg_adoption_rate_pct: entitledUsersCount > 0 ? adoptionRatePct : 0,
+      total_ai_credits: Number(totalAiCredits.toFixed(4))
+    },
+    daily_trend: dailyTrend,
+    top_features: featureSummaryRows,
+    least_used_features: featureSummaryRows,
+    category_breakdown: categoryBreakdown,
+    recent_anomalies: recentAnomalies
+  };
+};
 var handleGetOverview = async (adminSupabase, _auth, payload = {}) => {
   const orgCheck = validateOptionalUuidParam(payload, "organization_id", "organization_id");
   if (!orgCheck.ok) return orgCheck.result;
@@ -681,7 +892,8 @@ var handleGetOverview = async (adminSupabase, _auth, payload = {}) => {
   const includeInternal = parseIncludeInternal(payload);
   const role = cleanOptionalFilterText(payload?.role ?? payload?.user_role);
   const category = cleanOptionalFilterText(payload?.category);
-  const { data, error } = await adminSupabase.rpc("get_fuim_overview", {
+  const featureId = cleanOptionalFilterText(payload?.feature_id);
+  const rpcArgs = {
     p_start_date: win.startDatePt,
     p_end_date: win.endDatePt,
     p_org_id: orgCheck.value,
@@ -689,8 +901,42 @@ var handleGetOverview = async (adminSupabase, _auth, payload = {}) => {
     p_role: role,
     p_category: category,
     p_include_internal: includeInternal
-  });
+  };
+  if (featureId) {
+    rpcArgs.p_feature_id = featureId;
+  }
+  const { data, error } = await adminSupabase.rpc("get_fuim_overview", rpcArgs);
   if (error) {
+    if (featureId && isMissingOverviewFeatureParamError(error)) {
+      try {
+        const fallbackData = await buildFilteredOverviewFallback(adminSupabase, {
+          startDatePt: win.startDatePt,
+          endDatePt: win.endDatePt,
+          orgId: orgCheck.value,
+          unitId: unitCheck.value,
+          role,
+          category,
+          featureId,
+          includeInternal
+        });
+        return {
+          ok: true,
+          status: 200,
+          message: "Loaded FUIM executive overview.",
+          data: {
+            ...fallbackData,
+            date_range: win.dateRange
+          }
+        };
+      } catch (fallbackErr) {
+        return {
+          ok: false,
+          status: 400,
+          code: "FUIM_RPC_ERROR",
+          message: fallbackErr?.message || error.message || "Failed to filter FUIM overview by feature."
+        };
+      }
+    }
     return {
       ok: false,
       status: 400,

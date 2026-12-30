@@ -714,3 +714,62 @@ test('Value Engineering engine grants access to all 7 RevOS roles while enforcin
   assert.match(migrationSql, /GRANT EXECUTE ON FUNCTION public\.verify_revos_authorization\(UUID, TEXT, UUID\) TO service_role/);
 });
 
+test('update-organization-entitlements normalizes stale Enterprise plan_code, plan_name, seats, and seat allocations for Personal orgs', async () => {
+  const harness = createBackendAuthHarness('supabase/functions/revos-auth-admin/index.ts', {
+    authUsers: {
+      'hdr.payload.superadmin': { id: 'u-sadmin', email: 'sadmin@example.com' }
+    },
+    db: {
+      profiles: [
+        { id: 'u-sadmin', email: 'sadmin@example.com', role: 'super_admin', full_name: 'Super Admin' }
+      ],
+      revos_profiles: [
+        { id: 'u-sadmin', role: 'super_admin', is_active: true, account_status: 'active', organization_type: 'Enterprise' }
+      ],
+      organizations: [
+        { id: 'org-personal-drift', name: 'Paul Wang Workspace', org_type: 'Personal', status: 'active', retention_days: 7 }
+      ],
+      organization_subscriptions: [
+        {
+          id: 'sub-personal-drift',
+          organization_id: 'org-personal-drift',
+          plan_code: 'enterprise_standard',
+          plan_name: 'Enterprise Standard',
+          status: 'active',
+          purchased_licenses: 25
+        }
+      ],
+      membership_license_allocations: [
+        {
+          id: 'lic-stale-1',
+          organization_id: 'org-personal-drift',
+          membership_id: 'mem-1',
+          license_type: 'revos_seat',
+          status: 'active'
+        }
+      ]
+    }
+  });
+
+  const res = await harness.handler(
+    new Request('https://test/functions/v1/revos-auth-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer hdr.payload.superadmin' },
+      body: JSON.stringify({
+        action: 'update-organization-entitlements',
+        organization_id: 'org-personal-drift',
+        retention_days: 7
+      })
+    })
+  );
+
+  assert.equal(res.status, 200);
+  const sub = harness.db.organization_subscriptions.find((s) => s.organization_id === 'org-personal-drift');
+  assert.equal(sub?.plan_code, 'personal_free');
+  assert.equal(sub?.plan_name, 'Personal Workspace');
+  assert.equal(sub?.purchased_licenses, 1);
+  assert.equal(
+    harness.db.membership_license_allocations.filter((l) => l.organization_id === 'org-personal-drift').length,
+    0
+  );
+});

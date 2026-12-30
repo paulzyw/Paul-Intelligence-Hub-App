@@ -509,6 +509,37 @@ export const deleteDraftVersionBackend = async (
   });
 };
 
+export const initializeDraftScaffoldBackend = async (
+  pricingVersionId: string
+): Promise<{
+  bundle: PmsVersionBundle;
+  scaffold_summary: {
+    added_plan_configs: number;
+    added_offers: number;
+    added_enterprise_config: boolean;
+    added_feature_ids: string[];
+    added_entitlement_ids: string[];
+  };
+}> => {
+  return invokePmsAdmin('initialize-draft-scaffold', {
+    pricing_version_id: pricingVersionId
+  });
+};
+
+export const syncMissingCatalogPresentationsBackend = async (
+  pricingVersionId: string
+): Promise<{
+  bundle: PmsVersionBundle;
+  sync_summary: {
+    added_feature_ids: string[];
+    added_entitlement_ids: string[];
+  };
+}> => {
+  return invokePmsAdmin('sync-missing-catalog-presentations', {
+    pricing_version_id: pricingVersionId
+  });
+};
+
 export type PmsMutableEntityType =
   | 'PLAN_PRESENTATION'
   | 'PRICE_OFFER'

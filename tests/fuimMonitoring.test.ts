@@ -637,7 +637,50 @@ test("WP6 Light & Dark Theme Palette + SSR Render Verification across all 7 FUIM
       onChange: () => {}
     })
   );
-  assert.ok(filterHtml.includes("Include Internal/Admin:"));
+  assert.ok(filterHtml.includes("Admin:"));
+  assert.equal(filterHtml.includes("Include Internal/Admin:"), false);
+
+  const filterBarSrc = fs.readFileSync(
+    path.join(ROOT, "src/apps/revos/monitoring/fuim/FuimFilterBar.tsx"),
+    "utf8"
+  );
+  assert.match(filterBarSrc, /role="listbox"/);
+  assert.match(filterBarSrc, /custom-scrollbar-vertical/);
+
+  const workspaceSrc = fs.readFileSync(
+    path.join(ROOT, "src/apps/revos/monitoring/fuim/FeatureUsageMonitoringWorkspace.tsx"),
+    "utf8"
+  );
+  assert.match(workspaceSrc, /getFuimOverviewBackend\(\{[\s\S]*feature_id:\s*filterState\.featureId/);
+
+  const overviewFilterMigration = fs.readFileSync(
+    path.join(ROOT, "supabase/migrations/20270107_fuim_overview_feature_filter.sql"),
+    "utf8"
+  );
+  assert.match(overviewFilterMigration, /p_feature_id TEXT DEFAULT NULL/);
+  assert.match(
+    overviewFilterMigration,
+    /GRANT EXECUTE ON FUNCTION public\.get_fuim_overview\(DATE, DATE, UUID, UUID, TEXT, TEXT, BOOLEAN, TEXT\) TO service_role/
+  );
+
+  const entitledSyncMigration = fs.readFileSync(
+    path.join(ROOT, "supabase/migrations/20270108_fix_fuim_entitled_users_sync.sql"),
+    "utf8"
+  );
+  assert.match(entitledSyncMigration, /missing_features AS/);
+  assert.match(entitledSyncMigration, /SELECT public\.capture_fuim_entitlement_daily_snapshot\(NULL\);/);
+  assert.match(
+    entitledSyncMigration,
+    /GRANT EXECUTE ON FUNCTION public\.get_fuim_entitled_users_map\(DATE, UUID, TEXT, BOOLEAN\) TO service_role/
+  );
+
+  const fuimBundleSrc = fs.readFileSync(
+    path.join(ROOT, "supabase/functions/feature-usage-monitoring/index.ts"),
+    "utf8"
+  );
+  assert.equal(fuimBundleSrc.includes("p_as_of_date"), false);
+  assert.match(fuimBundleSrc, /p_end_date:\s*opts\.endDatePt/);
+
 
   const overviewHtml = renderToStaticMarkup(
     React.createElement(FuimOverviewTab, {

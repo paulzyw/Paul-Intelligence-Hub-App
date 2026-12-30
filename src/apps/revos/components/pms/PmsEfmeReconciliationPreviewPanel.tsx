@@ -20,6 +20,7 @@ interface PmsEfmeReconciliationPreviewPanelProps {
   canReconcile: boolean;
   busyAction: boolean;
   onRunReconcile: (scope: 'ALL' | 'EFME' | 'FEATURE_CATALOG' | 'UOAMS') => Promise<void>;
+  onSyncMissingCatalog?: () => Promise<void>;
   onUpdateFeaturePresentation: (id: string, data: Record<string, any>) => Promise<void>;
   onUpdateEntitlementPresentation: (id: string, data: Record<string, any>) => Promise<void>;
 }
@@ -34,6 +35,7 @@ export const PmsEfmeReconciliationPreviewPanel: React.FC<PmsEfmeReconciliationPr
   canReconcile,
   busyAction,
   onRunReconcile,
+  onSyncMissingCatalog,
   onUpdateFeaturePresentation,
   onUpdateEntitlementPresentation
 }) => {
@@ -55,6 +57,17 @@ export const PmsEfmeReconciliationPreviewPanel: React.FC<PmsEfmeReconciliationPr
         : []);
 
   const planById = new Map(accountPlans.map((p) => [p.id, p]));
+  const existingFeatureIds = new Set(bundle.feature_presentations.map((fp) => fp.feature_id));
+  const missingCustomerFeatures = liveEfme.customer_features.filter(
+    (f) => !existingFeatureIds.has(f.id)
+  );
+  const existingEntitlementIds = new Set(
+    bundle.entitlement_presentations.map((ep) => ep.entitlement_id)
+  );
+  const missingEntitlementCount = liveEfme.customer_entitlements.filter(
+    (e) => !existingEntitlementIds.has(e.id)
+  ).length;
+  const totalMissingCatalogCount = missingCustomerFeatures.length + missingEntitlementCount;
 
   return (
     <div className="space-y-6">
@@ -176,14 +189,29 @@ export const PmsEfmeReconciliationPreviewPanel: React.FC<PmsEfmeReconciliationPr
               Plan eligibility columns reflect live Dynamic Feature Access Control Matrix values read-only. PA-001 and PA-002 are permanently locked hidden.
             </p>
           </div>
-          {readOnly && (
-            <span className="inline-flex items-center gap-1 text-xs text-text-secondary">
-              <Lock size={12} /> Read-only
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {!readOnly && onSyncMissingCatalog && totalMissingCatalogCount > 0 && (
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => void onSyncMissingCatalog()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={busyAction ? 'animate-spin' : ''} />
+                <span>
+                  Sync Missing Features ({missingCustomerFeatures.length > 0 ? missingCustomerFeatures.length : totalMissingCatalogCount})
+                </span>
+              </button>
+            )}
+            {readOnly && (
+              <span className="inline-flex items-center gap-1 text-xs text-text-secondary">
+                <Lock size={12} /> Read-only
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="overflow-x-auto max-h-[420px]">
+        <div className="overflow-x-auto overflow-y-auto max-h-[420px] custom-scrollbar-vertical custom-scrollbar-horizontal-neutral">
           <table className="w-full text-left text-xs">
             <thead className="sticky top-0 z-10 bg-bg-primary border-b border-border text-text-secondary">
               <tr>
@@ -487,7 +515,14 @@ export const PmsEfmeReconciliationPreviewPanel: React.FC<PmsEfmeReconciliationPr
                               {formatPmsMoney(0, bundle.version.currency_code)}
                               <span className="text-xs font-normal text-text-secondary">
                                 {' '}
-                                / {cfg.validity_days || 7} days
+                                /{' '}
+                                {(() => {
+                                  const liveDays = liveEntitlementMap.get('ENT-010')?.role_values?.free_user?.value_numeric;
+                                  return liveDays !== null && liveDays !== undefined && Number(liveDays) >= 1
+                                    ? Math.round(Number(liveDays))
+                                    : cfg.validity_days || 7;
+                                })()}{' '}
+                                days
                               </span>
                             </p>
                           ) : plan?.plan_code === 'ENTERPRISE' ? (

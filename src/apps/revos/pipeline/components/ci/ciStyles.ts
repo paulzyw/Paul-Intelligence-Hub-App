@@ -111,3 +111,108 @@ export function formatFramingBlock(value: unknown): string {
   }
   return String(value);
 }
+
+export function formatCiConfidenceLabel(confidence?: number | null): string | null {
+  if (typeof confidence !== 'number' || !Number.isFinite(confidence)) return null;
+  if (confidence > 0 && confidence < 1) {
+    return `${Math.round(confidence * 100)}%`;
+  }
+  const clamped = Math.min(5, Math.max(1, Math.round(confidence)));
+  return `${clamped}/5`;
+}
+
+export function resolveCiProfileDimension(
+  dimensionsProfile: Record<string, unknown> | null | undefined,
+  dimKey: string
+): {
+  summary: string;
+  supportedFindings: string[];
+  strengths: string[];
+  weaknesses: string[];
+  informationGaps: string[];
+  evidenceClassification: string | null;
+  evidenceReferences: string[];
+  confidenceLabel: string | null;
+} {
+  const nestedMap =
+    dimensionsProfile?.profile_dimensions &&
+    typeof dimensionsProfile.profile_dimensions === 'object'
+      ? (dimensionsProfile.profile_dimensions as Record<string, unknown>)
+      : null;
+  const raw = nestedMap?.[dimKey] ?? dimensionsProfile?.[dimKey];
+  if (typeof raw === 'string') {
+    return {
+      summary: raw,
+      supportedFindings: [],
+      strengths: [],
+      weaknesses: [],
+      informationGaps: [],
+      evidenceClassification: null,
+      evidenceReferences: [],
+      confidenceLabel: null
+    };
+  }
+  const entry = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+  const toStringList = (val: unknown): string[] =>
+    Array.isArray(val) ? val.filter((item): item is string => typeof item === 'string' && item.trim().length > 0) : [];
+
+  const evidenceRefs = toStringList(entry?.evidence_references);
+  const legacyEvidenceIds = toStringList(entry?.evidence_ids);
+  const gaps = toStringList(entry?.information_gaps);
+  const legacyGaps = toStringList(entry?.unknown_gaps);
+
+  return {
+    summary: typeof entry?.summary === 'string' ? entry.summary.trim() : '',
+    supportedFindings: toStringList(entry?.supported_findings),
+    strengths: toStringList(entry?.strengths),
+    weaknesses: toStringList(entry?.weaknesses),
+    informationGaps: gaps.length > 0 ? gaps : legacyGaps,
+    evidenceClassification:
+      typeof entry?.evidence_classification === 'string' && entry.evidence_classification.trim()
+        ? entry.evidence_classification.trim()
+        : null,
+    evidenceReferences: evidenceRefs.length > 0 ? evidenceRefs : legacyEvidenceIds,
+    confidenceLabel: formatCiConfidenceLabel(
+      typeof entry?.confidence === 'number' ? entry.confidence : null
+    )
+  };
+}
+
+export function extractCiEvidenceHygieneAudit(
+  metadata: Record<string, unknown> | null | undefined
+): {
+  recommended_tier: string | null;
+  credibility_assessment: number | null;
+  contradiction_risk: string | null;
+  validation_next_step: string | null;
+  evaluated_at: string | null;
+} | null {
+  const raw =
+    metadata?.ai_hygiene_audit && typeof metadata.ai_hygiene_audit === 'object'
+      ? (metadata.ai_hygiene_audit as Record<string, unknown>)
+      : null;
+  if (!raw) return null;
+  return {
+    recommended_tier:
+      typeof raw.recommended_tier === 'string' && raw.recommended_tier.trim()
+        ? raw.recommended_tier.trim()
+        : null,
+    credibility_assessment:
+      typeof raw.credibility_assessment === 'number' && Number.isFinite(raw.credibility_assessment)
+        ? Math.min(5, Math.max(1, Math.round(raw.credibility_assessment)))
+        : null,
+    contradiction_risk:
+      typeof raw.contradiction_risk === 'string' && raw.contradiction_risk.trim()
+        ? raw.contradiction_risk.trim()
+        : null,
+    validation_next_step:
+      typeof raw.validation_next_step === 'string' && raw.validation_next_step.trim()
+        ? raw.validation_next_step.trim()
+        : null,
+    evaluated_at:
+      typeof raw.evaluated_at === 'string' && raw.evaluated_at.trim()
+        ? raw.evaluated_at.trim()
+        : null
+  };
+}
+

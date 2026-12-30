@@ -16,8 +16,10 @@ import {
   getPmsAdminOverview,
   getPricingAuditLogs,
   getPricingVersionHistory,
+  initializeDraftScaffold,
   mutateDraftConfiguration,
   seedInitialDraftVersion,
+  syncMissingCatalogPresentations,
   updateDraftVersionMetadata,
   updateGovernanceSettings,
   type ServiceResult
@@ -44,6 +46,8 @@ const resolveRequiredPermissionForAction = (
       return "pms.create_version";
     case "delete-draft-version":
     case "update-version-metadata":
+    case "initialize-draft-scaffold":
+    case "sync-missing-catalog-presentations":
     case "revert-version-to-draft":
     case "archive-pricing-version":
       return "pms.edit_draft";
@@ -166,6 +170,12 @@ export const handlePmsAdminRequest = async (
 
       case "update-version-metadata":
         return toHttpResponse(await updateDraftVersionMetadata(adminSupabase, auth, payload));
+
+      case "initialize-draft-scaffold":
+        return toHttpResponse(await initializeDraftScaffold(adminSupabase, auth, payload));
+
+      case "sync-missing-catalog-presentations":
+        return toHttpResponse(await syncMissingCatalogPresentations(adminSupabase, auth, payload));
 
       case "update-pricing-configuration":
         return toHttpResponse(await mutateDraftConfiguration(adminSupabase, auth, payload));
