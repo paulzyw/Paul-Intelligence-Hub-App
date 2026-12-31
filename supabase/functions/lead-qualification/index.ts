@@ -1161,6 +1161,597 @@ const evaluateQualificationScopeRecord = (
   };
 };
 
+export const MQL_PLAYBOOK_PROMPT_RUBRIC = `
+=========================================
+MQL PLAYBOOK SCORING & IMPROVEMENT RUBRIC (APPLY STRICTLY)
+=========================================
+Use this Playbook rubric when scoring every evidence question and each dimension (Fit, Intent, Engagement, Timing):
+1. FIT (Weight ~25-35%, Min 70):
+   - Strong (80-100): Exact sub-industry/ICP match + proven company scale/budget capacity + named decision-maker, executive, or technical-champion role.
+   - Moderate (50-79): Adjacent industry or SMB/mid-market scale without full ICP proof, or mid-level individual contributor contact.
+   - Weak/Disqualifying (0-49): Outside target industry/ICP (triggers CR001 Disqualification), wrong geography/company size, or student/personal/non-buyer persona.
+2. INTENT (Weight ~25-30%, Min 50-55):
+   - Strong (80-100): High-intent action (Demo Request, Contact Sales, Free Trial usage, formal RFP/service brief) explicitly anchored to a concrete operational problem or quantified business use case.
+   - Moderate (50-79): Pricing/comparison page visits, multi-user collateral downloads, or webinar attendance with partial use-case context.
+   - Weak (0-49): Generic blog reading, single passive email open, unconfirmed curiosity, or Intent < 30 (triggers CR002 Marketing Nurture cap).
+3. ENGAGEMENT (Weight ~20-25%, Min 40-50):
+   - Strong (80-100): Two-way human interaction (discovery call, workshop, live technical Q&A) or deep multi-user trial/sandbox exploration spanning business and technical evaluators.
+   - Moderate (50-79): Responsive email replies, single exploratory call, or isolated product signup without follow-through.
+   - Weak (0-49): Passive-only marketing touches (opens/clicks only), unanswered outreach, or no customer dialogue.
+4. TIMING (Weight ~15-25%, Min 40-50):
+   - Strong (80-100): Dated incumbent contract renewal, approved fiscal budget window, funded transformation program (Cloud/AI/OT), or RFP/tender schedule with explicit start target.
+   - Moderate (50-79): Planned initiative within 2-3 quarters without locked dates or formal funding cycle confirmation.
+   - Weak (0-49): Vague "exploratory / early concept" status, frozen budget, or unknown timeframe.
+- Always reward specific, buyer-verified operational context and concrete dates in both dimension scores and recommendations/next_best_actions tailored to upgrading weak dimensions.
+`;
+
+export const SQL_PLAYBOOK_PROMPT_RUBRIC = `
+=========================================
+SQL 10-DIMENSION PLAYBOOK SCORING RUBRIC (APPLY STRICTLY)
+=========================================
+Score customer-confirmed facts with quantified metrics and named owners in the Strong tier (80-100); keep seller conjecture, unquantified goals, or missing owners in Weak/Moderate tiers (<65):
+1. Business Problem Validation (15%, Mandatory Min 60, CG001): 80-100 requires primary strategic pain confirmed by customer + quantified cost/severity of inaction + compelling event ("why now?").
+2. Business Value & Financial Impact (15%, Mandatory Min 60, CG002): 80-100 requires customer-validated dollar/currency impact + target ROI ratio / payback period tied to executive priority (seller-only ROI assumptions trigger CG002!).
+3. Metrics & Success Criteria (10%, Min 50): 80-100 requires current baseline metric + numeric/percentage target improvement + named customer KPI owner.
+4. Solution Alignment & Technical Fit (10%, Min 50): 80-100 requires mapped must-have functional/workflow fit + verified technical/API/ERP compatibility + InfoSec/compliance feasibility.
+5. Stakeholder Alignment & Champion (10%, Mandatory Min 60, CG003): 80-100 requires named Executive Sponsor with budget authority + active internal Champion + multi-threaded Business/Technical/Procurement consensus.
+6. Decision Criteria & Evaluation Process (10%, Min 50): 80-100 requires weighted scoring criteria + non-negotiable elimination gates + mapped POC/evaluation steps and recommender.
+7. Buying Process & Governance (10%, Min 50, CG004): 80-100 requires documented end-to-end approval chain, budget approvers/veto holders, and Legal/InfoSec/procurement sequence.
+8. Commercial Readiness & Budget (5%, Gate Min 50, CG005): 80-100 requires confirmed budget status/funding owner + commercial model alignment + contracting readiness.
+9. Opportunity Momentum & Urgency (10%, Min 50): 80-100 requires buyer-driven cadence with dated, customer-owned next milestones tied to a cost-of-delay deadline.
+10. Competitive Position & Differentiation (5%, Min 40): 80-100 requires explicitly named competing vendors/incumbents/status-quo alternatives + verified buyer preference; claiming "no competition" without checking status quo is a blind-spot penalty.
+`;
+
+export const OQ_PLAYBOOK_PROMPT_RUBRIC = `
+=========================================
+OPPORTUNITY QUALIFICATION (OQ01–OQ10) PLAYBOOK RUBRIC
+=========================================
+Apply strict Fact vs. Inference discipline and Evidence Source / Validation Strength modulation across OQ01–OQ10:
+- OQ01 (Context, 10%): 80-100 ties scope and measurable outcome to a specific strategic business event prioritized over competing investments.
+- OQ02 (Problem & Impact, 15%, Mandatory Gate >= 70): 80-100 verifies customer-confirmed operational pain, quantified cost of inaction, target KPIs, and ROI business case consistent with SQL intelligence.
+- OQ03 (Solution Fit, 15%, Mandatory Gate >= 70): 80-100 maps functional requirements to solution strengths, documents architecture/integration constraints, and proves adoption/change-management readiness.
+- OQ04 (Engagement & Commitment, 10%): 80-100 shows named multi-team business + technical contacts sharing internal artifacts and assigning internal project resources.
+- OQ05 (Stakeholder Access, 10-15%): 80-100 proves direct Economic Buyer interaction + active internal Champion + mapped resisters/approvers.
+- OQ06 (Buying Process, 10%): 80-100 details vendor evaluation/POC scoring, Finance/Legal/Procurement sign-offs, and InfoSec compliance schedule.
+- OQ07 (Commercial & Funding, 5-10%): 80-100 confirms deal scope aligned with SQL expectations, named budget/cost-center owner, and business-case status.
+- OQ08 (Timeline & Urgency, 5-10%): 80-100 anchors go-live/decision milestones to a forcing event and verifies realistic approval lead times.
+- OQ09 (Advancement Evidence, 3-5%): 80-100 proves completed buyer workshops/sign-offs, shared internal documents, and a dated customer-owned next milestone.
+- OQ10 (Risk Assessment, 2-5%): CRITICALLY REWARD TRANSPARENT RISK AWARENESS (80-100) when the user explicitly identifies top closing risks, competing vendors/incumbents, objections, and concrete mitigation owners/plans. Do NOT penalize candid risk identification; penalize (<50) blind responses claiming "no risks" or "unknown competition".
+- VALIDATION STRENGTH RULE: "unverified" or "Sales Rep Inferred" evidence MUST score lower (<= 72) than "customer_confirmed" or "verified" customer evidence.
+`;
+
+const CANONICAL_SQL_DIMENSIONS = [
+  { code: 'businessProblem', name: 'Business Problem Validation', weight: 0.15, min: 60, mandatory: true },
+  { code: 'businessValue', name: 'Business Value & Financial Impact', weight: 0.15, min: 60, mandatory: true },
+  { code: 'metricsSuccessCriteria', name: 'Metrics & Success Criteria', weight: 0.10, min: 50, mandatory: false },
+  { code: 'solutionAlignment', name: 'Solution Alignment & Technical Fit', weight: 0.10, min: 50, mandatory: false },
+  { code: 'stakeholderAlignment', name: 'Stakeholder Alignment & Champion', weight: 0.10, min: 60, mandatory: true },
+  { code: 'decisionCriteria', name: 'Decision Criteria & Evaluation Process', weight: 0.10, min: 50, mandatory: false },
+  { code: 'buyingProcessGovernance', name: 'Buying Process & Governance', weight: 0.10, min: 50, mandatory: false },
+  { code: 'opportunityMomentum', name: 'Opportunity Momentum & Urgency', weight: 0.10, min: 50, mandatory: false },
+  { code: 'commercialReadiness', name: 'Commercial Readiness & Budget', weight: 0.05, min: 50, mandatory: false },
+  { code: 'competitivePosition', name: 'Competitive Position & Differentiation', weight: 0.05, min: 40, mandatory: false },
+];
+
+export function normalizeSqlDimCode(nameOrCode: string): string {
+  const s = (nameOrCode || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (s.includes('problem')) return 'businessProblem';
+  if (s.includes('value') || s.includes('financial')) return 'businessValue';
+  if (s.includes('metric') || s.includes('success')) return 'metricsSuccessCriteria';
+  if (s.includes('solution') || s.includes('technical')) return 'solutionAlignment';
+  if (s.includes('stakeholder') || s.includes('champion') || s.includes('relationship')) return 'stakeholderAlignment';
+  if (s.includes('criteria') || s.includes('evaluation')) return 'decisionCriteria';
+  if (s.includes('buying') || s.includes('governance') || s.includes('procurement')) return 'buyingProcessGovernance';
+  if (s.includes('momentum') || s.includes('urgency')) return 'opportunityMomentum';
+  if (s.includes('commercial') || s.includes('budget')) return 'commercialReadiness';
+  if (s.includes('competit') || s.includes('differentiat')) return 'competitivePosition';
+  return s;
+}
+
+export function applyMqlPlaybookGuardrails(result: any, assessments: any[] = [], ruleSet?: any) {
+  if (!result || typeof result !== 'object') return result;
+  const clampScore = (val: unknown, fallback = 0) =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.min(100, Math.round(val))) : fallback;
+
+  const defaultWeights: Record<'fit' | 'intent' | 'engagement' | 'timing', number> = {
+    fit: 0.35,
+    intent: 0.30,
+    engagement: 0.20,
+    timing: 0.15
+  };
+  const defaultMins: Record<'fit' | 'intent' | 'engagement' | 'timing', number> = {
+    fit: 70,
+    intent: 50,
+    engagement: 40,
+    timing: 40
+  };
+
+  const evEvals: any[] = Array.isArray(result.reasoning?.evidence_evaluations)
+    ? result.reasoning.evidence_evaluations
+    : [];
+
+  const evScoresByDim: Record<string, number[]> = { fit: [], intent: [], engagement: [], timing: [] };
+  for (const ev of evEvals) {
+    const dim = String(ev?.dimension || '').toLowerCase().trim();
+    if (dim in evScoresByDim && typeof ev?.score === 'number' && Number.isFinite(ev.score)) {
+      evScoresByDim[dim].push(clampScore(ev.score));
+    }
+  }
+
+  if (!result.dimension_scores || typeof result.dimension_scores !== 'object') {
+    result.dimension_scores = { fit: 0, intent: 0, engagement: 0, timing: 0 };
+  }
+
+  for (const dim of ['fit', 'intent', 'engagement', 'timing'] as const) {
+    const evScores = evScoresByDim[dim];
+    const evAvg = evScores.length > 0
+      ? Math.round(evScores.reduce((sum, s) => sum + s, 0) / evScores.length)
+      : null;
+
+    const rawDim = result.dimension_scores[dim];
+    let dimScore = typeof rawDim === 'number' && Number.isFinite(rawDim) ? clampScore(rawDim) : (evAvg ?? 0);
+
+    // Reconcile AI dimension score to evidence evaluation average when diverging by > 8 pts
+    if (evAvg !== null && Math.abs(dimScore - evAvg) > 8) {
+      dimScore = evAvg;
+    }
+    result.dimension_scores[dim] = clampScore(dimScore);
+  }
+
+  let totalWeightedScore = 0;
+  let totalWeight = 0;
+  for (const dim of ['fit', 'intent', 'engagement', 'timing'] as const) {
+    const score = result.dimension_scores[dim];
+    const configuredWeight = ruleSet?.engine?.dimensions?.[dim]?.weight;
+    const weight = typeof configuredWeight === 'number' && configuredWeight > 0
+      ? configuredWeight
+      : defaultWeights[dim];
+    totalWeightedScore += score * weight;
+    totalWeight += weight;
+  }
+
+  if (totalWeight > 0) {
+    result.qualification_score = Math.round(totalWeightedScore / totalWeight);
+  }
+
+  // Enforce deterministic MQL Critical Rules (CR001 Industry Match, CR002 Intent Floor, Min Thresholds)
+  const industryEvEval = evEvals.find((ev) => {
+    const id = String(ev?.evidence_id || '').toLowerCase();
+    return id === 'fit_industry_match' || id === 'industry_match';
+  });
+  const industryAssessment = (assessments || []).find((a) => {
+    const id = String(a?.evidence_id || '').toLowerCase();
+    return id === 'fit_industry_match' || id === 'industry_match';
+  });
+  const industryText = String(industryAssessment?.evidence_value || '').toLowerCase();
+  const explicitIndustryDisqualifyText =
+    /\b(outside\s+(?:target\s+)?(?:icp|industry)|wrong\s+industry|not\s+in\s+(?:target\s+)?(?:icp|industry)|disqualified\s+industry)\b/i.test(
+      industryText
+    );
+  const industryNegative =
+    explicitIndustryDisqualifyText ||
+    (industryEvEval && (industryEvEval.matched_type === 'negative' || Number(industryEvEval.score) < 30));
+
+  const minFit = Number(ruleSet?.engine?.dimensions?.fit?.minimumScore ?? defaultMins.fit);
+  const minIntent = Number(ruleSet?.engine?.dimensions?.intent?.minimumScore ?? defaultMins.intent);
+  const minEng = Number(ruleSet?.engine?.dimensions?.engagement?.minimumScore ?? defaultMins.engagement);
+  const minTiming = Number(ruleSet?.engine?.dimensions?.timing?.minimumScore ?? defaultMins.timing);
+
+  const fitScore = result.dimension_scores.fit;
+  const intentScore = result.dimension_scores.intent;
+  const engScore = result.dimension_scores.engagement;
+  const timingScore = result.dimension_scores.timing;
+  const overall = clampScore(result.qualification_score);
+
+  if (industryNegative || overall < 35) {
+    result.qualification_status = 'Disqualified';
+  } else if (intentScore < 30) {
+    result.qualification_status = 'Marketing Nurture';
+  } else if (
+    overall >= 85 &&
+    fitScore >= minFit &&
+    intentScore >= minIntent &&
+    engScore >= minEng &&
+    timingScore >= minTiming
+  ) {
+    result.qualification_status = 'Highly Qualified MQL';
+  } else if (overall >= 70 && fitScore >= minFit && intentScore >= minIntent) {
+    result.qualification_status = 'Qualified MQL';
+  } else {
+    result.qualification_status = 'Marketing Nurture';
+  }
+
+  result.confidence_score = clampScore(result.confidence_score, 70);
+  return result;
+}
+
+export function applySqlPlaybookGuardrails(result: any, allDefinedEvidence: any[] = []) {
+  if (!result || typeof result !== 'object') return result;
+
+  const eaMap = new Map<string, any>();
+  if (Array.isArray(result.evidence_assessments)) {
+    result.evidence_assessments.forEach((ea: any) => {
+      if (ea && ea.evidence_object_id) {
+        eaMap.set(ea.evidence_object_id, ea);
+      }
+    });
+  }
+
+  const verifiedEvidenceAssessments = (allDefinedEvidence || []).map((evDef: any) => {
+    const ea = eaMap.get(evDef.evidence_id);
+    const rawScore = typeof ea?.signal_score === 'number' && Number.isFinite(ea.signal_score)
+      ? Math.max(0, Math.min(100, Math.round(ea.signal_score)))
+      : null;
+
+    const matchType = ea?.matched_type === 'positive' || (rawScore !== null && rawScore >= 80)
+      ? 'positive'
+      : ea?.matched_type === 'negative' || (rawScore !== null && rawScore < 50)
+        ? 'negative'
+        : 'neutral';
+
+    return {
+      evidence_object_id: evDef.evidence_id,
+      evidence_name: evDef.evidence_name || evDef.question || evDef.evidence_id,
+      dimension_name: evDef.dimension_name || '',
+      evidence_strength: ea?.evidence_strength || (matchType === 'positive' ? 'strong' : matchType === 'negative' ? 'weak' : 'moderate'),
+      matched_type: ea?.matched_type || matchType,
+      signal_score: rawScore !== null ? rawScore : (matchType === 'positive' ? 85 : matchType === 'negative' ? 35 : 60),
+      identification_assessment: ea?.identification_assessment || ea?.depth_assessment || ea?.validation_assessment || "No AI audit assessment provided by reasoning engine for this question.",
+      validation_assessment: ea?.validation_assessment || "",
+      depth_assessment: ea?.depth_assessment || "",
+      tags: [
+        { label: evDef.dimension_name || 'Dimension', type: 'dimension' },
+        { label: matchType === 'positive' ? 'POSITIVE MATCH' : matchType === 'negative' ? 'NEGATIVE MATCH' : 'NEUTRAL MATCH', type: matchType }
+      ]
+    };
+  });
+
+  result.evidence_assessments = verifiedEvidenceAssessments;
+
+  const dimCodeToEvidenceScores: Record<string, number[]> = {};
+  result.evidence_assessments.forEach((ea: any) => {
+    const dimCode = normalizeSqlDimCode(ea.dimension_name || '');
+    if (!dimCodeToEvidenceScores[dimCode]) dimCodeToEvidenceScores[dimCode] = [];
+    if (typeof ea.signal_score === 'number') {
+      dimCodeToEvidenceScores[dimCode].push(ea.signal_score);
+    }
+  });
+
+  const existingDimMap = new Map();
+  if (Array.isArray(result.dimension_assessments)) {
+    result.dimension_assessments.forEach((da: any) => {
+      const c = normalizeSqlDimCode(da.dimension_code || da.dimension_name);
+      existingDimMap.set(c, da);
+    });
+  }
+
+  let weightedScoreSum = 0;
+  let totalWeight = 0;
+  const verifiedDimensionAssessments: any[] = [];
+
+  CANONICAL_SQL_DIMENSIONS.forEach(dim => {
+    const existing = existingDimMap.get(dim.code);
+    const evScores = dimCodeToEvidenceScores[dim.code] || [];
+    const evAvg = evScores.length > 0 ? Math.round(evScores.reduce((a, b) => a + b, 0) / evScores.length) : null;
+
+    let dimScore = existing && typeof existing.score === 'number' && Number.isFinite(existing.score)
+      ? Math.max(0, Math.min(100, Math.round(existing.score)))
+      : (evAvg ?? 50);
+
+    // Guardrail: tighten reconciliation from >15 to >8 so Playbook-grade evidence lifts dimension score predictably
+    if (evAvg !== null && Math.abs(dimScore - evAvg) > 8) {
+      dimScore = evAvg;
+    }
+
+    weightedScoreSum += dimScore * dim.weight;
+    totalWeight += dim.weight;
+
+    verifiedDimensionAssessments.push({
+      dimension_code: dim.code,
+      dimension_name: dim.name,
+      score: dimScore,
+      confidence: existing && typeof existing.confidence === 'number' ? existing.confidence : 70,
+      assessment_summary: existing?.assessment_summary || `${dim.name} evaluated.`,
+      strengths: Array.isArray(existing?.strengths) ? existing.strengths : [],
+      weaknesses: Array.isArray(existing?.weaknesses) ? existing.weaknesses : [],
+      risks: Array.isArray(existing?.risks) ? existing.risks : []
+    });
+  });
+
+  result.dimension_assessments = verifiedDimensionAssessments;
+
+  const calculatedOverallScore = Math.round(weightedScoreSum / (totalWeight || 1));
+
+  const bpDim = verifiedDimensionAssessments.find(d => d.dimension_code === 'businessProblem');
+  const shaDim = verifiedDimensionAssessments.find(d => d.dimension_code === 'stakeholderAlignment');
+  const bpgDim = verifiedDimensionAssessments.find(d => d.dimension_code === 'buyingProcessGovernance');
+  const crDim = verifiedDimensionAssessments.find(d => d.dimension_code === 'commercialReadiness');
+
+  const bpScore = bpDim?.score ?? 0;
+  const shaScore = shaDim?.score ?? 0;
+  const bpgScore = bpgDim?.score ?? 0;
+  const crScore = crDim?.score ?? 0;
+
+  const aiGates: any[] = Array.isArray(result.critical_gates) ? result.critical_gates : [];
+  const isAIGateTriggered = (id: string) => aiGates.some(g => g.gate_id === id && g.triggered === true);
+
+  const cg001Triggered = bpScore < 60 || isAIGateTriggered('CG001');
+  const cg002Triggered = isAIGateTriggered('CG002');
+  const cg003Triggered = shaScore < 50 || isAIGateTriggered('CG003');
+  const cg004Triggered = bpgScore < 45 || isAIGateTriggered('CG004');
+  const cg005Triggered = crScore < 40 || isAIGateTriggered('CG005');
+
+  let calculatedConfidence = typeof result.qualification_summary?.confidence_score === 'number'
+    ? result.qualification_summary.confidence_score
+    : 65;
+
+  if (cg001Triggered) calculatedConfidence = Math.min(calculatedConfidence, 40);
+  if (cg002Triggered) calculatedConfidence = Math.min(calculatedConfidence, 50);
+  if (cg005Triggered) calculatedConfidence = Math.min(calculatedConfidence, 50);
+  if (cg003Triggered) calculatedConfidence = Math.min(calculatedConfidence, 60);
+  if (cg004Triggered) calculatedConfidence = Math.min(calculatedConfidence, 60);
+
+  let finalStatus = 'Borderline_SQL';
+  let statusRationale = '';
+
+  if (cg005Triggered || calculatedOverallScore < 30) {
+    finalStatus = 'Disqualified';
+    statusRationale = cg005Triggered
+      ? 'Disqualified by Critical Gate CG005: Commercial feasibility and purchasing pathway are unviable.'
+      : 'Disqualified: Overall qualification score falls below the minimum viable threshold (30).';
+  } else if (cg001Triggered || cg002Triggered) {
+    finalStatus = 'Needs_Nurturing';
+    statusRationale = cg001Triggered
+      ? 'Qualification Blocked by Critical Gate CG001: Business Problem validation score is below mandatory threshold (60).'
+      : 'Qualification Blocked by Critical Gate CG002: Evidence is primarily unconfirmed seller assumptions.';
+  } else if (cg003Triggered || cg004Triggered) {
+    finalStatus = 'Borderline_SQL';
+    statusRationale = cg003Triggered
+      ? 'Limited to Borderline SQL by Critical Gate CG003: Executive stakeholder or champion is unconfirmed.'
+      : 'Limited to Borderline SQL by Critical Gate CG004: Customer buying and procurement governance process is unverified.';
+  } else if (calculatedOverallScore >= 75 && calculatedConfidence >= 70 && bpScore >= 60 && shaScore >= 60) {
+    finalStatus = 'SQL_Qualified';
+    statusRationale = 'SQL Qualified: Strong evidence maturity, verified business problem, and clear buying readiness.';
+  } else if (calculatedOverallScore >= 55 && calculatedConfidence >= 45) {
+    finalStatus = 'Borderline_SQL';
+    statusRationale = 'Borderline SQL: Moderate qualification maturity; requires targeted discovery before full confirmation.';
+  } else {
+    finalStatus = 'Needs_Nurturing';
+    statusRationale = 'Needs Nurturing: Insufficient qualification maturity across core MEDDPICC dimensions.';
+  }
+
+  if (!result.qualification_summary) result.qualification_summary = {};
+  result.qualification_summary.overall_score = calculatedOverallScore;
+  result.qualification_summary.confidence_score = calculatedConfidence;
+  result.qualification_summary.qualification_status = finalStatus;
+
+  if (statusRationale) {
+    const existingSummary = result.qualification_summary.summary || '';
+    if (!existingSummary.toLowerCase().includes(finalStatus.toLowerCase().replace(/_/g, ' '))) {
+      result.qualification_summary.summary = `${statusRationale} ${existingSummary}`.trim();
+    }
+    if (result.explainability) {
+      result.explainability.decision_reasoning = `${statusRationale} ${result.explainability.decision_reasoning || ''}`.trim();
+    }
+  }
+
+  if (!result.sql_promotion_recommendation) {
+    result.sql_promotion_recommendation = {};
+  }
+  const shouldPromote = finalStatus === 'SQL_Qualified' || finalStatus === 'Borderline_SQL';
+  result.sql_promotion_recommendation.should_promote = shouldPromote;
+  result.sql_promotion_recommendation.decision = shouldPromote ? "YES" : "NO";
+  if (!result.sql_promotion_recommendation.recommendation_rationale) {
+    result.sql_promotion_recommendation.recommendation_rationale = shouldPromote
+      ? `All core MEDDPICC dimensions show strong alignment. The opportunity is cleared for standard pipeline promotion and executive resource allocation.`
+      : `Do not promote yet. Critical business problems, metrics, or stakeholder inputs are missing. Re-engage in active discovery before promoting.`;
+  }
+
+  return result;
+}
+
+export function applyOqPlaybookGuardrails(
+  result: any,
+  allDefinedEvidence: any[] = [],
+  evidenceRecordsMapOrObj?: Map<string, any> | Record<string, any>
+) {
+  if (!result || typeof result !== 'object') return result;
+
+  const getUserRec = (evidenceId: string) => {
+    if (!evidenceRecordsMapOrObj) return undefined;
+    if (typeof (evidenceRecordsMapOrObj as any).get === 'function') {
+      return (evidenceRecordsMapOrObj as Map<string, any>).get(evidenceId);
+    }
+    return (evidenceRecordsMapOrObj as Record<string, any>)[evidenceId];
+  };
+
+  const eaMap = new Map<string, any>();
+  if (Array.isArray(result.evidence_assessments)) {
+    result.evidence_assessments.forEach((ea: any) => {
+      if (ea && (ea.evidence_object_id || ea.evidence_id)) {
+        eaMap.set(ea.evidence_object_id || ea.evidence_id, ea);
+      }
+    });
+  }
+
+  const verifiedEvidenceAssessments = (allDefinedEvidence || []).map((evDef: any) => {
+    const ea = eaMap.get(evDef.evidence_id);
+    const userRec = getUserRec(evDef.evidence_id);
+    const userAnswer = userRec?.answer_value ?? evDef.user_answer ?? '';
+    const isBlank = !userAnswer || String(userAnswer).trim() === '' || String(userAnswer).toLowerCase() === '[unanswered]' || String(userAnswer).toLowerCase() === 'not specified / unknown';
+
+    const rawSource = String(userRec?.evidence_source || evDef.evidence_source || 'Sales Rep Inferred');
+    const rawStrength = String(userRec?.evidence_strength || evDef.validation_strength || evDef.evidence_strength || 'unverified');
+    const lowerStrength = rawStrength.toLowerCase();
+    const lowerSource = rawSource.toLowerCase();
+
+    let score = typeof ea?.signal_score === 'number' && Number.isFinite(ea.signal_score)
+      ? Math.max(0, Math.min(100, Math.round(ea.signal_score)))
+      : (isBlank ? 25 : 75);
+
+    const isUnverified = lowerStrength === 'unverified' || lowerSource.includes('inferred') || lowerSource.includes('guess');
+    const isConfirmed = !isUnverified && (lowerStrength === 'verified' || lowerStrength === 'customer_confirmed');
+
+    if (isBlank) {
+      score = Math.min(score, 25);
+    } else if (isUnverified) {
+      // Unverified / Sales Rep Inferred evidence stays deterministically bounded <= 72
+      score = Math.min(score, 72);
+    } else if (isConfirmed && (ea?.matched_type === 'positive' || score >= 70)) {
+      const floor = lowerStrength === 'verified' ? 78 : 75;
+      score = Math.min(100, Math.max(score, floor));
+    }
+
+    const matchType = ea?.matched_type === 'negative' || score < 50
+      ? 'negative'
+      : (ea?.matched_type === 'positive' || score >= 75) && score >= 75
+        ? 'positive'
+        : 'neutral';
+
+    const matchLabel = matchType === 'positive' ? 'POSITIVE MATCH'
+      : matchType === 'negative' ? 'NEGATIVE MATCH'
+        : 'NEUTRAL MATCH';
+
+    return {
+      evidence_object_id: evDef.evidence_id,
+      evidence_name: evDef.question_text || evDef.evidence_name || 'Opportunity Evidence Finding',
+      dimension_code: evDef.dimension_code,
+      dimension_name: evDef.dimension_name,
+      user_answer: userAnswer,
+      evidence_source: rawSource,
+      validation_strength: rawStrength,
+      signal_score: score,
+      identification_assessment: ea?.identification_assessment || (isBlank
+        ? `No customer evidence collected for this question. Creates an information gap in ${evDef.dimension_name}.`
+        : `Customer response recorded: "${userAnswer}". Evaluated against target criteria for ${evDef.dimension_name}.`),
+      tags: [
+        { label: evDef.dimension_name, type: 'dimension' },
+        { label: matchLabel, type: matchType }
+      ]
+    };
+  });
+
+  result.evidence_assessments = verifiedEvidenceAssessments;
+
+  const evScoresByDim: Record<string, number[]> = {};
+  verifiedEvidenceAssessments.forEach((ea: any) => {
+    const code = String(ea.dimension_code || '').toUpperCase().trim();
+    if (!code) return;
+    if (!evScoresByDim[code]) evScoresByDim[code] = [];
+    if (typeof ea.signal_score === 'number') {
+      evScoresByDim[code].push(ea.signal_score);
+    }
+  });
+
+  const dimWeights: Record<string, number> = {
+    OQ01: 0.10, OQ02: 0.15, OQ03: 0.15, OQ04: 0.10, OQ05: 0.10,
+    OQ06: 0.10, OQ07: 0.10, OQ08: 0.10, OQ09: 0.05, OQ10: 0.05
+  };
+
+  const dimensionList = Array.isArray(result.dimension_assessments)
+    ? result.dimension_assessments
+    : (Array.isArray(result.dimension_results) ? result.dimension_results : []);
+
+  const dimScoreMap = new Map<string, number>();
+
+  if (dimensionList.length > 0) {
+    let weightedSum = 0;
+    let confidenceSum = 0;
+    let totalWeight = 0;
+
+    dimensionList.forEach((dr: any) => {
+      const code = String(dr.dimension_code || dr.dimension_id || 'OQ01').toUpperCase().trim();
+      const evScores = evScoresByDim[code] || [];
+      const evAvg = evScores.length > 0
+        ? Math.round(evScores.reduce((a, b) => a + b, 0) / evScores.length)
+        : null;
+
+      let dimScore = typeof dr.score === 'number' && Number.isFinite(dr.score)
+        ? Math.max(0, Math.min(100, Math.round(dr.score)))
+        : (evAvg ?? 50);
+
+      // Reconcile dimension score with modulated evidence signal_score average when diverging by > 8 pts
+      if (evAvg !== null && Math.abs(dimScore - evAvg) > 8) {
+        dimScore = evAvg;
+      }
+      dr.score = dimScore;
+      dimScoreMap.set(code, dimScore);
+
+      const w = dimWeights[code] || 0.10;
+      weightedSum += dimScore * w;
+      confidenceSum += (typeof dr.confidence === 'number' ? dr.confidence : 70) * w;
+      totalWeight += w;
+    });
+
+    if (totalWeight > 0) {
+      result.qualification_summary = result.qualification_summary || {};
+      result.qualification_summary.overall_score = Math.round(weightedSum / totalWeight);
+      result.qualification_summary.confidence_score = Math.round(confidenceSum / totalWeight);
+    }
+  }
+
+  if (!result.qualification_summary) result.qualification_summary = {};
+  const finalOverallScore = typeof result.qualification_summary.overall_score === 'number'
+    ? Math.max(0, Math.min(100, Math.round(result.qualification_summary.overall_score)))
+    : 0;
+  let finalConfidenceScore = typeof result.qualification_summary.confidence_score === 'number'
+    ? Math.max(0, Math.min(100, Math.round(result.qualification_summary.confidence_score)))
+    : 0;
+
+  const oq02Score = dimScoreMap.get('OQ02') ?? 0;
+  const oq03Score = dimScoreMap.get('OQ03') ?? 0;
+  const hasHighContradiction = Array.isArray(result.contradictions) &&
+    result.contradictions.some((c: any) => String(c?.contradiction_severity || '').toLowerCase() === 'high');
+  const hasCriticalRisk = Array.isArray(result.risk_analysis) &&
+    result.risk_analysis.some((r: any) => String(r?.severity || '').toLowerCase() === 'critical');
+
+  if (hasHighContradiction) {
+    finalConfidenceScore = Math.max(15, finalConfidenceScore - 20);
+  }
+
+  let status: string;
+  if (finalOverallScore < 40) {
+    status = 'DISQUALIFIED';
+  } else if (finalOverallScore < 60) {
+    status = 'EVIDENCE_INSUFFICIENT';
+  } else if (
+    finalOverallScore >= 80 &&
+    oq02Score >= 70 &&
+    oq03Score >= 70 &&
+    !hasHighContradiction &&
+    !hasCriticalRisk
+  ) {
+    status = 'QUALIFIED';
+  } else {
+    status = 'CONDITIONALLY_QUALIFIED';
+  }
+
+  let healthIndicator: 'Strong' | 'Moderate' | 'Weak' | 'Critical' = 'Moderate';
+  if (finalOverallScore >= 80 && finalConfidenceScore >= 70 && !hasCriticalRisk) {
+    healthIndicator = 'Strong';
+  } else if (finalOverallScore >= 60) {
+    healthIndicator = 'Moderate';
+  } else if (finalOverallScore >= 40) {
+    healthIndicator = 'Weak';
+  } else {
+    healthIndicator = 'Critical';
+  }
+
+  result.qualification_summary.overall_score = finalOverallScore;
+  result.qualification_summary.confidence_score = finalConfidenceScore;
+  result.qualification_summary.qualification_status = status;
+  result.qualification_summary.health_indicator = healthIndicator;
+
+  if (!result.opportunity_promotion_recommendation) {
+    result.opportunity_promotion_recommendation = {};
+  }
+  const shouldPromote = status === 'QUALIFIED' || (status === 'CONDITIONALLY_QUALIFIED' && finalOverallScore >= 65 && !hasCriticalRisk);
+  result.opportunity_promotion_recommendation.should_promote = shouldPromote;
+  result.opportunity_promotion_recommendation.decision = shouldPromote ? 'YES' : 'NO';
+
+  return result;
+}
+
 function buildQualificationPrompt(lead: any, assessments: any[], campaign: any, combinedConfig: any, ruleSet: any) {
   // Build a mapping of evidence definitions for easy prompt injection
   const evidenceMap = new Map();
@@ -1176,8 +1767,8 @@ function buildQualificationPrompt(lead: any, assessments: any[], campaign: any, 
   const formattedEvidence = assessments.map(a => {
     const configItem = evidenceMap.get(a.evidence_id);
     const def = configItem?.definition;
-    const name = def?.name || a.evidence_id;
-    const question = def?.question || '';
+    const name = def?.evidenceName || def?.name || a.evidence_id;
+    const question = def?.definition || def?.question || '';
     const positiveSignals = def?.positiveSignals ? JSON.stringify(def.positiveSignals) : 'N/A';
     const negativeSignals = def?.negativeSignals ? JSON.stringify(def.negativeSignals) : 'N/A';
     const userResponse = a.evidence_value || 'Not Specified / Unknown';
@@ -1249,12 +1840,13 @@ ${formattedEvidence}
 =========================================
 Enforce the following dimensional weights, minimum scores, and critical rules precisely:
 ${formattedRules}
+${MQL_PLAYBOOK_PROMPT_RUBRIC}
 
 =========================================
 ANALYSIS & DECISION INSTRUCTIONS
 =========================================
 1. **Analyze Dimensions**: Determine a score (0 to 100) for each of the four dimensions (Fit, Intent, Engagement, Timing).
-   - Higher scores are given when the User-Entered Answer aligns with Expected Positive Indicators.
+   - Higher scores are given when the User-Entered Answer aligns with Expected Positive Indicators and the MQL Playbook Rubric.
    - Lower scores are given when the User-Entered Answer matches Expected Negative Indicators, is "Not Specified / Unknown", or directly contradicts the target market/ICP.
 2. **Apply Critical Logic Rules**: Check if any "Critical Logic Rules" are triggered. If they are, adjust the overall qualification status accordingly.
 3. **Calculate Overall Qualification Score**: Compute a weighted average of the 4 dimensions based on the scoring weights specified in the rules above.
@@ -1263,9 +1855,9 @@ ANALYSIS & DECISION INSTRUCTIONS
    - 'Qualified MQL'
    - 'Marketing Nurture'
    - 'Disqualified'
-5. **Formulate Explanations**: Provide structured, evidence-based reasoning for each score, and recommend concrete, actionable Next Best Actions for sales/marketing alignment.
+5. **Formulate Explanations**: Provide structured, evidence-based reasoning for each score, and recommend concrete, actionable Next Best Actions tailored to the MQL Playbook improvements.
 6. **Detailed Question-Level Evaluations**: In the "reasoning.evidence_evaluations" array, return a detailed evaluation breakdown for EVERY single question listed under Section 3 above:
-   - "evidence_id" must match the original evidence ID (e.g., "industry_match", "intent_signals").
+   - "evidence_id" must match the original evidence ID (e.g., "fit_industry_match", "intent_signals").
    - "evidence_name" must be the human-friendly name of the evidence item.
    - "dimension" must be the dimension name ('fit', 'intent', 'engagement', 'timing').
    - "score" must be the specific score (0 to 100) that you assign to the user's response to this specific question, depending on how closely it matched positive signals (higher score, e.g. 80-100) or negative signals (lower score, e.g. 0-30). If not populated, neutral, or unknown, score should be low.
@@ -3126,35 +3718,6 @@ serve(async (req: Request) => {
         });
       }
 
-       // Format the prompt for Gemini using 10 MEDDPICC dimensions and canonical SQL_qualification_rules.json policies
-      const canonicalDimensions = [
-        { code: 'businessProblem', name: 'Business Problem Validation', weight: 0.15, min: 60, mandatory: true },
-        { code: 'businessValue', name: 'Business Value & Financial Impact', weight: 0.15, min: 60, mandatory: true },
-        { code: 'metricsSuccessCriteria', name: 'Metrics & Success Criteria', weight: 0.10, min: 50, mandatory: false },
-        { code: 'solutionAlignment', name: 'Solution Alignment & Technical Fit', weight: 0.10, min: 50, mandatory: false },
-        { code: 'stakeholderAlignment', name: 'Stakeholder Alignment & Champion', weight: 0.10, min: 60, mandatory: true },
-        { code: 'decisionCriteria', name: 'Decision Criteria & Evaluation Process', weight: 0.10, min: 50, mandatory: false },
-        { code: 'buyingProcessGovernance', name: 'Buying Process & Governance', weight: 0.10, min: 50, mandatory: false },
-        { code: 'opportunityMomentum', name: 'Opportunity Momentum & Urgency', weight: 0.10, min: 50, mandatory: false },
-        { code: 'commercialReadiness', name: 'Commercial Readiness & Budget', weight: 0.05, min: 50, mandatory: false },
-        { code: 'competitivePosition', name: 'Competitive Position & Differentiation', weight: 0.05, min: 40, mandatory: false },
-      ];
-
-      const normalizeDimCode = (nameOrCode: string): string => {
-        const s = (nameOrCode || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        if (s.includes('problem')) return 'businessProblem';
-        if (s.includes('value') || s.includes('financial')) return 'businessValue';
-        if (s.includes('metric') || s.includes('success')) return 'metricsSuccessCriteria';
-        if (s.includes('solution') || s.includes('technical')) return 'solutionAlignment';
-        if (s.includes('stakeholder') || s.includes('champion')) return 'stakeholderAlignment';
-        if (s.includes('criteria') || s.includes('evaluation')) return 'decisionCriteria';
-        if (s.includes('buying') || s.includes('governance') || s.includes('procurement')) return 'buyingProcessGovernance';
-        if (s.includes('momentum') || s.includes('urgency')) return 'opportunityMomentum';
-        if (s.includes('commercial') || s.includes('budget')) return 'commercialReadiness';
-        if (s.includes('competit') || s.includes('differentiat')) return 'competitivePosition';
-        return s;
-      };
-
       const systemInstruction = `You are the RevOS SQL Qualification Reasoning Engine.
 You are an AI sales qualification strategist specialized in enterprise opportunity assessment.
 Your core persona is an elite synthesis of: Senior McKinsey Strategy Partner + Enterprise Chief Revenue Officer (CRO) + B2B RevOps Architect + Solution Selling Authority.
@@ -3243,6 +3806,7 @@ ${JSON.stringify(industry_context || {})}
   * CG003: No identified business owner / champion -> LIMITS to Borderline_SQL (Max Conf: 60)
   * CG004: Unknown evaluation / procurement process -> LIMITS to Borderline_SQL (Max Conf: 60)
   * CG005: No realistic budget / commercial pathway -> BLOCKS SQL (Outcome: Disqualified, Max Conf: 50)
+${SQL_PLAYBOOK_PROMPT_RUBRIC}
 
 === DEFINED EVIDENCE QUESTIONS & ACTUAL USER RESPONSES ===
 Analyze the actual user-entered answer for each and every evidence question below:
@@ -3435,188 +3999,11 @@ EVALUATION INSTRUCTIONS:
       const result = JSON.parse(response.text || '{}');
       const executionTimeMs = Date.now() - startTime;
 
-      // =========================================================================
       // DETERMINISTIC RULE GUARDRAIL ENGINE (DSP001, OSP001, CGP001, QDP001)
-      // =========================================================================
-
-      // 1. Harmonize evidence assessments from Gemini reasoning engine and guarantee complete coverage
-      const eaMap = new Map<string, any>();
-      if (Array.isArray(result.evidence_assessments)) {
-        result.evidence_assessments.forEach((ea: any) => {
-          if (ea && ea.evidence_object_id) {
-            eaMap.set(ea.evidence_object_id, ea);
-          }
-        });
-      }
-
-      const verifiedEvidenceAssessments = allDefinedEvidence.map((evDef: any) => {
-        const ea = eaMap.get(evDef.evidence_id);
-        const matchType = ea?.matched_type === 'positive' || (typeof ea?.signal_score === 'number' && ea.signal_score >= 80) ? 'positive'
-          : ea?.matched_type === 'negative' || (typeof ea?.signal_score === 'number' && ea.signal_score < 50) ? 'negative'
-          : 'neutral';
-        
-        return {
-          evidence_object_id: evDef.evidence_id,
-          evidence_name: evDef.evidence_name || evDef.question || evDef.evidence_id,
-          dimension_name: evDef.dimension_name || '',
-          evidence_strength: ea?.evidence_strength || (matchType === 'positive' ? 'strong' : matchType === 'negative' ? 'weak' : 'moderate'),
-          matched_type: ea?.matched_type || matchType,
-          signal_score: typeof ea?.signal_score === 'number' ? ea.signal_score : (matchType === 'positive' ? 85 : matchType === 'negative' ? 35 : 60),
-          identification_assessment: ea?.identification_assessment || ea?.depth_assessment || ea?.validation_assessment || "No AI audit assessment provided by reasoning engine for this question.",
-          validation_assessment: ea?.validation_assessment || "",
-          depth_assessment: ea?.depth_assessment || "",
-          tags: [
-            { label: evDef.dimension_name || 'Dimension', type: 'dimension' },
-            { label: matchType === 'positive' ? 'POSITIVE MATCH' : matchType === 'negative' ? 'NEGATIVE MATCH' : 'NEUTRAL MATCH', type: matchType }
-          ]
-        };
-      });
-
-      result.evidence_assessments = verifiedEvidenceAssessments;
-
-      const dimCodeToEvidenceScores: Record<string, number[]> = {};
-      result.evidence_assessments.forEach((ea: any) => {
-        const dimCode = normalizeDimCode(ea.dimension_name || '');
-        if (!dimCodeToEvidenceScores[dimCode]) dimCodeToEvidenceScores[dimCode] = [];
-        if (typeof ea.signal_score === 'number') {
-          dimCodeToEvidenceScores[dimCode].push(ea.signal_score);
-        }
-      });
-
-      // 2. Harmonize & verify all 10 canonical dimensions
-      const existingDimMap = new Map();
-      if (Array.isArray(result.dimension_assessments)) {
-        result.dimension_assessments.forEach((da: any) => {
-          const c = normalizeDimCode(da.dimension_code || da.dimension_name);
-          existingDimMap.set(c, da);
-        });
-      }
-
-      let weightedScoreSum = 0;
-      let totalWeight = 0;
-      const verifiedDimensionAssessments: any[] = [];
-
-      canonicalDimensions.forEach(dim => {
-        const existing = existingDimMap.get(dim.code);
-        const evScores = dimCodeToEvidenceScores[dim.code] || [];
-        const evAvg = evScores.length > 0 ? Math.round(evScores.reduce((a, b) => a + b, 0) / evScores.length) : null;
-
-        let dimScore = existing && typeof existing.score === 'number' ? existing.score : (evAvg ?? 50);
-
-        // Guardrail: if Gemini's dimension score significantly diverges from evidence scores, snap to evidence average
-        if (evAvg !== null && Math.abs(dimScore - evAvg) > 15) {
-          dimScore = evAvg;
-        }
-
-        weightedScoreSum += dimScore * dim.weight;
-        totalWeight += dim.weight;
-
-        verifiedDimensionAssessments.push({
-          dimension_code: dim.code,
-          dimension_name: dim.name,
-          score: dimScore,
-          confidence: existing && typeof existing.confidence === 'number' ? existing.confidence : 70,
-          assessment_summary: existing?.assessment_summary || `${dim.name} evaluated.`,
-          strengths: Array.isArray(existing?.strengths) ? existing.strengths : [],
-          weaknesses: Array.isArray(existing?.weaknesses) ? existing.weaknesses : [],
-          risks: Array.isArray(existing?.risks) ? existing.risks : []
-        });
-      });
-
-      result.dimension_assessments = verifiedDimensionAssessments;
-
-      // 3. Compute mathematically verified Overall Score (OSP001)
-      const calculatedOverallScore = Math.round(weightedScoreSum / (totalWeight || 1));
-
-      // 4. Evaluate Critical Gates Deterministically (CG001 - CG005)
-      const bpDim = verifiedDimensionAssessments.find(d => d.dimension_code === 'businessProblem');
-      const shaDim = verifiedDimensionAssessments.find(d => d.dimension_code === 'stakeholderAlignment');
-      const bpgDim = verifiedDimensionAssessments.find(d => d.dimension_code === 'buyingProcessGovernance');
-      const crDim = verifiedDimensionAssessments.find(d => d.dimension_code === 'commercialReadiness');
-
-      const bpScore = bpDim?.score ?? 0;
-      const shaScore = shaDim?.score ?? 0;
-      const bpgScore = bpgDim?.score ?? 0;
-      const crScore = crDim?.score ?? 0;
-
-      const aiGates: any[] = Array.isArray(result.critical_gates) ? result.critical_gates : [];
-      const isAIGateTriggered = (id: string) => aiGates.some(g => g.gate_id === id && g.triggered === true);
-
-      const cg001Triggered = bpScore < 60 || isAIGateTriggered('CG001');
-      const cg002Triggered = isAIGateTriggered('CG002');
-      const cg003Triggered = shaScore < 50 || isAIGateTriggered('CG003');
-      const cg004Triggered = bpgScore < 45 || isAIGateTriggered('CG004');
-      const cg005Triggered = crScore < 40 || isAIGateTriggered('CG005');
-
-      // 5. Calculate Confidence Score & Apply Gate Caps (CFP001)
-      let calculatedConfidence = typeof result.qualification_summary?.confidence_score === 'number'
-        ? result.qualification_summary.confidence_score
-        : 65;
-
-      if (cg001Triggered) calculatedConfidence = Math.min(calculatedConfidence, 40);
-      if (cg002Triggered) calculatedConfidence = Math.min(calculatedConfidence, 50);
-      if (cg005Triggered) calculatedConfidence = Math.min(calculatedConfidence, 50);
-      if (cg003Triggered) calculatedConfidence = Math.min(calculatedConfidence, 60);
-      if (cg004Triggered) calculatedConfidence = Math.min(calculatedConfidence, 60);
-
-      // 6. Determine Qualification Status Strictly from Policy Rules (QDP001)
-      let finalStatus = 'Borderline_SQL';
-      let statusRationale = '';
-
-      if (cg005Triggered || calculatedOverallScore < 30) {
-        finalStatus = 'Disqualified';
-        statusRationale = cg005Triggered
-          ? 'Disqualified by Critical Gate CG005: Commercial feasibility and purchasing pathway are unviable.'
-          : 'Disqualified: Overall qualification score falls below the minimum viable threshold (30).';
-      } else if (cg001Triggered || cg002Triggered) {
-        finalStatus = 'Needs_Nurturing';
-        statusRationale = cg001Triggered
-          ? 'Qualification Blocked by Critical Gate CG001: Business Problem validation score is below mandatory threshold (60).'
-          : 'Qualification Blocked by Critical Gate CG002: Evidence is primarily unconfirmed seller assumptions.';
-      } else if (cg003Triggered || cg004Triggered) {
-        finalStatus = 'Borderline_SQL';
-        statusRationale = cg003Triggered
-          ? 'Limited to Borderline SQL by Critical Gate CG003: Executive stakeholder or champion is unconfirmed.'
-          : 'Limited to Borderline SQL by Critical Gate CG004: Customer buying and procurement governance process is unverified.';
-      } else if (calculatedOverallScore >= 75 && calculatedConfidence >= 70 && bpScore >= 60 && shaScore >= 60) {
-        finalStatus = 'SQL_Qualified';
-        statusRationale = 'SQL Qualified: Strong evidence maturity, verified business problem, and clear buying readiness.';
-      } else if (calculatedOverallScore >= 55 && calculatedConfidence >= 45) {
-        finalStatus = 'Borderline_SQL';
-        statusRationale = 'Borderline SQL: Moderate qualification maturity; requires targeted discovery before full confirmation.';
-      } else {
-        finalStatus = 'Needs_Nurturing';
-        statusRationale = 'Needs Nurturing: Insufficient qualification maturity across core MEDDPICC dimensions.';
-      }
-
-      // 7. Update qualification_summary with verified canonical data
-      if (!result.qualification_summary) result.qualification_summary = {};
-      result.qualification_summary.overall_score = calculatedOverallScore;
-      result.qualification_summary.confidence_score = calculatedConfidence;
-      result.qualification_summary.qualification_status = finalStatus;
-
-      if (statusRationale) {
-        const existingSummary = result.qualification_summary.summary || '';
-        if (!existingSummary.toLowerCase().includes(finalStatus.toLowerCase().replace(/_/g, ' '))) {
-          result.qualification_summary.summary = `${statusRationale} ${existingSummary}`.trim();
-        }
-        if (result.explainability) {
-          result.explainability.decision_reasoning = `${statusRationale} ${result.explainability.decision_reasoning || ''}`.trim();
-        }
-      }
-
-      // 8. Harmonize SQL Promotion Recommendation with verified canonical status
-      if (!result.sql_promotion_recommendation) {
-        result.sql_promotion_recommendation = {};
-      }
-      const shouldPromote = finalStatus === 'SQL_Qualified' || finalStatus === 'Borderline_SQL';
-      result.sql_promotion_recommendation.should_promote = shouldPromote;
-      result.sql_promotion_recommendation.decision = shouldPromote ? "YES" : "NO";
-      if (!result.sql_promotion_recommendation.recommendation_rationale) {
-        result.sql_promotion_recommendation.recommendation_rationale = shouldPromote
-          ? `All core MEDDPICC dimensions show strong alignment. The opportunity is cleared for standard pipeline promotion and executive resource allocation.`
-          : `Do not promote yet. Critical business problems, metrics, or stakeholder inputs are missing. Re-engage in active discovery before promoting.`;
-      }
+      applySqlPlaybookGuardrails(result, allDefinedEvidence);
+      const calculatedOverallScore = result.qualification_summary.overall_score;
+      const calculatedConfidence = result.qualification_summary.confidence_score;
+      const finalStatus = result.qualification_summary.qualification_status;
 
       // Save Reasoning Session
       await supabase.from('sql_reasoning_sessions').insert({
@@ -4051,6 +4438,7 @@ ${allDefinedEvidence.map(item => {
 - Industry Configuration: ${JSON.stringify(industry_config || {})}
 - Evidence Requirements KB: ${JSON.stringify(evidence_kb || {})}
 - Qualification Rules & Decision Thresholds: ${JSON.stringify(qualification_rules || {})}
+${OQ_PLAYBOOK_PROMPT_RUBRIC}
 
 EVALUATION INSTRUCTIONS:
 1. QUESTION-LEVEL SIGNAL AUDITS (CRITICAL REQUIREMENT):
@@ -4204,118 +4592,11 @@ EVALUATION INSTRUCTIONS:
       const result = JSON.parse(response.text || '{}');
       const executionTimeMs = Date.now() - startTime;
 
-      // =========================================================================
-      // DETERMINISTIC RULE GUARDRAIL ENGINE: 100% COVERAGE FOR ALL DEFINED EVIDENCE QUESTIONS
-      // =========================================================================
-      const eaMap = new Map<string, any>();
-      if (Array.isArray(result.evidence_assessments)) {
-        result.evidence_assessments.forEach((ea: any) => {
-          if (ea && (ea.evidence_object_id || ea.evidence_id)) {
-            eaMap.set(ea.evidence_object_id || ea.evidence_id, ea);
-          }
-        });
-      }
-
-      const verifiedEvidenceAssessments = allDefinedEvidence.map((evDef: any) => {
-        const ea = eaMap.get(evDef.evidence_id);
-        const userRec = evidenceRecordsMap.get(evDef.evidence_id);
-        const userAnswer = userRec?.answer_value || evDef.user_answer || '';
-        const isBlank = !userAnswer || userAnswer.trim() === '' || userAnswer.toLowerCase() === '[unanswered]';
-
-        let score = typeof ea?.signal_score === 'number' ? ea.signal_score : (isBlank ? 25 : 75);
-        let matchType = ea?.matched_type === 'positive' || (typeof ea?.signal_score === 'number' && ea.signal_score >= 75) || score >= 75 ? 'positive'
-          : ea?.matched_type === 'negative' || (typeof ea?.signal_score === 'number' && ea.signal_score < 50) || score < 50 ? 'negative'
-          : 'neutral';
-
-        const matchLabel = matchType === 'positive' ? 'POSITIVE MATCH' 
-          : matchType === 'negative' ? 'NEGATIVE MATCH' 
-          : 'NEUTRAL MATCH';
-
-        return {
-          evidence_object_id: evDef.evidence_id,
-          evidence_name: evDef.question_text || evDef.evidence_name || 'Opportunity Evidence Finding',
-          dimension_code: evDef.dimension_code,
-          dimension_name: evDef.dimension_name,
-          user_answer: userAnswer,
-          evidence_source: userRec?.evidence_source || 'Customer Stakeholder',
-          validation_strength: userRec?.evidence_strength || 'verified',
-          signal_score: score,
-          identification_assessment: ea?.identification_assessment || (isBlank 
-            ? `No customer evidence collected for this question. Creates an information gap in ${evDef.dimension_name}.`
-            : `Customer response recorded: "${userAnswer}". Evaluated against target criteria for ${evDef.dimension_name}.`),
-          tags: [
-            { label: evDef.dimension_name, type: 'dimension' },
-            { label: matchLabel, type: matchType }
-          ]
-        };
-      });
-
-      result.evidence_assessments = verifiedEvidenceAssessments;
-
-      // Deterministic scoring calculation based on configuration-driven weights
-      let finalOverallScore = 0;
-      let finalConfidenceScore = 0;
-      let totalWeight = 0;
-
-      const dimWeights: Record<string, number> = {
-        OQ01: 0.10, OQ02: 0.15, OQ03: 0.15, OQ04: 0.10, OQ05: 0.10,
-        OQ06: 0.10, OQ07: 0.10, OQ08: 0.10, OQ09: 0.05, OQ10: 0.05
-      };
-
-      const dimensionList = result.dimension_assessments || result.dimension_results || [];
-      if (Array.isArray(dimensionList) && dimensionList.length > 0) {
-        let weightedSum = 0;
-        let confidenceSum = 0;
-        dimensionList.forEach((dr: any) => {
-          const code = dr.dimension_code || dr.dimension_id || 'OQ01';
-          const w = dimWeights[code] || 0.10;
-          weightedSum += (dr.score || 0) * w;
-          confidenceSum += (dr.confidence || 0) * w;
-          totalWeight += w;
-        });
-
-        if (totalWeight > 0) {
-          finalOverallScore = Math.round(weightedSum / totalWeight);
-          finalConfidenceScore = Math.round(confidenceSum / totalWeight);
-        }
-      }
-
-      // Check active deal breakers from qualification rules
-      let status = result.qualification_summary?.qualification_status || 'QUALIFIED';
-      
-      // Override status if overall score falls below thresholds defined in rules
-      if (finalOverallScore < 30) {
-        status = 'DISQUALIFIED';
-      } else if (finalOverallScore < 50) {
-        status = 'EVIDENCE_INSUFFICIENT';
-      } else if (finalOverallScore < 75 && status === 'QUALIFIED') {
-        status = 'CONDITIONALLY_QUALIFIED';
-      }
-
-      // Check severe contradictions
-      if (result.contradictions && result.contradictions.some((c: any) => c.contradiction_severity === 'High')) {
-        finalConfidenceScore = Math.max(15, finalConfidenceScore - 20);
-        if (status === 'QUALIFIED') {
-          status = 'CONDITIONALLY_QUALIFIED';
-        }
-      }
-
-      // Health indicator derivation
-      let healthIndicator: 'Strong' | 'Moderate' | 'Weak' | 'Critical' = 'Moderate';
-      if (finalOverallScore >= 80 && finalConfidenceScore >= 70) {
-        healthIndicator = 'Strong';
-      } else if (finalOverallScore >= 60) {
-        healthIndicator = 'Moderate';
-      } else if (finalOverallScore >= 40) {
-        healthIndicator = 'Weak';
-      } else {
-        healthIndicator = 'Critical';
-      }
-
-      result.qualification_summary.overall_score = finalOverallScore;
-      result.qualification_summary.confidence_score = finalConfidenceScore;
-      result.qualification_summary.qualification_status = status;
-      result.qualification_summary.health_indicator = healthIndicator;
+      // DETERMINISTIC RULE GUARDRAIL ENGINE: 100% COVERAGE FOR ALL DEFINED EVIDENCE QUESTIONS & OQ GATES
+      applyOqPlaybookGuardrails(result, allDefinedEvidence, evidenceRecordsMap);
+      const finalOverallScore = result.qualification_summary.overall_score;
+      const finalConfidenceScore = result.qualification_summary.confidence_score;
+      const status = result.qualification_summary.qualification_status;
 
       // Update Session
       await supabase.from('opportunity_qualification_sessions').update({
@@ -5131,6 +5412,7 @@ Produce an evidence-based executive synthesis adhering strictly to the JSON sche
       model: 'gemini-3.1-flash-lite',
       contents: prompt,
       config: {
+        temperature: 0.0,
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -5182,40 +5464,14 @@ Produce an evidence-based executive synthesis adhering strictly to the JSON sche
           },
           required: ['qualification_status', 'qualification_score', 'confidence_score', 'dimension_scores', 'supporting_evidence', 'negative_evidence', 'missing_evidence', 'reasoning', 'recommendations', 'next_best_actions']
         },
-        systemInstruction: "You are an analytical qualification engine."
+        systemInstruction: "You are an analytical B2B MQL qualification engine. Follow the MQL Playbook Scoring & Improvement Rubric and all critical rules strictly."
       }
     });
 
     const result = JSON.parse(response.text || '{}');
 
-    // Dynamically recalculate overall qualification_score to ensure mathematical consistency
-    if (result.dimension_scores) {
-      let totalWeightedScore = 0;
-      let totalWeight = 0;
-      
-      const defaultWeights = { fit: 0.35, intent: 0.30, engagement: 0.20, timing: 0.15 };
-      const dimensions = ruleSet?.engine?.dimensions || defaultWeights;
-      
-      for (const [dim, value] of Object.entries(result.dimension_scores)) {
-        const score = typeof value === 'number' ? value : 0;
-        let weight = 0;
-        
-        if (ruleSet?.engine?.dimensions && ruleSet.engine.dimensions[dim]) {
-          weight = typeof ruleSet.engine.dimensions[dim].weight === 'number' 
-            ? ruleSet.engine.dimensions[dim].weight 
-            : 0;
-        } else if (defaultWeights[dim as keyof typeof defaultWeights] !== undefined) {
-          weight = defaultWeights[dim as keyof typeof defaultWeights];
-        }
-        
-        totalWeightedScore += score * weight;
-        totalWeight += weight;
-      }
-      
-      if (totalWeight > 0) {
-        result.qualification_score = Math.round(totalWeightedScore / totalWeight);
-      }
-    }
+    // Enforce deterministic MQL Playbook Guardrails (reconcile evidence -> dimension -> weighted score -> CR001/CR002 status)
+    applyMqlPlaybookGuardrails(result, assessments || [], ruleSet);
 
     // Save to database
     const { data: savedResult, error: saveError } = await supabase.from('mql_qualification_results').upsert({

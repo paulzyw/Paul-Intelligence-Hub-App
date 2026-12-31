@@ -108,6 +108,9 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
   }, [deactivateModalOpen]);
 
   const loadedForRef = useRef<string | null>(null);
+  const loadingForRef = useRef<string | null>(null);
+  const activePipelineIdRef = useRef<string>(pipelineId);
+  activePipelineIdRef.current = pipelineId;
 
   const hydrateWorkspace = useCallback((res: CiGetWorkspaceResponse) => {
     setWorkspace(res.workspace || null);
@@ -128,26 +131,50 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
     );
   }, []);
 
-  const loadWorkspace = useCallback(async () => {
-    if (!pipelineId || !featureAllowed) return;
-    setLoadingWorkspace(true);
-    setErrorMessage(null);
-    try {
-      const res = await CompetitiveIntelligenceService.getWorkspace(pipelineId);
-      hydrateWorkspace(res);
-      loadedForRef.current = pipelineId;
-    } catch (err: any) {
-      setErrorMessage(
-        err?.message || 'Unable to load Competitive Intelligence workspace.'
-      );
-    } finally {
-      setLoadingWorkspace(false);
-    }
-  }, [pipelineId, featureAllowed, hydrateWorkspace]);
+  const loadWorkspace = useCallback(
+    async (options?: { background?: boolean; force?: boolean }) => {
+      const targetPipelineId = pipelineId;
+      if (!targetPipelineId || !featureAllowed) return;
+      if (!options?.force && loadingForRef.current === targetPipelineId) return;
+      loadingForRef.current = targetPipelineId;
+      setLoadingWorkspace(true);
+      if (!options?.background) {
+        setErrorMessage(null);
+      }
+      try {
+        const res = await CompetitiveIntelligenceService.getWorkspace(targetPipelineId);
+        if (activePipelineIdRef.current !== targetPipelineId) return;
+        hydrateWorkspace(res);
+        loadedForRef.current = targetPipelineId;
+        setErrorMessage(null);
+      } catch (err: any) {
+        if (activePipelineIdRef.current !== targetPipelineId) return;
+        if (options?.background) {
+          console.warn(
+            'Competitive Intelligence background hydration note:',
+            err?.message || err
+          );
+        } else {
+          setErrorMessage(
+            err?.message || 'Unable to load Competitive Intelligence workspace.'
+          );
+        }
+      } finally {
+        if (loadingForRef.current === targetPipelineId) {
+          loadingForRef.current = null;
+        }
+        if (activePipelineIdRef.current === targetPipelineId) {
+          setLoadingWorkspace(false);
+        }
+      }
+    },
+    [pipelineId, featureAllowed, hydrateWorkspace]
+  );
 
   // Reset cached state when switching opportunities
   useEffect(() => {
     loadedForRef.current = null;
+    loadingForRef.current = null;
     setWorkspace(null);
     setCompetitors([]);
     setEvidence([]);
@@ -165,24 +192,21 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
     setSyncFeedback(null);
     setLastSyncedActions([]);
     setDeactivateModalOpen(false);
-    if (expanded && featureAllowed) {
-      loadWorkspace();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pipelineId]);
 
-  // Lazy load only when unfolded
+  // Hydrate workspace status immediately when project opens (so folded On/Off badge reflects saved DB state),
+  // and retry interactively if unfolded before initial hydration succeeded.
   useEffect(() => {
-    if (!expanded || !featureAllowed || !pipelineId) return;
+    if (!featureAllowed || !pipelineId) return;
     if (loadedForRef.current !== pipelineId) {
-      loadWorkspace();
+      void loadWorkspace({ background: !expanded });
     }
   }, [expanded, featureAllowed, pipelineId, loadWorkspace]);
 
-  // Refresh if already open and a new assessment run completes
+  // Refresh when a new Pipeline Assessment run completes
   useEffect(() => {
-    if (!lastRunAssessmentId || !expanded || !featureAllowed || !pipelineId) return;
-    loadWorkspace();
+    if (!lastRunAssessmentId || !featureAllowed || !pipelineId) return;
+    void loadWorkspace({ background: !expanded, force: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastRunAssessmentId]);
 
@@ -547,7 +571,7 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
                       : 'bg-bg-primary text-text-secondary border-border'
                 }`}
               >
-                {!featureAllowed ? 'Paid+' : isCiActive ? 'On' : 'Off'}
+                {!featureAllowed ? 'Paid+' : !hasLoadedOnce && loadingWorkspace ? '…' : isCiActive ? 'On' : 'Off'}
               </span>
               {featureAllowed && hasLoadedOnce && (
                 <>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { MQLConfigService } from '../services/mqlConfigLoader';
 import { MQLDataService } from '../services/mqlDataService';
-import { ChevronDown, ChevronUp, Layers, Check, Sparkles, Lock } from 'lucide-react';
+import { ChevronDown, ChevronUp, Layers, Check, Sparkles, Lock, HelpCircle } from 'lucide-react';
 import TextareaAutosize from 'react-textarea-autosize';
 
 interface CampaignFormProps {
@@ -291,7 +291,24 @@ export const CampaignForm: React.FC<CampaignFormProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] font-black text-text-secondary uppercase tracking-wider mb-1.5">Target Market Segment</label>
+                <div className="mb-1.5">
+                  <div className="relative inline-flex items-center gap-1.5 group cursor-help" tabIndex={0}>
+                    <label className="text-[10px] font-black text-text-secondary uppercase tracking-wider cursor-help group-hover:text-accent transition-colors">
+                      Target Market Segment
+                    </label>
+                    <HelpCircle className="w-3.5 h-3.5 text-text-secondary group-hover:text-accent transition-colors shrink-0" />
+                    <div
+                      role="tooltip"
+                      className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus:opacity-100 group-focus:visible transition-all duration-150 absolute bottom-full left-0 mb-2 z-50 w-72 max-w-[calc(100vw-3rem)] p-3 bg-bg-surface border border-border rounded-xl shadow-xl text-left"
+                    >
+                      <div className="absolute top-full left-4 -mt-1 border-4 border-transparent border-t-border" />
+                      <div className="absolute top-full left-4 -mt-[3px] border-4 border-transparent border-t-bg-surface" />
+                      <p className="text-xs text-text-primary leading-normal font-sans font-medium normal-case tracking-normal">
+                        Please input the business segments where your customer&apos;s business operate.
+                      </p>
+                    </div>
+                  </div>
+                </div>
                 <TextareaAutosize 
                   minRows={1} 
                   className="w-full p-3 rounded-xl border border-border bg-bg-primary/50 text-text-primary placeholder:text-text-secondary/30 focus:border-accent/40 focus:outline-none transition-all text-xs font-sans" 
@@ -302,7 +319,24 @@ export const CampaignForm: React.FC<CampaignFormProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] font-black text-text-secondary uppercase tracking-wider mb-1.5">Target Industry Model *</label>
+                <div className="mb-1.5">
+                  <div className="relative inline-flex items-center gap-1.5 group cursor-help" tabIndex={0}>
+                    <label className="text-[10px] font-black text-text-secondary uppercase tracking-wider cursor-help group-hover:text-accent transition-colors">
+                      Target Industry Model *
+                    </label>
+                    <HelpCircle className="w-3.5 h-3.5 text-text-secondary group-hover:text-accent transition-colors shrink-0" />
+                    <div
+                      role="tooltip"
+                      className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus:opacity-100 group-focus:visible transition-all duration-150 absolute bottom-full left-0 mb-2 z-50 w-72 max-w-[calc(100vw-3rem)] p-3 bg-bg-surface border border-border rounded-xl shadow-xl text-left"
+                    >
+                      <div className="absolute top-full left-4 -mt-1 border-4 border-transparent border-t-border" />
+                      <div className="absolute top-full left-4 -mt-[3px] border-4 border-transparent border-t-bg-surface" />
+                      <p className="text-xs text-text-primary leading-normal font-sans font-medium normal-case tracking-normal">
+                        Please select the industry where your business (as solution provider) operate.
+                      </p>
+                    </div>
+                  </div>
+                </div>
                 <select 
                   required 
                   className="w-full p-3 rounded-xl border border-border bg-bg-primary/50 text-text-primary focus:border-accent/40 focus:outline-none transition-all text-xs" 
@@ -317,7 +351,24 @@ export const CampaignForm: React.FC<CampaignFormProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] font-black text-text-secondary uppercase tracking-wider mb-1.5">Revenue Motion</label>
+                <div className="mb-1.5">
+                  <div className="relative inline-flex items-center gap-1.5 group cursor-help" tabIndex={0}>
+                    <label className="text-[10px] font-black text-text-secondary uppercase tracking-wider cursor-help group-hover:text-accent transition-colors">
+                      Revenue Motion
+                    </label>
+                    <HelpCircle className="w-3.5 h-3.5 text-text-secondary group-hover:text-accent transition-colors shrink-0" />
+                    <div
+                      role="tooltip"
+                      className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus:opacity-100 group-focus:visible transition-all duration-150 absolute bottom-full left-0 mb-2 z-50 w-72 max-w-[calc(100vw-3rem)] p-3 bg-bg-surface border border-border rounded-xl shadow-xl text-left"
+                    >
+                      <div className="absolute top-full left-4 -mt-1 border-4 border-transparent border-t-border" />
+                      <div className="absolute top-full left-4 -mt-[3px] border-4 border-transparent border-t-bg-surface" />
+                      <p className="text-xs text-text-primary leading-normal font-sans font-medium normal-case tracking-normal">
+                        Please select the revenue motion reflecting your offering characteristics.
+                      </p>
+                    </div>
+                  </div>
+                </div>
                 <select 
                   className="w-full p-3 rounded-xl border border-border bg-bg-primary/50 text-text-primary focus:border-accent/40 focus:outline-none transition-all text-xs" 
                   value={formData.revenue_motion} 

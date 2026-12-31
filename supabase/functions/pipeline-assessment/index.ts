@@ -1293,6 +1293,27 @@ export function resolveActive16SWOTFactors(revenueMotion: string, industry: stri
 // DETERMINISTIC SCORING ENGINE (PADF, WINABILITY, RISK)
 // =========================================================================
 
+const PLAYBOOK_IMPROVEMENT_DIRECTIONS: Record<string, string> = {
+  PA1: 'Quantify business pain in $/percentages with customer leadership (not seller estimates), lock Cost of Inaction/ROI validation with Finance, and reconfirm urgency within 14 days.',
+  PA2: 'Secure direct 1:1 Economic Buyer engagement, empower an influential Champion, and multi-thread across Business, IT, InfoSec, Finance, and Legal/Procurement.',
+  PA3: 'Shape formal evaluation criteria early and co-author a dated Mutual Close Plan (MCP) covering Procurement, Legal, and InfoSec milestones.',
+  PA4: 'Obtain written technical architecture & InfoSec sign-off, complete a customer-signed POC/pilot against acceptance metrics, and provide an industry peer reference.',
+  PA5: 'Document quantified advantages (TCO, speed, risk) over incumbents, Build-vs-Buy, and Status Quo backed by customer validation.',
+  PA6: 'Confirm an approved budget line item with Finance/Procurement, pre-align pricing/terms/redlines, and document land-and-expand ROI.',
+  PA7: 'Maintain ahead-of-schedule deal team & Deal Desk/Legal execution (<24-48h), engage a vendor Executive Sponsor, and align Customer Success 30-60-90 onboarding before signature.',
+  PA8: 'Sustain weekly customer-initiated cadence (<48h responsiveness), anchor close date to a real customer compelling event, and clear all security/legal/budget gates.'
+};
+
+const PA_PLAYBOOK_PROMPT_RUBRIC = `=== PA1–PA8 PLAYBOOK SCORING & IMPROVEMENT RUBRIC ===
+- PA1 (Customer Value & Urgency): Reward customer-validated quantified impact ($/%, ROI, payback, annual operational cost such as "$200k/year"), external compelling events/Cost of Inaction, and <14d urgency recency; penalize unquantified qualitative pain or seller-only estimates.
+- PA2 (Buying Center & Influence): Reward direct 1:1 Economic Buyer access, influential Champion advocacy, and 4+ department multi-threading (Business, IT, InfoSec, Finance, Legal/Procurement); penalize single-threaded or coach-only deals.
+- PA3 (Buying Process & Decision Control): Reward criteria influence, mapped approval steps, and a dated Mutual Close Plan (MCP) covering Legal/InfoSec/Procurement; penalize unmapped timelines.
+- PA4 (Solution & Value Proposition): Reward written architecture & InfoSec sign-off, customer-signed POC acceptance criteria, delivery feasibility, and peer references; penalize unvalidated technical fit.
+- PA5 (Competitive Position): Reward quantified advantages (TCO, speed, accuracy, risk) over incumbents, Build-vs-Buy, and Status Quo; penalize unsubstantiated feature claims.
+- PA6 (Commercial & Deal Structure): Reward confirmed allocated budget line items, pre-aligned commercial/SLA/redline terms, and quantified expansion paths; penalize exploratory budgets or unaligned terms.
+- PA7 (Sales Execution & Deal Readiness): Reward disciplined cadence, vendor C-suite sponsorship, <24-48h Deal Desk/Legal turnaround, pre-signature Customer Success 30-60-90 onboarding plan, and fresh (<14d) verified intelligence.
+- PA8 (Deal Momentum, Risk & Closeability): Reward weekly customer-initiated engagement, <48h customer responsiveness, event-anchored close dates with zero chronic slips, and cleared security/legal/budget gates.`;
+
 export function calculateEvidenceItemScore(rec: any): number {
   let itemScore = 50;
   let contentStr = '';
@@ -1312,6 +1333,8 @@ export function calculateEvidenceItemScore(rec: any): number {
   let hasPositiveMatch = false;
   let hasNegativeMatch = false;
 
+  const hasClearedBlockerPhrase = /\b(?:zero|no\s+critical|cleared|resolved)\b[^.]{0,30}\bblockers?\b/i.test(lowerContent);
+
   if (def) {
     if (Array.isArray(def.positiveSignals)) {
       hasPositiveMatch = def.positiveSignals.some((sig: string) =>
@@ -1325,51 +1348,110 @@ export function calculateEvidenceItemScore(rec: any): number {
       hasNegativeMatch = def.negativeSignals.some((sig: string) =>
         lowerContent.includes(sig.slice(0, 15).toLowerCase()) ||
         lowerContent.includes('unanswered') ||
-        lowerContent.includes('blocker') ||
+        (!hasClearedBlockerPhrase && lowerContent.includes('blocker')) ||
         lowerContent.includes('unknown')
       );
     }
   }
 
-  if (
+  const hasExplicitNegation = /\b(no\s+(?:quantified|evidence|budget|compelling\s+event|champion|executive|access|plan|expansion|success\s+criteria)|not\s+(?:yet|quantified|verified|confirmed|approved|agreed|established|reaffirmed)|without\s+(?:customer|quantified|executive)|unanswered|unknown|unclear|unconfirmed|indefinitely|exploratory|arbitrary|single-threaded|stalled|slipped\s+\d+|slipped\s+multiple|rejected|refuses|avoiding|ghosting|apathy|unresponsive|bottleneck)\b/i.test(
+    lowerContent
+  );
+
+  const isNegativeSignal =
+    lowerContent.includes('unanswered') ||
+    lowerContent.includes('no evidence') ||
+    lowerContent.includes('unknown') ||
+    hasNegativeMatch ||
+    hasExplicitNegation;
+
+  const hasQuantifiedMetric = !isNegativeSignal && (
+    /(\$[\d,.]+\s*[kmb]?\b|\b\d+(?:\.\d+)?\s*(?:%|percent|x\s*(?:roi|return|expansion)?|months?|weeks?|days?|hours?|hrs?|years?)\b|\b\d[\d,.]*\s*(?:k|m|b)\b(?=\s*(?:\/|\s|$|per|annual|every|cost|save|saving|impact|roi|budget|seat|user))|\b(?:cost|save|saving|roi|payback|impact|budget|spend|revenue)\b[^.]{0,40}\d|\b(?:24-48|<24|<48)\s*h(?:ours?)?\b)/i.test(
+      lowerContent
+    )
+  );
+
+  const hasExecutiveAuthority = !isNegativeSignal && (
+    /\b(cfo|ceo|cio|cto|ciso|cro|coo|vp|vice president|president|general counsel|board|c-suite|executive sponsor|economic buyer|steering committee|procurement|infosec|legal team|finance team|solutions architect|head of)\b/i.test(
+      lowerContent
+    )
+  );
+
+  const hasConcreteVerification = !isNegativeSignal && (
+    /\b(verified|confirmed|validated|approved|signed off|signed|written|documented|formal|agreed|completed|cleared|mutual close plan|mcp|poc|pilot|business case|roi model|sla|redline|compelling event|board-mandated|line item|allocated|multi-thread|counter-cyclical|benchmark|accepted)\b/i.test(
+      lowerContent
+    )
+  );
+
+  const hasExplicitPositivePhrase =
     lowerContent.includes('customer verified') ||
     lowerContent.includes('formally approved') ||
     lowerContent.includes('signed off') ||
     lowerContent.includes('100%') ||
-    hasPositiveMatch
-  ) {
-    itemScore = 88;
-  } else if (
+    hasPositiveMatch;
+
+  const isPartialSignal =
     lowerContent.includes('in progress') ||
     lowerContent.includes('aligned') ||
-    lowerContent.includes('reviewed')
-  ) {
-    itemScore = 65;
-  } else if (
-    lowerContent.includes('unanswered') ||
-    lowerContent.includes('no evidence') ||
-    lowerContent.includes('unknown') ||
-    hasNegativeMatch
-  ) {
+    lowerContent.includes('reviewed') ||
+    /\b(awaiting|pending|planned|scheduled|moderate|partial|minor|preliminary|qualitative|standard|occasional)\b/i.test(
+      lowerContent
+    );
+
+  if (isNegativeSignal) {
     itemScore = 25;
+  } else if (hasExplicitPositivePhrase && (hasQuantifiedMetric || hasExecutiveAuthority || hasConcreteVerification)) {
+    itemScore = 92;
+  } else if (hasExplicitPositivePhrase) {
+    itemScore = 88;
+  } else if (hasQuantifiedMetric && (hasExecutiveAuthority || hasConcreteVerification)) {
+    itemScore = 90;
+  } else if (hasQuantifiedMetric || (hasExecutiveAuthority && hasConcreteVerification)) {
+    itemScore = 80;
+  } else if (hasExecutiveAuthority || hasConcreteVerification) {
+    itemScore = 72;
+  } else if (isPartialSignal) {
+    itemScore = 65;
   }
 
   const srcVal = String(rec?.source_type || rec?.source || '');
+  const srcLower = srcVal.toLowerCase();
+  const isSellerAssumption =
+    srcVal === 'Seller Assumption' ||
+    srcVal === 'Sales Representative Input' ||
+    srcLower.includes('es06');
+  const isTier1CustomerSource =
+    srcLower.includes('es01') ||
+    srcLower.includes('es04') ||
+    srcLower.includes('executive conversation') ||
+    srcLower.includes('customer documentation');
+  const isTier2WorkshopSource =
+    srcLower.includes('es02') ||
+    srcLower.includes('workshop');
+
   const kbConf = typeof rec?.evidence_confidence === 'number' ? rec.evidence_confidence : null;
   if (kbConf !== null) {
-    // Blend content indicator score with user-provided Knowledge Base validation confidence
+    // Blend content & Playbook substance score with user-provided Knowledge Base validation confidence
     itemScore = Math.round(itemScore * 0.55 + kbConf * 0.45);
   }
 
-  // Customer confirmed bonus / assumption penalty
+  // Customer confirmed bonus / source hierarchy calibration
   if (rec?.customer_confirmed === true) {
     itemScore = Math.min(100, itemScore + 8);
-  } else if (
-    srcVal === 'Seller Assumption' ||
-    srcVal === 'Sales Representative Input' ||
-    srcVal.includes('ES06')
-  ) {
+  } else if (isSellerAssumption) {
     itemScore = Math.max(15, itemScore - 12);
+  }
+
+  if (!isNegativeSignal) {
+    if (isTier1CustomerSource) {
+      itemScore = Math.min(100, itemScore + 5);
+    } else if (isTier2WorkshopSource) {
+      itemScore = Math.min(100, itemScore + 3);
+    }
+  }
+
+  if (isSellerAssumption && rec?.customer_confirmed !== true) {
+    itemScore = Math.min(72, itemScore);
   }
 
   return Math.max(0, Math.min(100, Math.round(itemScore)));
@@ -1456,7 +1538,11 @@ export function calculateDeterministicAssessment(
       weight: dim.weight,
       weighted_score: weightedScore,
       business_impact: `${dim.name} directly influences pipeline execution confidence.`,
-      improvement_direction: score < 60 ? `Execute targeted discovery to strengthen evidence in ${dim.name}.` : `Maintain active alignment and protect validated advantage in ${dim.name}.`
+      improvement_direction:
+        score < 75
+          ? PLAYBOOK_IMPROVEMENT_DIRECTIONS[dim.shortCode] ||
+            `Execute targeted discovery to strengthen evidence in ${dim.name}.`
+          : `Maintain executive alignment, refresh customer verification within 14 days, and protect validated advantage in ${dim.name}.`
     });
   });
 
@@ -9473,7 +9559,9 @@ IMPORTANT GOVERNANCE BOUNDARIES:
    - Formal risks & evidence gaps
    - Prioritized actions (priority_actions + recommended_next_actions)
 4. Active SWOT Factors: Exactly 16 factors are active (8 Universal Baseline + 4 Revenue Motion + 4 Industry). Evaluate each using ordinal scales (1 to 5).
-5. Synthesize TOWS Strategic Intelligence (SO, WO, ST, WT) and concrete enterprise-grade recommendations ('CRITICAL', 'HIGH', 'MEDIUM').${buildSourceAwareSystemInstructionAddendum(resolvedInit)}${
+5. Synthesize TOWS Strategic Intelligence (SO, WO, ST, WT) and concrete enterprise-grade recommendations ('CRITICAL', 'HIGH', 'MEDIUM').
+6. Align all dimension assessments, improvement_direction guidance, and priority actions strictly with the PA1–PA8 Playbook rubric below (explicitly rewarding customer-verified quantification, executive buyer access, dated Mutual Close Plans, POC sign-off, and cleared gates, while calling out missing proof when scores trail below 75):
+${PA_PLAYBOOK_PROMPT_RUBRIC}${buildSourceAwareSystemInstructionAddendum(resolvedInit)}${
         bciResolution.enabled ? `\n\n${PA_PROMPT_BCI_001}` : ''
       }${buildCallACiSystemAddendum(ciResolution)}`;
 
@@ -9544,7 +9632,7 @@ ${active16SWOTFactors.map(f => `- [${f.id}] (${f.classification} - ${f.layer}): 
 === REASONING TASK ===
 1. Generate primary_reason (1-2 sharp sentences summarizing the core winability driver/constraint), executive_summary (overall assessment answering likelihood to close won), and why_this_assessment causal 4-step chain (evidence, interpretation, assessment, business_implication). Respect source provenance for Layer 1 ("${resolvedInit.sourceCategory}" -> "${resolvedInit.provenance.initial_intelligence_source_type}").
 2. Populate positive_drivers, critical_constraints, priority_actions (top 3-5 actions), and evidence_gaps.
-3. Produce padf_dimension_narratives for ALL 8 dimensions (PA1..PA8), including short_interpretation, strengths, weaknesses, contradictory_qualifying_evidence, related_swot_factors, evidence_gaps, risks, ai_reasoning, business_impact, improvement_direction, and recommended_actions.
+3. Produce padf_dimension_narratives for ALL 8 dimensions (PA1..PA8), including short_interpretation, strengths, weaknesses, contradictory_qualifying_evidence, related_swot_factors, evidence_gaps, risks, ai_reasoning, business_impact, improvement_direction (tailored specifically to the PA1–PA8 Playbook actions needed to raise that dimension's score), and recommended_actions.
 4. Produce observed_supporting_evidence selecting up to 6 strongest positive supporting evidence findings from the submitted evidence objects above. For each item include evidence_object_id, title, dimension_code (e.g., PA1..PA8), source_type, verification_status, and "finding_summary": a concrete 2-3 sentence Gemini reasoning explaining WHY this observed evidence credibly substantiates deal strength in natural executive prose without raw source codes or single-word status tags.
 5. Evaluate all 16 active SWOT factors with 1-5 ordinal scales.
 6. Formulate 4-6 high-impact TOWS Strategies (SO, WO, ST, WT), formal Risks, ai_cognitive_reasoning_summary, and actions.${
@@ -9984,18 +10072,21 @@ ${idx + 1}. ID: ${ev.evidence_object_id} | Title: ${def?.name || ev.evidence_obj
 }).join('\n')}
 
 === CRITICAL AUDIT & PROSE INSTRUCTIONS ===
+${PA_PLAYBOOK_PROMPT_RUBRIC}
+
 1. COMPLETENESS: You MUST return one JSON object in "evidence_assessments" for EVERY SINGLE ONE of the ${batchRecords.length} items listed above, using its exact "ID" as "evidence_object_id". Do NOT skip, omit, merge, or truncate any item.
 2. NATURAL HUMAN-LANGUAGE REASONING ("identification_assessment"):
-   Write 2 concise, natural, executive-ready sentences interpreting WHY this item earned its assessment score based on the User Evidence Answer, Positive/Negative Signals, and source credibility.
+   Write 2 concise, natural, executive-ready sentences interpreting WHY this item earned its assessment score based on the User Evidence Answer, PA1–PA8 Playbook criteria (quantified $/%, named executive authority, dated milestones, POC/reference verification), and source credibility.
    - Speak in clear business prose as an enterprise deal strategist reviewing the deal.
    - Translate source types cleanly into natural phrases (e.g., "supported by executive conversation", "captured in customer meeting notes", "substantiated by customer documentation", "currently relies on sales representative input").
+   - When the signal is below 85, explicitly note what Playbook proof (e.g., customer-validated $ impact, Finance sign-off, direct Economic Buyer confirmation, or dated Mutual Close Plan) would raise the score.
    - NEVER output raw source codes like "ES01_Customer_Executive_Conversation" or "ES03_Customer_Meeting_Notes".
    - NEVER copy robotic boilerplate like "Submitted customer-confirmed evidence (...) from ES01_... (95% confidence) actively substantiates...".
-   - Example (Strong): "The customer has explicitly quantified the business challenge and provided a documented business case. This is a high-confidence signal supported by executive conversation."
-   - Example (Moderate/Pending): "Operational efficiency pain has been surfaced in customer meeting notes, establishing a credible urgency driver. However, leadership has not yet quantified the financial cost of delay, which limits full executive alignment."
-   - Example (Gap/Weak): "No concrete customer commitment has been verified for this requirement, leaving the assumption reliant on internal sales estimates. Formal stakeholder validation is needed before this signal can support closing confidence."
+   - Example (Strong): "Operations leadership confirmed $200k in annual manual reconciliation costs, grounding the urgency case in hard financial impact. Customer confirmation via executive conversation makes this a high-confidence buying signal."
+   - Example (Moderate/Pending): "Operational efficiency pain has been surfaced in customer meeting notes, establishing a credible urgency driver. However, quantifying annual dollar impact with customer finance leadership is still needed to unlock executive alignment."
+   - Example (Gap/Weak): "No concrete customer commitment has been verified for this requirement, leaving the assumption reliant on internal sales estimates. Securing direct customer validation with quantified metrics or milestone dates is needed to lift this signal."
 3. SCORING ("signal_score" & "matched_type"):
-   Score each item 0-100 calibrated to its statement substance, confirmation status, source reliability, and PADF Dimension Score (NOT raw Validation Confidence %). Set "matched_type" to 'positive' (>=70), 'neutral' (45-69), or 'negative' (<45).`;
+   Score each item 0-100 rigorously based on its statement substance against the PA1–PA8 Playbook criteria above (strongly rewarding concrete quantified figures like "$200k/year" or "35%", named decision roles, and dated customer commitments; penalizing vague qualitative claims or unconfirmed rep guesses), confirmation status, and source reliability—do NOT anchor down to stale assumptions when real customer-validated proof is present, and do NOT simply copy raw Validation Confidence %. Set "matched_type" to 'positive' (>=70), 'neutral' (45-69), or 'negative' (<45).`;
 
         try {
           const { parsed } = await generateAssessmentJsonWithFallback({

@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { MQLConfigService } from '../services/mqlConfigLoader';
 import { MQLLead, MQLCampaign, MQLEvidenceAssessment } from '../../types/mql';
 import { Save, Bot, AlertTriangle, CheckCircle, Info, Sparkles, AlertCircle, HelpCircle, RefreshCw } from 'lucide-react';
+import { DimensionPlaybookTooltip, useDimensionPlaybookTooltip } from './DimensionPlaybookTooltip';
+import { getMqlDimensionPlaybookTip } from '../services/leadPlaybookConfig';
 
 interface MQL_LeadQualificationFormProps {
   campaign: MQLCampaign;
@@ -196,6 +198,11 @@ export const MQL_LeadQualificationForm: React.FC<MQL_LeadQualificationFormProps>
   const [validationMessages, setValidationMessages] = useState<Array<{ type: 'error' | 'warning' | 'success'; text: string }>>([]);
   const [activeTab, setActiveTab] = useState<'fit' | 'intent' | 'engagement' | 'timing'>('fit');
   const [isSaving, setIsSaving] = useState(false);
+  const {
+    tooltipState: dimTooltipState,
+    scheduleTooltip: scheduleDimTooltip,
+    closeTooltip: closeDimTooltip
+  } = useDimensionPlaybookTooltip();
 
   const handleSave = async () => {
     if (!onSave) return;
@@ -431,7 +438,10 @@ export const MQL_LeadQualificationForm: React.FC<MQL_LeadQualificationFormProps>
       </div>
 
       {/* Horizontal Tabs for Dimensions */}
-      <div className="flex border-b border-border overflow-x-auto whitespace-nowrap scrollbar-thin">
+      <div
+        onScroll={closeDimTooltip}
+        className="flex border-b border-border overflow-x-auto whitespace-nowrap scrollbar-thin"
+      >
         {(['fit', 'intent', 'engagement', 'timing'] as const).map((dim) => {
           const isActive = activeTab === dim;
           const label = {
@@ -445,12 +455,22 @@ export const MQL_LeadQualificationForm: React.FC<MQL_LeadQualificationFormProps>
           const populatedCount = items.filter((item: any) => formData[item.evidenceId]?.is_present).length;
           const totalCount = items.length;
           const isFullyPopulated = totalCount > 0 && populatedCount === totalCount;
+          const dimTip = getMqlDimensionPlaybookTip(dim, config?.industry?.revenueMotion);
+          const isTipVisible = dimTooltipState?.tip.key === dimTip.key;
 
           return (
             <button
               key={dim}
               type="button"
-              onClick={() => setActiveTab(dim)}
+              onClick={() => {
+                closeDimTooltip();
+                setActiveTab(dim);
+              }}
+              onMouseEnter={(e) => scheduleDimTooltip(dimTip, e.currentTarget)}
+              onMouseLeave={closeDimTooltip}
+              onFocus={(e) => scheduleDimTooltip(dimTip, e.currentTarget, true)}
+              onBlur={closeDimTooltip}
+              aria-describedby={isTipVisible ? `mql-playbook-tip-${dimTip.key}` : undefined}
               className={`px-5 py-2 text-xs font-bold uppercase tracking-wider border-b-[3px] rounded-t-[10px] transition-all duration-200 focus:outline-none flex items-center justify-center gap-2 cursor-pointer ${
                 isActive
                   ? 'border-accent text-accent bg-accent/15'
@@ -567,6 +587,8 @@ export const MQL_LeadQualificationForm: React.FC<MQL_LeadQualificationFormProps>
           )}
         </div>
       </div>
+
+      <DimensionPlaybookTooltip state={dimTooltipState} idPrefix="mql-playbook-tip" />
     </div>
   );
 };

@@ -43,7 +43,8 @@ import {
   Share2,
   Lock,
   Archive,
-  Upload
+  Upload,
+  HelpCircle
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { useRevOS } from '../context/RevOSContext';
@@ -2540,7 +2541,24 @@ export function GTMOSModule() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-4 sm:mb-5">
                         <div className="flex flex-col min-w-0">
-                          <span className="text-[9px] sm:text-[10px] font-bold text-text-secondary uppercase mb-1">Market Segment / Vertical</span>
+                          <div className="mb-1">
+                            <div className="relative inline-flex items-center gap-1.5 group cursor-help" tabIndex={0}>
+                              <span className="text-[9px] sm:text-[10px] font-bold text-text-secondary uppercase group-hover:text-accent transition-colors">
+                                Market Segment / Vertical
+                              </span>
+                              <HelpCircle className="w-3.5 h-3.5 text-text-secondary group-hover:text-accent transition-colors shrink-0" />
+                              <div
+                                role="tooltip"
+                                className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus:opacity-100 group-focus:visible transition-all duration-150 absolute bottom-full left-0 mb-2 z-50 w-72 max-w-[calc(100vw-3rem)] p-3 bg-bg-surface border border-border rounded-xl shadow-xl text-left"
+                              >
+                                <div className="absolute top-full left-4 -mt-1 border-4 border-transparent border-t-border" />
+                                <div className="absolute top-full left-4 -mt-[3px] border-4 border-transparent border-t-bg-surface" />
+                                <p className="text-xs text-text-primary leading-normal font-sans font-medium normal-case tracking-normal">
+                                  Please input the business segments where your customer&apos;s business operate.
+                                </p>
+                              </div>
+                            </div>
+                          </div>
                           <div className="p-2.5 sm:p-3 bg-bg-primary/60 border border-border/80 text-[11px] sm:text-xs font-bold text-text-primary rounded-xl truncate">{currentProject.market_segment}</div>
                         </div>
                         <div className="flex flex-col min-w-0">

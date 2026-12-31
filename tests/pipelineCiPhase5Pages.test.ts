@@ -264,3 +264,11 @@ test('CI & Battlecard 6-item regression checks (badge, timeout, portals, PA gate
   assert.ok(winStrategy.includes('primary_competitive_threat'));
   assert.ok(winStrategy.includes('recommended_sales_actions'));
 });
+
+test('CI folded header hydrates workspace activation state immediately on open without waiting for unfold', () => {
+  const section = read('src/apps/revos/pipeline/components/ci/CompetitiveIntelligenceSection.tsx');
+  assert.ok(section.includes('void loadWorkspace({ background: !expanded });'));
+  assert.ok(section.includes('activePipelineIdRef.current !== targetPipelineId'));
+  // Ensure workspace hydration is not blocked by !expanded, while FUIM VIEW tracking remains gated on expanded
+  assert.ok(!section.includes('// Lazy load only when unfolded'));
+});

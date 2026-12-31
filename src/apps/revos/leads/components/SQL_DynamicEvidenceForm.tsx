@@ -5,6 +5,8 @@ import UREKB_Config from '../../../../config/SQL_evidence_knowledge_base.json';
 import sqlRulesJson from '../../../../config/SQL_qualification_rules.json';
 import sqlConfigJson from '../../../../config/SQL_industry_configuration_JSON.json';
 import { SQLDataService } from '../services/sqlDataService';
+import { DimensionPlaybookTooltip, useDimensionPlaybookTooltip } from './DimensionPlaybookTooltip';
+import { getSqlDimensionPlaybookTip } from '../services/leadPlaybookConfig';
 
 const SQL_RULES = (sqlRulesJson as any).SQL_Qualification_Rules;
 const SQL_CONFIG = sqlConfigJson as any;
@@ -158,8 +160,14 @@ export const SQLDynamicEvidenceForm: React.FC<SQLDynamicEvidenceFormProps> = ({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const tabsContainerRef = useRef<HTMLDivElement>(null);
+  const {
+    tooltipState: dimTooltipState,
+    scheduleTooltip: scheduleDimTooltip,
+    closeTooltip: closeDimTooltip
+  } = useDimensionPlaybookTooltip();
 
   const handleTabClick = (e: React.MouseEvent<HTMLButtonElement>, dim: string) => {
+    closeDimTooltip();
     setActiveDimension(dim);
     const tab = e.currentTarget;
     const container = tabsContainerRef.current;
@@ -424,16 +432,25 @@ export const SQLDynamicEvidenceForm: React.FC<SQLDynamicEvidenceFormProps> = ({
       {/* Tabs */}
       <div 
         ref={tabsContainerRef}
+        onScroll={closeDimTooltip}
         className="flex overflow-x-auto border-b border-border/40 mb-8 pb-2 gap-2 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border/50 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-border/80"
       >
         {dimensions.map(dim => {
           const { completed, total, isComplete } = getDimensionProgress(dim);
           const isActive = activeDimension === dim;
+          const dimTip = getSqlDimensionPlaybookTip(dim);
+          const isTipVisible = dimTooltipState?.tip.key === dimTip.key;
           return (
             <button
               key={dim}
+              type="button"
               onClick={(e) => handleTabClick(e, dim)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-t-lg font-bold text-xs uppercase tracking-wide transition-all whitespace-nowrap ${
+              onMouseEnter={(e) => scheduleDimTooltip(dimTip, e.currentTarget)}
+              onMouseLeave={closeDimTooltip}
+              onFocus={(e) => scheduleDimTooltip(dimTip, e.currentTarget, true)}
+              onBlur={closeDimTooltip}
+              aria-describedby={isTipVisible ? `sql-playbook-tip-${dimTip.key}` : undefined}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-t-lg font-bold text-xs uppercase tracking-wide transition-all whitespace-nowrap cursor-pointer ${
                 isActive 
                   ? 'bg-bg-surface text-accent border-b-2 border-accent' 
                   : 'text-text-secondary hover:text-text-primary hover:bg-bg-surface/50'
@@ -645,6 +662,7 @@ export const SQLDynamicEvidenceForm: React.FC<SQLDynamicEvidenceFormProps> = ({
         </div>
       </div>
 
+      <DimensionPlaybookTooltip state={dimTooltipState} idPrefix="sql-playbook-tip" />
     </div>
   );
 };

@@ -54,6 +54,15 @@ export interface EvidenceMappingRecord {
   polarityRule?: string;
 }
 
+export interface PADFDimensionPlaybookTip {
+  dimensionId: PADFDimensionId;
+  shortCode: 'PA1' | 'PA2' | 'PA3' | 'PA4' | 'PA5' | 'PA6' | 'PA7' | 'PA8';
+  headline: string;
+  criticalGateNote: string | null;
+  howToImprove: string[];
+  scoreMultiplierTip: string;
+}
+
 export class PipelineConfigService {
   private static industryConfig: any = industryConfigRaw;
   private static evidenceKb: any = evidenceKbRaw;
@@ -392,6 +401,114 @@ export class PipelineConfigService {
         description: 'Validates customer engagement velocity, close date credibility, gate blockers, and signatory readiness.'
       }
     ];
+  }
+
+  // 8b. Dimension-by-Dimension Playbook Tips (PA1–PA8)
+  static getDimensionPlaybookTips(): Record<PADFDimensionId, PADFDimensionPlaybookTip> {
+    return {
+      PA1_Customer_Value_and_Urgency: {
+        dimensionId: 'PA1_Customer_Value_and_Urgency',
+        shortCode: 'PA1',
+        headline: 'Quantify business pain & lock customer-driven urgency',
+        criticalGateNote: 'Critical Gate: Score < 50 triggers a -12 pt winability risk penalty',
+        howToImprove: [
+          'Quantify impact in $ or % with customer leadership (e.g., "$200k/year operational cost" or "35% productivity loss") rather than seller estimates.',
+          'Tie urgency to a hard external deadline or Cost of Inaction, and align with Finance/Executive Buyer on ROI & measurable success criteria.',
+          'Reconfirm urgency within 14 days via steering or executive checkpoints.'
+        ],
+        scoreMultiplierTip: 'Highest lift: Use verified customer sources (ES01 Exec / ES02 Workshop / ES04 Doc) with high validation confidence and check Confirmed.'
+      },
+      PA2_Buying_Center_and_Influence: {
+        dimensionId: 'PA2_Buying_Center_and_Influence',
+        shortCode: 'PA2',
+        headline: 'Reach the Economic Buyer & build multi-threaded power',
+        criticalGateNote: 'Critical Gate: Score < 50 triggers a -15 pt winability risk penalty',
+        howToImprove: [
+          'Secure direct 1:1 engagement with the Economic Buyer who controls budget and final signature (do not rely solely on champion relay).',
+          'Empower an influential internal Champion who actively sells internally and shares org structure & decision politics.',
+          'Multi-thread across 4+ functions (Business, IT, InfoSec, Finance, Legal/Procurement) and neutralize detractors early.'
+        ],
+        scoreMultiplierTip: 'Highest lift: Name exact decision roles (CFO/VP/CISO) from ES01 Exec or ES02 Workshop notes and check Confirmed.'
+      },
+      PA3_Buying_Process_and_Decision_Control: {
+        dimensionId: 'PA3_Buying_Process_and_Decision_Control',
+        shortCode: 'PA3',
+        headline: 'Control criteria & co-author a dated Mutual Close Plan',
+        criticalGateNote: 'High Risk Gate: Score < 50 triggers an -8 pt winability risk penalty',
+        howToImprove: [
+          'Shape formal evaluation criteria early around your differentiated capabilities.',
+          'Map the exact approval chain & contracting vehicle, and co-author a dated Mutual Close Plan (MCP) covering Procurement, Legal, and InfoSec.',
+          'Confirm procurement lead-time milestones in writing to avoid end-of-quarter slippage.'
+        ],
+        scoreMultiplierTip: 'Highest lift: Record concrete milestone dates and approved MSA/procurement status from ES04 Doc / ES01 Exec and check Confirmed.'
+      },
+      PA4_Solution_and_Value_Proposition: {
+        dimensionId: 'PA4_Solution_and_Value_Proposition',
+        shortCode: 'PA4',
+        headline: 'Secure written POC sign-off, architecture fit & peer proof',
+        criticalGateNote: null,
+        howToImprove: [
+          'Earn written technical architecture and InfoSec/compliance review sign-off from customer engineering leads.',
+          'Execute a scoped POC/pilot with customer-signed acceptance benchmarks and validated implementation feasibility.',
+          'Deliver an industry-matched peer customer reference session.'
+        ],
+        scoreMultiplierTip: 'Highest lift: Reference signed technical/POC milestones via ES02 Workshop or ES04 Doc with high validation confidence and check Confirmed.'
+      },
+      PA5_Competitive_Position: {
+        dimensionId: 'PA5_Competitive_Position',
+        shortCode: 'PA5',
+        headline: 'Prove measurable edge over incumbent, Build & Status Quo',
+        criticalGateNote: null,
+        howToImprove: [
+          'Document quantified advantages (TCO, speed, accuracy, risk reduction) against incumbents, Build-vs-Buy, and doing nothing.',
+          'Defuse competitor landmines with third-party validation and executive reference proof.',
+          'Use Competitive Intelligence & Battlecard (Paid+) to align counter-actions with your deal strategy.'
+        ],
+        scoreMultiplierTip: 'Highest lift: Cite benchmarked comparison metrics from ES02/ES04/ES01 customer reviews rather than seller claims and check Confirmed.'
+      },
+      PA6_Commercial_and_Deal_Structure: {
+        dimensionId: 'PA6_Commercial_and_Deal_Structure',
+        shortCode: 'PA6',
+        headline: 'Confirm funded budget & pre-align commercial terms',
+        criticalGateNote: 'Commercial Gate: Score < 50 triggers a -6 pt winability risk penalty',
+        howToImprove: [
+          'Verify an approved budget line item (beyond exploratory funds) and match deal structure to customer fiscal constraints.',
+          'Pre-align pricing, multi-year terms, SLAs, and legal redlines with Finance & Procurement early.',
+          'Document quantified land-and-expand ROI across additional divisions or seats.'
+        ],
+        scoreMultiplierTip: 'Highest lift: Capture confirmed budget approval, term sheet agreement, or multi-year ROI in ES01/ES04 and check Confirmed.'
+      },
+      PA7_Sales_Execution_and_Deal_Readiness: {
+        dimensionId: 'PA7_Sales_Execution_and_Deal_Readiness',
+        shortCode: 'PA7',
+        headline: 'Execute with C-suite sponsorship & fresh verified data',
+        criticalGateNote: null,
+        howToImprove: [
+          'Deliver every customer action ahead of schedule with tight AE, Solutions Architect, and Deal Desk/Legal coordination (<24–48h SLA).',
+          'Activate a vendor Executive Sponsor for peer-to-peer alignment with customer C-suite.',
+          'Introduce Customer Success and agree on a 30-60-90 day onboarding plan pre-signature, refreshing evidence every 7–14 days.'
+        ],
+        scoreMultiplierTip: 'Highest lift: Log recent customer checkpoints (<14 days) with verified ES01–ES04 documentation and check Confirmed.'
+      },
+      PA8_Deal_Momentum_Risk_and_Closeability: {
+        dimensionId: 'PA8_Deal_Momentum_Risk_and_Closeability',
+        shortCode: 'PA8',
+        headline: 'Sustain weekly velocity & clear all closing blockers',
+        criticalGateNote: null,
+        howToImprove: [
+          'Maintain weekly customer-initiated collaboration and <48-hour responsiveness on critical requests.',
+          'Anchor the target close date to a real customer compelling event (eliminate arbitrary quarter-end slips).',
+          'Explicitly clear all Legal, Security, Budget, and Signatory gates.'
+        ],
+        scoreMultiplierTip: 'Highest lift: Document customer-committed target dates, <48h response cadences, and zero blockers via ES01/ES04 and check Confirmed.'
+      }
+    };
+  }
+
+  static getDimensionPlaybookTip(dimensionIdOrShortCode: string): PADFDimensionPlaybookTip {
+    const tips = this.getDimensionPlaybookTips();
+    const canonicalId = this.normalizePADFDimensionId(dimensionIdOrShortCode);
+    return tips[canonicalId] || tips.PA1_Customer_Value_and_Urgency;
   }
 
   // 9. Three-Layer Evidence Expectation Resolution (Universal + Revenue Motion + Industry)

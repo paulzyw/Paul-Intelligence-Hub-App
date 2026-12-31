@@ -29,6 +29,8 @@ import { supabase } from '@/src/lib/supabase';
 import { OpportunityEvidenceRecord } from '../../types/opportunity_qualification';
 import { OpportunityDataService } from '../services/opportunityDataService';
 import { setScopedStorageItem } from '../../utils/userIsolation';
+import { DimensionPlaybookTooltip, useDimensionPlaybookTooltip } from './DimensionPlaybookTooltip';
+import { getOqDimensionPlaybookTip } from '../services/leadPlaybookConfig';
 
 // Import static knowledge base and configurations directly
 import oqEvidenceKbJson from '../../../../config/Opportunity_evidence_knowledge_base.json';
@@ -103,6 +105,11 @@ export const OpportunityDynamicEvidenceForm: React.FC<OpportunityDynamicEvidence
   const [activeTooltipId, setActiveTooltipId] = useState<string | null>(null);
 
   const tabsContainerRef = useRef<HTMLDivElement>(null);
+  const {
+    tooltipState: dimTooltipState,
+    scheduleTooltip: scheduleDimTooltip,
+    closeTooltip: closeDimTooltip
+  } = useDimensionPlaybookTooltip();
 
   // 1. Resolve phase and industry configuration from static knowledge base
   const resolvedConfiguration = useMemo(() => {
@@ -260,6 +267,7 @@ export const OpportunityDynamicEvidenceForm: React.FC<OpportunityDynamicEvidence
 
   // Horizontal Tab Scroll Navigation
   const handleTabClick = (e: React.MouseEvent<HTMLButtonElement>, dimCode: string) => {
+    closeDimTooltip();
     setActiveDimension(dimCode);
     const tab = e.currentTarget;
     const container = tabsContainerRef.current;
@@ -624,17 +632,25 @@ export const OpportunityDynamicEvidenceForm: React.FC<OpportunityDynamicEvidence
       {/* Horizontal Category Tab Bar (All 10 Canonical Qualification Dimensions) */}
       <div 
         ref={tabsContainerRef}
+        onScroll={closeDimTooltip}
         className="flex overflow-x-auto border-b border-border/60 pb-2 gap-2 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border/50 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-border/80"
       >
         {OQ_10_DIMENSIONS.map(dim => {
           const { completed, total, isComplete } = getDimensionProgress(dim.code);
           const isActive = activeDimension === dim.code;
+          const dimTip = getOqDimensionPlaybookTip(dim.code);
+          const isTipVisible = dimTooltipState?.tip.key === dimTip.key;
 
           return (
             <button
               key={dim.code}
               type="button"
               onClick={(e) => handleTabClick(e, dim.code)}
+              onMouseEnter={(e) => scheduleDimTooltip(dimTip, e.currentTarget)}
+              onMouseLeave={closeDimTooltip}
+              onFocus={(e) => scheduleDimTooltip(dimTip, e.currentTarget, true)}
+              onBlur={closeDimTooltip}
+              aria-describedby={isTipVisible ? `oq-playbook-tip-${dimTip.key}` : undefined}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-t-xl font-black text-xs uppercase tracking-wide transition-all whitespace-nowrap cursor-pointer select-none ${
                 isActive 
                   ? 'bg-bg-primary text-accent border-b-2 border-accent shadow-xs' 
@@ -1070,6 +1086,7 @@ export const OpportunityDynamicEvidenceForm: React.FC<OpportunityDynamicEvidence
 
       </div>
 
+      <DimensionPlaybookTooltip state={dimTooltipState} idPrefix="oq-playbook-tip" />
     </div>
   );
 };

@@ -18,7 +18,7 @@ interface OnboardingFormsProps {
   setSaveState: React.Dispatch<React.SetStateAction<'idle' | 'saving' | 'saved' | 'dirty'>>;
 }
 
-const FIELD_LABELS: Record<keyof OnboardingCategoryFields, { label: string; placeholder: string; helper: string }> = {
+const FIELD_LABELS: Record<keyof OnboardingCategoryFields, { label: string; placeholder: string; helper: string; tooltip?: string }> = {
   companyName: {
     label: "Company Name",
     placeholder: "e.g., Acme Cloud Core",
@@ -27,7 +27,8 @@ const FIELD_LABELS: Record<keyof OnboardingCategoryFields, { label: string; plac
   industry: {
     label: "Primary Industry Segment",
     placeholder: "e.g., Enterprise Software / SaaS",
-    helper: "Select the dominant target industry sector."
+    helper: "Select the dominant target industry sector.",
+    tooltip: "Please select the industry where your business (as solution provider) operate."
   },
   headquarters: {
     label: "Corporate HQ Location",
@@ -547,14 +548,38 @@ export const OnboardingForms: React.FC<OnboardingFormsProps> = ({
           return (
             <div key={field} className="group flex flex-col p-3 sm:p-4 rounded-2xl bg-bg-surface/50 border border-border group-hover:border-accent/10 transition-all space-y-2 focus-within:border-accent/40 focus-within:bg-bg-surface/90 duration-200">
               <div className="flex items-start sm:items-center justify-between gap-2">
-                <span className="text-[11px] sm:text-xs font-bold tracking-tight text-text-primary flex items-center gap-1.5 leading-tight">
-                  {fieldSpec.label}
-                  {isMissing ? (
-                    <span className="h-1.5 w-1.5 rounded-full bg-yellow-500 animate-pulse shrink-0" title="Incomplete requirement" />
-                  ) : (
-                    <CheckCircle2 className="h-3.5 w-3.5 text-accent shrink-0" />
-                  )}
-                </span>
+                {fieldSpec.tooltip ? (
+                  <div className="relative inline-flex items-center gap-1.5 group/tip cursor-help leading-tight" tabIndex={0}>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-text-primary flex items-center gap-1.5 leading-tight group-hover/tip:text-accent transition-colors">
+                      {fieldSpec.label}
+                      {isMissing ? (
+                        <span className="h-1.5 w-1.5 rounded-full bg-yellow-500 animate-pulse shrink-0" title="Incomplete requirement" />
+                      ) : (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-accent shrink-0" />
+                      )}
+                    </span>
+                    <HelpCircle className="w-3.5 h-3.5 text-text-secondary group-hover/tip:text-accent transition-colors shrink-0" />
+                    <div
+                      role="tooltip"
+                      className="pointer-events-none opacity-0 invisible group-hover/tip:opacity-100 group-hover/tip:visible group-focus/tip:opacity-100 group-focus/tip:visible transition-all duration-150 absolute bottom-full left-0 mb-2 z-50 w-72 max-w-[calc(100vw-3rem)] p-3 bg-bg-surface border border-border rounded-xl shadow-xl text-left"
+                    >
+                      <div className="absolute top-full left-4 -mt-1 border-4 border-transparent border-t-border" />
+                      <div className="absolute top-full left-4 -mt-[3px] border-4 border-transparent border-t-bg-surface" />
+                      <p className="text-xs text-text-primary leading-normal font-sans font-medium normal-case tracking-normal">
+                        {fieldSpec.tooltip}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <span className="text-[11px] sm:text-xs font-bold tracking-tight text-text-primary flex items-center gap-1.5 leading-tight">
+                    {fieldSpec.label}
+                    {isMissing ? (
+                      <span className="h-1.5 w-1.5 rounded-full bg-yellow-500 animate-pulse shrink-0" title="Incomplete requirement" />
+                    ) : (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-accent shrink-0" />
+                    )}
+                  </span>
+                )}
                 <span className="text-[8px] sm:text-[9px] font-mono font-extrabold uppercase text-text-secondary/60 shrink-0 mt-0.5 sm:mt-0 max-w-[80px] sm:max-w-none truncate sm:whitespace-normal text-right">
                   {field}
                 </span>

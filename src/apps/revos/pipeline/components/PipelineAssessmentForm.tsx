@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   FileText,
@@ -12,7 +13,9 @@ import {
   Check,
   Info,
   TrendingUp,
-  ArrowLeft
+  ArrowLeft,
+  Lightbulb,
+  ShieldAlert
 } from 'lucide-react';
 import {
   PipelineOpportunity,
@@ -50,9 +53,11 @@ export const PipelineAssessmentForm: React.FC<PipelineAssessmentFormProps> = ({
   onBack
 }) => {
   const dimensions = useMemo(() => PipelineConfigService.getCanonicalPADFDimensions(), []);
+  const dimensionPlaybookTips = useMemo(() => PipelineConfigService.getDimensionPlaybookTips(), []);
   const evidenceSources = useMemo(() => PipelineConfigService.getEvidenceSources(), []);
   const tabsContainerRef = useRef<HTMLDivElement>(null);
   const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const dimHoverTimerRef = useRef<number | null>(null);
 
   const [activeDimension, setActiveDimension] = useState<PADFDimensionId>(
     initialDimension || 'PA1_Customer_Value_and_Urgency'
@@ -166,6 +171,70 @@ export const PipelineAssessmentForm: React.FC<PipelineAssessmentFormProps> = ({
     }
     setActiveTooltipId(evId);
   };
+
+  const [hoveredDimTooltip, setHoveredDimTooltip] = useState<{
+    dimId: PADFDimensionId;
+    left: number;
+    top: number;
+    width: number;
+    placeBelow: boolean;
+  } | null>(null);
+
+  const closeDimTooltip = () => {
+    if (dimHoverTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(dimHoverTimerRef.current);
+      dimHoverTimerRef.current = null;
+    }
+    setHoveredDimTooltip(null);
+  };
+
+  const openDimTooltip = (dimId: PADFDimensionId, triggerEl: HTMLElement | null) => {
+    if (!triggerEl || typeof window === 'undefined') return;
+    const rect = triggerEl.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const width = Math.min(vw >= 640 ? 400 : 320, vw - 24);
+    const idealLeft = rect.left + rect.width / 2 - width / 2;
+    const left = Math.max(12, Math.min(idealLeft, vw - width - 12));
+    const spaceBelow = vh - rect.bottom;
+    const spaceAbove = rect.top;
+    const placeBelow = spaceBelow >= 240 || spaceBelow >= spaceAbove;
+    const top = placeBelow ? rect.bottom + 8 : rect.top - 8;
+
+    setHoveredDimTooltip({ dimId, left, top, width, placeBelow });
+  };
+
+  const scheduleDimTooltip = (dimId: PADFDimensionId, triggerEl: HTMLElement | null, immediate = false) => {
+    if (dimHoverTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(dimHoverTimerRef.current);
+      dimHoverTimerRef.current = null;
+    }
+    if (immediate || typeof window === 'undefined') {
+      openDimTooltip(dimId, triggerEl);
+      return;
+    }
+    dimHoverTimerRef.current = window.setTimeout(() => {
+      dimHoverTimerRef.current = null;
+      openDimTooltip(dimId, triggerEl);
+    }, 150);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (dimHoverTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(dimHoverTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hoveredDimTooltip) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeDimTooltip();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hoveredDimTooltip]);
 
   const industryLabel = opportunity.industry_name || 'Enterprise Software';
   const motionLabel = opportunity.revenue_motion_name || 'Digital Solution Selling';
@@ -472,11 +541,13 @@ export const PipelineAssessmentForm: React.FC<PipelineAssessmentFormProps> = ({
       {/* Horizontal 8-Dimension PADF Navigation Bar */}
       <div
         ref={tabsContainerRef}
+        onScroll={closeDimTooltip}
         className="flex overflow-x-auto border-b border-border/70 pb-2 gap-1.5 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border/60 [&::-webkit-scrollbar-thumb]:rounded-full"
       >
         {dimensions.map((dim) => {
           const stat = progressStats.perDimension[dim.id] || { completed: 0, total: 6, isComplete: false };
           const isActive = activeDimension === dim.id;
+          const isHoveredTip = hoveredDimTooltip?.dimId === dim.id;
           return (
             <button
               key={dim.id}
@@ -484,7 +555,15 @@ export const PipelineAssessmentForm: React.FC<PipelineAssessmentFormProps> = ({
                 tabButtonRefs.current[dim.id] = el;
               }}
               type="button"
-              onClick={() => setActiveDimension(dim.id)}
+              onClick={() => {
+                closeDimTooltip();
+                setActiveDimension(dim.id);
+              }}
+              onMouseEnter={(e) => scheduleDimTooltip(dim.id, e.currentTarget)}
+              onMouseLeave={closeDimTooltip}
+              onFocus={(e) => scheduleDimTooltip(dim.id, e.currentTarget, true)}
+              onBlur={closeDimTooltip}
+              aria-describedby={isHoveredTip ? `padf-playbook-tip-${dim.shortCode}` : undefined}
               className={`flex items-center gap-2 px-3.5 py-2 rounded-t-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer select-none ${
                 isActive
                   ? 'bg-bg-primary text-accent border-b-2 border-accent'
@@ -843,6 +922,68 @@ export const PipelineAssessmentForm: React.FC<PipelineAssessmentFormProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Dimension Playbook Tip Popover (Portaled above/below horizontal dimension tabs) */}
+      {hoveredDimTooltip &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const dimMeta = dimensions.find((d) => d.id === hoveredDimTooltip.dimId);
+          const tip = dimensionPlaybookTips[hoveredDimTooltip.dimId];
+          if (!dimMeta || !tip) return null;
+          return createPortal(
+            <div
+              id={`padf-playbook-tip-${tip.shortCode}`}
+              role="tooltip"
+              style={{
+                left: `${hoveredDimTooltip.left}px`,
+                top: `${hoveredDimTooltip.top}px`,
+                width: `${hoveredDimTooltip.width}px`,
+                transform: hoveredDimTooltip.placeBelow ? 'translateY(0)' : 'translateY(-100%)'
+              }}
+              className="fixed z-[99999] pointer-events-none bg-bg-surface border border-border rounded-2xl shadow-2xl p-4 text-xs space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Lightbulb className="h-3.5 w-3.5 text-accent shrink-0" />
+                  <span className="font-bold text-text-primary truncate">
+                    {dimMeta.shortCode}. {dimMeta.name}
+                  </span>
+                </div>
+                <span className="px-2 py-0.5 rounded bg-accent/12 text-accent font-mono text-[11px] font-semibold shrink-0 tabular-nums">
+                  {Math.round(dimMeta.weight * 100)}% Weight
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <p className="font-semibold text-text-primary">{tip.headline}</p>
+                {tip.criticalGateNote && (
+                  <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-500 text-[11px] font-medium">
+                    <ShieldAlert className="h-3 w-3 shrink-0" />
+                    <span>{tip.criticalGateNote}</span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="text-[11px] font-semibold text-emerald-400 mb-1 flex items-center gap-1">
+                  <TrendingUp className="h-3 w-3" />
+                  <span>How to Improve {dimMeta.shortCode} Score</span>
+                </div>
+                <ul className="list-disc pl-4 space-y-1 text-[11px] text-text-secondary leading-relaxed">
+                  {tip.howToImprove.map((bullet, idx) => (
+                    <li key={idx}>{bullet}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="pt-2 border-t border-border/60 text-[11px] text-text-secondary leading-relaxed">
+                <span className="font-semibold text-text-primary">Evidence Multiplier: </span>
+                {tip.scoreMultiplierTip}
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
     </div>
   );
 };

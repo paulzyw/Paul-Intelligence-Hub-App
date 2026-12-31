@@ -1759,7 +1759,7 @@ export const QualificationDimensionIntelligence: React.FC<QualificationDimension
       {/* ======================================================== */}
       {/* B. INTERACTIVE HEATMAP TABLE */}
       {/* ======================================================== */}
-      <div className="w-full overflow-x-auto custom-scrollbar-horizontal border-b border-border">
+      <div className="w-full overflow-x-auto custom-scrollbar-horizontal-neutral border-b border-border">
         <table className="w-full text-left border-collapse min-w-[900px]">
           <thead>
             <tr className="border-b border-border bg-bg-primary/70 text-[10.5px] font-mono text-text-secondary uppercase tracking-wider">

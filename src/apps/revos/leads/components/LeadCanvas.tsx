@@ -506,12 +506,6 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({
       sqlTag = <span className="px-1.5 py-0.5 rounded bg-black text-white dark:bg-white dark:text-black border border-border text-[8px] font-black uppercase tracking-wider shadow-sm">Disqualified</span>;
     }
 
-    let oppTag = (
-      <span className="px-1.5 py-0.5 rounded bg-[#00a3ff] text-white border border-[#00a3ff]/40 text-[8px] font-black uppercase tracking-wider shadow-sm shadow-[#00a3ff]/20">
-        Opportunity
-      </span>
-    );
-
     const assessPipelineUrl = getAssessPipelineUrl(lead);
 
     return (
@@ -542,18 +536,15 @@ export const LeadCanvas: React.FC<LeadCanvasProps> = ({
           </>
         )}
         {type === 'opp' && (
-          <>
-            <Link
-              to={assessPipelineUrl}
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-accent/15 hover:bg-accent text-accent hover:text-black border border-accent/30 text-[9px] font-bold whitespace-nowrap shrink-0 transition-colors"
-              title="Open Pipeline Assessment Bridge"
-            >
-              <span>Assess Pipeline</span>
-              <ArrowUpRight className="w-2.5 h-2.5" />
-            </Link>
-            {oppTag}
-          </>
+          <Link
+            to={assessPipelineUrl}
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-accent/15 hover:bg-accent text-accent hover:text-black border border-accent/30 text-[9px] font-bold whitespace-nowrap shrink-0 transition-colors"
+            title="Open Pipeline Assessment Bridge"
+          >
+            <span>Pipeline</span>
+            <ArrowUpRight className="w-2.5 h-2.5" />
+          </Link>
         )}
       </div>
     );
