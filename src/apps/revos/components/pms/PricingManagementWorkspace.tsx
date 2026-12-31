@@ -415,10 +415,12 @@ export const PricingManagementWorkspace: React.FC<PricingManagementWorkspaceProp
           onSelectVersion={(id) => void handleSelectVersion(id)}
           onOpenCreateModal={(cloneFromId) => setCreateModalSourceId(cloneFromId ?? null)}
           onJumpToTab={(tab) => setActiveSubTab(tab)}
-          onDeleteDraft={(vId, vCode) =>
+          onDeleteDraft={(vId, vCode, vStatus) =>
             runAction(async () => {
               await deleteDraftVersionBackend(vId);
-              return `Draft "${vCode}" deleted.`;
+              return vStatus === 'SUPERSEDED'
+                ? `Superseded version "${vCode}" permanently deleted.`
+                : `Draft "${vCode}" deleted.`;
             }, vId === selectedVersionId ? null : selectedVersionId)
           }
           onArchiveVersion={(vId, vCode) =>

@@ -319,7 +319,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-[11px] font-medium text-text-secondary mb-1">
                       Short Public Summary
@@ -339,7 +339,25 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-text-secondary mb-1">
-                      Target Customer & Value Proposition
+                      Target Customer Description (Card Footer)
+                    </label>
+                    <textarea
+                      rows={2}
+                      disabled={copyReadOnly}
+                      placeholder="Short note shown just above the card CTA button"
+                      value={draft.target_customer_description}
+                      onChange={(e) =>
+                        setPlanDrafts((p) => ({
+                          ...p,
+                          [cfg.id]: { ...p[cfg.id], target_customer_description: e.target.value }
+                        }))
+                      }
+                      className="w-full rounded-lg border border-border bg-bg-primary px-3 py-1.5 text-xs text-text-primary disabled:opacity-60 resize-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-text-secondary mb-1">
+                      Value Proposition
                     </label>
                     <textarea
                       rows={2}
@@ -471,8 +489,8 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
         </div>
 
         {!copyReadOnly && (
-          <div className="p-4 bg-bg-primary/50 border-t border-border grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end">
-            <div>
+          <div className="p-4 bg-bg-primary/50 border-t border-border flex flex-col lg:flex-row lg:items-end gap-2.5">
+            <div className="w-full lg:w-28 shrink-0">
               <label className="block text-[11px] font-medium text-text-secondary mb-1">Plan</label>
               <select
                 value={newBenefitPlanId}
@@ -486,7 +504,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                 ))}
               </select>
             </div>
-            <div>
+            <div className="w-full lg:w-36 shrink-0">
               <label className="block text-[11px] font-medium text-text-secondary mb-1">Code</label>
               <input
                 type="text"
@@ -496,7 +514,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                 className="w-full rounded-lg border border-border bg-bg-surface px-2.5 py-1.5 text-xs font-mono text-text-primary"
               />
             </div>
-            <div>
+            <div className="w-full lg:flex-1 min-w-0">
               <label className="block text-[11px] font-medium text-text-secondary mb-1">Title</label>
               <input
                 type="text"
@@ -506,7 +524,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                 className="w-full rounded-lg border border-border bg-bg-surface px-2.5 py-1.5 text-xs text-text-primary"
               />
             </div>
-            <div>
+            <div className="w-full lg:flex-[1.3] min-w-0">
               <label className="block text-[11px] font-medium text-text-secondary mb-1">Description</label>
               <input
                 type="text"
@@ -516,18 +534,21 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                 className="w-full rounded-lg border border-border bg-bg-surface px-2.5 py-1.5 text-xs text-text-primary"
               />
             </div>
-            <div className="flex gap-2">
-              <select
-                value={newBenefitCategory}
-                onChange={(e) => setNewBenefitCategory(e.target.value)}
-                className="w-36 rounded-lg border border-border bg-bg-surface px-2 py-1.5 text-xs text-text-primary"
-              >
-                {PMS_BENEFIT_CATEGORIES.map((cat) => (
-                  <option key={cat.value} value={cat.value}>
-                    {cat.label}
-                  </option>
-                ))}
-              </select>
+            <div className="flex items-end gap-2 shrink-0 w-full lg:w-auto">
+              <div className="min-w-0 flex-1 lg:w-36 lg:flex-none">
+                <label className="block text-[11px] font-medium text-text-secondary mb-1">Category</label>
+                <select
+                  value={newBenefitCategory}
+                  onChange={(e) => setNewBenefitCategory(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-bg-surface px-2 py-1.5 text-xs text-text-primary"
+                >
+                  {PMS_BENEFIT_CATEGORIES.map((cat) => (
+                    <option key={cat.value} value={cat.value}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <button
                 type="button"
                 disabled={busyAction || !newBenefitPlanId || !newBenefitCode.trim() || !newBenefitTitle.trim() || !newBenefitDesc.trim()}
@@ -548,7 +569,7 @@ export const PmsCopyBenefitsContentPanel: React.FC<PmsCopyBenefitsContentPanelPr
                     setNewBenefitDesc('');
                   }
                 }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-50 shrink-0 whitespace-nowrap"
               >
                 <Plus size={13} />
                 <span>Add</span>

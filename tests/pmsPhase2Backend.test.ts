@@ -1065,4 +1065,101 @@ test("Monthly promotional discounts validate against reference_monthly_price and
   assert.equal(resetMo.discount_percentage, 0);
 });
 
+test("Hard deletion allows SUPERSEDED versions without active publications and logs DELETE_SUPERSEDED_VERSION", async () => {
+  const { client, tables } = createInMemorySupabase(buildBaselineFixture());
+  if (!tables.pms_pricing_publications) tables.pms_pricing_publications = [];
+  tables.pms_pricing_versions.push({
+    id: "ver-sup-active",
+    version_code: "PMS-0.9-ACTIVE",
+    version_name: "Superseded With Active Pub Guard",
+    status: "SUPERSEDED",
+    currency_code: "USD",
+    revision_number: 1
+  });
+  tables.pms_pricing_publications.push({
+    id: "pub-active-guard",
+    pricing_version_id: "ver-sup-active",
+    publication_status: "ACTIVE"
+  });
+  tables.pms_pricing_versions.push({
+    id: "ver-sup-clean",
+    version_code: "PMS-0.8",
+    version_name: "Superseded Clean",
+    status: "SUPERSEDED",
+    currency_code: "USD",
+    revision_number: 1
+  });
+  tables.pms_pricing_publications.push({
+    id: "pub-sup-clean",
+    pricing_version_id: "ver-sup-clean",
+    publication_status: "SUPERSEDED"
+  });
 
+  const headers = {
+    Authorization: "Bearer header.superadmin.sig",
+    "Content-Type": "application/json"
+  };
+
+  // Blocked if referenced by ACTIVE publication
+  const blockedRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "delete-draft-version",
+        payload: { pricing_version_id: "ver-sup-active" }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(blockedRes.status, 409);
+  assert.equal(tables.pms_pricing_versions.some((v) => v.id === "ver-sup-active"), true);
+
+  // Allowed when only non-active publication rows exist
+  const okRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "delete-draft-version",
+        payload: { pricing_version_id: "ver-sup-clean" }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(tables.pms_pricing_versions.some((v) => v.id === "ver-sup-clean"), false);
+  assert.equal(tables.pms_pricing_publications.some((p) => p.pricing_version_id === "ver-sup-clean"), false);
+  assert.equal(
+    tables.pms_audit_events.some(
+      (a) => a.action_type === "DELETE_SUPERSEDED_VERSION" && a.entity_id === "ver-sup-clean"
+    ),
+    true
+  );
+
+  // Verify ARCHIVED remains strictly non-deletable
+  tables.pms_pricing_versions.push({
+    id: "ver-arch",
+    version_code: "PMS-0.7",
+    version_name: "Archived",
+    status: "ARCHIVED",
+    currency_code: "USD",
+    revision_number: 1
+  });
+  const archRes = await handlePmsAdminRequest(
+    new Request("https://fn.local/pms-admin", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "delete-draft-version",
+        payload: { pricing_version_id: "ver-arch" }
+      })
+    }),
+    client,
+    "anon-key"
+  );
+  assert.equal(archRes.status, 409);
+  assert.equal(tables.pms_pricing_versions.some((v) => v.id === "ver-arch"), true);
+});

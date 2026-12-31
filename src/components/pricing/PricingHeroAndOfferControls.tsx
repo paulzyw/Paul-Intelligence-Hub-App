@@ -18,16 +18,18 @@ interface PricingHeroAndOfferControlsProps {
   offers: PublicCommercialOffer[];
   disclosures: PublicLegalDisclosures | undefined;
   onExplorePlansClick: () => void;
+  freePlanRoute?: string;
 }
 
 export function PricingHeroSection({
   heroContent,
   currencyCode,
   taxDisplay,
-  onExplorePlansClick
+  onExplorePlansClick,
+  freePlanRoute = '/auth?mode=signup'
 }: Pick<
   PricingHeroAndOfferControlsProps,
-  'heroContent' | 'currencyCode' | 'taxDisplay' | 'onExplorePlansClick'
+  'heroContent' | 'currencyCode' | 'taxDisplay' | 'onExplorePlansClick' | 'freePlanRoute'
 >) {
   const headline =
     heroContent?.content_title?.trim() || 'RevOS Pricing & Plans';
@@ -51,7 +53,7 @@ export function PricingHeroSection({
       />
 
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-20 lg:py-24">
-        <div className="max-w-3xl space-y-6">
+        <div className="max-w-4xl space-y-6">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium tracking-wide uppercase text-text-hero-secondary">
             <span>Commercial Plans</span>
             <span aria-hidden="true" className="text-border-hero">/</span>
@@ -86,10 +88,10 @@ export function PricingHeroSection({
             </button>
 
             <Link
-              to="/product/overview/revos"
+              to={freePlanRoute}
               className="inline-flex items-center gap-2 rounded-xl border border-border-hero bg-bg-hero-surface/70 px-5 py-3 text-sm font-medium text-text-hero-primary transition-colors hover:border-accent hover:text-accent"
             >
-              <span>Explore RevOS</span>
+              <span>Start Free</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

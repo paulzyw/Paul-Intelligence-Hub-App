@@ -1253,19 +1253,55 @@ export const deleteDraftPricingVersion = async (
   if (!version) {
     return errResult("PMS_VERSION_NOT_FOUND", "Pricing version not found.", 404);
   }
-  if (version.status !== "DRAFT") {
+  if (!["DRAFT", "SUPERSEDED"].includes(String(version.status))) {
     return errResult(
       "PMS_VERSION_IMMUTABLE",
-      `Only DRAFT versions can be deleted (current status: ${version.status}).`,
+      `Only DRAFT or SUPERSEDED versions can be deleted (current status: ${version.status}).`,
       409
     );
+  }
+
+  const isSuperseded = version.status === "SUPERSEDED";
+
+  if (isSuperseded) {
+    // Safety guard: never delete a version referenced by an ACTIVE publication
+    const { data: activePubs, error: pubCheckErr } = await adminSupabase
+      .from("pms_pricing_publications")
+      .select("id, publication_status")
+      .eq("pricing_version_id", versionId);
+
+    if (pubCheckErr) {
+      return errResult("PMS_DATA_RETRIEVAL_FAILED", pubCheckErr.message, 500);
+    }
+
+    const pubs = Array.isArray(activePubs) ? activePubs : [];
+    if (pubs.some((p: any) => p.publication_status === "ACTIVE")) {
+      return errResult(
+        "PMS_VERSION_IMMUTABLE",
+        `Pricing version "${version.version_code}" is still referenced by an ACTIVE publication and cannot be deleted.`,
+        409
+      );
+    }
+
+    // Remove non-active historical publication records first so deletion works safely
+    if (pubs.length > 0) {
+      const { error: pubDelErr } = await adminSupabase
+        .from("pms_pricing_publications")
+        .delete()
+        .eq("pricing_version_id", versionId)
+        .neq("publication_status", "ACTIVE");
+
+      if (pubDelErr) {
+        return errResult("PMS_VERSION_IMMUTABLE", pubDelErr.message, 409);
+      }
+    }
   }
 
   const { error: delErr } = await adminSupabase
     .from("pms_pricing_versions")
     .delete()
     .eq("id", versionId)
-    .eq("status", "DRAFT");
+    .in("status", ["DRAFT", "SUPERSEDED"]);
 
   if (delErr) {
     return errResult("PMS_VERSION_IMMUTABLE", delErr.message, 409);
@@ -1275,17 +1311,25 @@ export const deleteDraftPricingVersion = async (
     pricingVersionId: null,
     actorUserId: auth.userId,
     actorRole: auth.callerRole,
-    actionType: "DELETE_DRAFT_VERSION",
+    actionType: isSuperseded ? "DELETE_SUPERSEDED_VERSION" : "DELETE_DRAFT_VERSION",
     entityType: "pms_pricing_versions",
     entityId: versionId,
     oldValues: {
       version_code: version.version_code,
       version_name: version.version_name,
       status: version.status
-    }
+    },
+    reason: isSuperseded
+      ? "Hard deleted superseded pricing version via PMS Console."
+      : "Deleted draft pricing version via PMS Console."
   });
 
-  return okResult({ deleted_version_id: versionId }, `Draft version "${version.version_code}" deleted.`);
+  return okResult(
+    { deleted_version_id: versionId, deleted_status: version.status },
+    isSuperseded
+      ? `Superseded version "${version.version_code}" permanently deleted.`
+      : `Draft version "${version.version_code}" deleted.`
+  );
 };
 
 export const updateDraftVersionMetadata = async (

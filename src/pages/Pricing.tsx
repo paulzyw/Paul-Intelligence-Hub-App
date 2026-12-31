@@ -5,6 +5,7 @@ import {
   extractFaqItems,
   fetchPublicPricing,
   PublicPricingError,
+  sanitizeSafePublicRoute,
   type PublicBillingSelection,
   type PublicCommercialOffer,
   type PublicPricingPayload,
@@ -146,6 +147,11 @@ export function Pricing() {
   const usageEntitlements = payload.usage_comparison?.entitlements || [];
   const heroContent = payload.page_content?.by_key?.PRICING_PAGE_HEADLINE;
   const freeValidityDays = payload.legal_disclosures?.free_validity_days ?? 7;
+  const freePlan = plans.find((p) => p.plan_code === 'FREE');
+  const freePlanRoute = sanitizeSafePublicRoute(
+    (freePlan?.cta_route || '').trim(),
+    '/auth?mode=signup'
+  );
 
   return (
     <div className="min-h-screen bg-bg-primary text-text-primary">
@@ -154,6 +160,7 @@ export function Pricing() {
         currencyCode={payload.metadata.currency_code}
         taxDisplay={payload.metadata.tax_display}
         onExplorePlansClick={scrollToPlans}
+        freePlanRoute={freePlanRoute}
       />
 
       <div

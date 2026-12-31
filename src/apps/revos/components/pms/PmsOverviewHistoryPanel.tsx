@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   GitCompare,
   Layers,
@@ -8,7 +9,9 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Plus
+  Plus,
+  AlertTriangle,
+  X
 } from 'lucide-react';
 import {
   formatPmsMoney,
@@ -42,7 +45,7 @@ interface PmsOverviewHistoryPanelProps {
   onJumpToTab: (
     tab: 'overview' | 'offers' | 'enterprise' | 'copy' | 'efme' | 'validation'
   ) => void;
-  onDeleteDraft: (versionId: string, versionCode: string) => Promise<void>;
+  onDeleteDraft: (versionId: string, versionCode: string, status?: string) => Promise<void>;
   onArchiveVersion: (versionId: string, versionCode: string) => Promise<void>;
   onRestoreAsDraft: (versionId: string, versionCode: string) => Promise<void>;
 }
@@ -77,6 +80,22 @@ export const PmsOverviewHistoryPanel: React.FC<PmsOverviewHistoryPanelProps> = (
   >(null);
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareError, setCompareError] = useState<string | null>(null);
+  const [pendingDeleteVersion, setPendingDeleteVersion] = useState<{
+    id: string;
+    versionCode: string;
+    status: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!pendingDeleteVersion) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busyAction) {
+        setPendingDeleteVersion(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [pendingDeleteVersion, busyAction]);
 
   const publishedVersion = activePublication
     ? versions.find((v) => v.id === activePublication.pricing_version_id) || null
@@ -349,9 +368,9 @@ export const PmsOverviewHistoryPanel: React.FC<PmsOverviewHistoryPanelProps> = (
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="max-h-[348px] overflow-y-auto overflow-x-auto custom-scrollbar-vertical custom-scrollbar-horizontal-neutral">
           <table className="w-full text-left text-xs">
-            <thead className="bg-bg-primary/60 border-b border-border text-text-secondary">
+            <thead className="sticky top-0 z-10 bg-bg-surface border-b border-border text-text-secondary">
               <tr>
                 <th className="py-2.5 px-4 font-semibold">Version</th>
                 <th className="py-2.5 px-4 font-semibold">Status</th>
@@ -445,12 +464,26 @@ export const PmsOverviewHistoryPanel: React.FC<PmsOverviewHistoryPanelProps> = (
                               <Archive size={12} />
                             </button>
                           )}
-                        {canDelete && v.status === 'DRAFT' && (
+                        {canDelete && (v.status === 'DRAFT' || v.status === 'SUPERSEDED') && (
                           <button
                             type="button"
-                            title="Delete draft"
+                            title={
+                              v.status === 'SUPERSEDED'
+                                ? 'Permanently delete superseded version'
+                                : 'Delete draft'
+                            }
                             disabled={busyAction}
-                            onClick={() => void onDeleteDraft(v.id, v.version_code)}
+                            onClick={() => {
+                              if (v.status === 'SUPERSEDED') {
+                                setPendingDeleteVersion({
+                                  id: v.id,
+                                  versionCode: v.version_code,
+                                  status: v.status
+                                });
+                              } else {
+                                void onDeleteDraft(v.id, v.version_code, v.status);
+                              }
+                            }}
                             className="p-1.5 rounded border border-border text-text-secondary hover:text-rose-600 hover:border-rose-500"
                           >
                             <Trash2 size={12} />
@@ -562,6 +595,83 @@ export const PmsOverviewHistoryPanel: React.FC<PmsOverviewHistoryPanelProps> = (
           </div>
         )}
       </div>
+
+      {/* Confirmation modal for permanently deleting a SUPERSEDED version */}
+      {pendingDeleteVersion &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pms-delete-superseded-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !busyAction) {
+                setPendingDeleteVersion(null);
+              }
+            }}
+          >
+            <div className="w-full max-w-md rounded-2xl border border-border bg-bg-surface shadow-2xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-500 shrink-0">
+                    <AlertTriangle size={18} />
+                  </div>
+                  <div>
+                    <h4 id="pms-delete-superseded-title" className="text-sm font-bold text-text-primary">
+                      Permanently Delete Superseded Version?
+                    </h4>
+                    <p className="text-xs text-text-secondary mt-0.5 font-mono">
+                      {pendingDeleteVersion.versionCode}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => setPendingDeleteVersion(null)}
+                  className="p-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-primary"
+                  aria-label="Close modal"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="px-5 py-4 space-y-2 text-xs text-text-secondary leading-relaxed">
+                <p>
+                  This will permanently remove superseded version{' '}
+                  <strong className="text-text-primary font-mono">{pendingDeleteVersion.versionCode}</strong>,
+                  all of its version-scoped offers/copy/feature rows, and its historical non-active publication record.
+                </p>
+                <p>
+                  This action cannot be undone. Existing audit log entries remain preserved and a new audit entry for this deletion will be recorded.
+                </p>
+              </div>
+              <div className="px-5 py-3.5 border-t border-border bg-bg-primary/40 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => setPendingDeleteVersion(null)}
+                  className="px-3 py-1.5 rounded-lg border border-border bg-bg-surface text-xs font-semibold text-text-primary hover:border-accent disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={async () => {
+                    const target = pendingDeleteVersion;
+                    setPendingDeleteVersion(null);
+                    await onDeleteDraft(target.id, target.versionCode, target.status);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-500 disabled:opacity-50"
+                >
+                  Delete Permanently
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
