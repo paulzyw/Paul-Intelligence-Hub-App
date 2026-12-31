@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { MonitoringDateRange } from '../services/entitlementMonitoringService';
 
@@ -72,22 +73,51 @@ export function MonitoringDateRangePicker<T extends string = MonitoringDateRange
   const [viewMonth, setViewMonth] = useState<{ year: number; month: number }>(() =>
     parseYearMonth(endDate || startDate)
   );
+  const [popoverPos, setPopoverPos] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    placeAbove: boolean;
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const todayPt = getPtDateOffsetStr(0);
+
+  const updatePopoverPosition = useCallback(() => {
+    if (!containerRef.current || typeof window === 'undefined') return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const width = Math.min(vw >= 640 ? 336 : 316, vw - 16);
+    const idealLeft = align === 'left' ? rect.left : rect.right - width;
+    const left = Math.max(8, Math.min(idealLeft, vw - width - 8));
+    const estimatedHeight = 420;
+    const spaceBelow = vh - rect.bottom;
+    const placeAbove = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+    const top = placeAbove ? Math.max(8, rect.top - 8) : Math.min(vh - 8, rect.bottom + 8);
+    setPopoverPos({ left, top, width, placeAbove });
+  }, [align]);
 
   const openPopover = () => {
     setDraftStart(startDate);
     setDraftEnd(endDate);
     setHoverDate(null);
     setViewMonth(parseYearMonth(endDate || startDate));
+    updatePopoverPosition();
     setPopoverOpen(true);
   };
 
   useEffect(() => {
     if (!popoverOpen) return;
+    updatePopoverPosition();
     const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
         setPopoverOpen(false);
       }
     };
@@ -96,13 +126,28 @@ export function MonitoringDateRangePicker<T extends string = MonitoringDateRange
         setPopoverOpen(false);
       }
     };
+    const handleScrollOrResize = (e: Event) => {
+      if (
+        e.type === 'scroll' &&
+        popoverRef.current &&
+        e.target instanceof Node &&
+        popoverRef.current.contains(e.target)
+      ) {
+        return;
+      }
+      updatePopoverPosition();
+    };
     document.addEventListener('mousedown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
     return () => {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
     };
-  }, [popoverOpen]);
+  }, [popoverOpen, updatePopoverPosition]);
 
   const calendarCells = useMemo(() => {
     const firstWeekday = new Date(Date.UTC(viewMonth.year, viewMonth.month, 1)).getUTCDay();
@@ -202,138 +247,149 @@ export function MonitoringDateRangePicker<T extends string = MonitoringDateRange
         </span>
       </button>
 
-      {popoverOpen && (
-        <div
-          role="dialog"
-          aria-label="Custom PT Date Range Calendar"
-          className={`absolute ${align === 'left' ? 'left-0' : 'right-0'} top-full mt-2 z-50 w-[316px] sm:w-[336px] rounded-xl border border-border bg-bg-surface shadow-2xl p-4 space-y-3`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-text-primary">Custom Date Range (PT)</span>
-            <span className="text-[11px] font-mono text-text-secondary">
-              {draftStart && !draftEnd ? 'Select end date' : 'Pick start & end'}
-            </span>
-          </div>
-
-          {/* Month Navigation */}
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-bg-primary px-2 py-1.5">
-            <button
-              type="button"
-              aria-label="Previous month"
-              onClick={() => shiftMonth(-1)}
-              className="p-1 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-surface cursor-pointer transition-colors"
-            >
-              <ChevronLeft size={14} />
-            </button>
-            <span className="text-xs font-semibold text-text-primary">
-              {MONTH_NAMES[viewMonth.month]} {viewMonth.year}
-            </span>
-            <button
-              type="button"
-              aria-label="Next month"
-              onClick={() => shiftMonth(1)}
-              className="p-1 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-surface cursor-pointer transition-colors"
-            >
-              <ChevronRight size={14} />
-            </button>
-          </div>
-
-          {/* Interactive Calendar Grid */}
-          <div>
-            <div className="grid grid-cols-7 gap-1 mb-1">
-              {WEEKDAYS.map((wd) => (
-                <div
-                  key={wd}
-                  className="h-6 flex items-center justify-center text-[10px] font-semibold uppercase text-text-secondary"
-                >
-                  {wd}
-                </div>
-              ))}
+      {popoverOpen &&
+        popoverPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-label="Custom PT Date Range Calendar"
+            style={{
+              left: `${popoverPos.left}px`,
+              top: `${popoverPos.top}px`,
+              width: `${popoverPos.width}px`,
+              transform: popoverPos.placeAbove ? 'translateY(-100%)' : 'translateY(0)'
+            }}
+            className="fixed z-[99999] rounded-xl border border-border bg-bg-surface shadow-2xl p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-text-primary">Custom Date Range (PT)</span>
+              <span className="text-[11px] font-mono text-text-secondary">
+                {draftStart && !draftEnd ? 'Select end date' : 'Pick start & end'}
+              </span>
             </div>
-            <div className="grid grid-cols-7 gap-1">
-              {calendarCells.map((cell, idx) => {
-                if (!cell.iso || cell.day === null) {
-                  return <div key={`blank-${idx}`} className="h-8" />;
-                }
-                const iso = cell.iso;
-                const isStart = Boolean(draftStart && iso === rangeMin);
-                const isEnd = Boolean(rangeMax && iso === rangeMax);
-                const isEndpoint = isStart || isEnd;
-                const isInRange = Boolean(rangeMin && rangeMax && iso > rangeMin && iso < rangeMax);
-                const isToday = iso === todayPt;
 
-                return (
-                  <button
-                    key={iso}
-                    type="button"
-                    onClick={() => handleSelectDay(iso)}
-                    onMouseEnter={() => setHoverDate(iso)}
-                    onMouseLeave={() => setHoverDate(null)}
-                    className={`h-8 rounded-md text-xs font-mono tabular-nums transition-colors cursor-pointer ${
-                      isEndpoint
-                        ? 'bg-accent text-slate-950 font-bold'
-                        : isInRange
-                          ? 'bg-accent/20 text-text-primary'
-                          : 'text-text-secondary hover:bg-bg-primary hover:text-text-primary'
-                    } ${isToday && !isEndpoint ? 'ring-1 ring-accent/50' : ''}`}
+            {/* Month Navigation */}
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-bg-primary px-2 py-1.5">
+              <button
+                type="button"
+                aria-label="Previous month"
+                onClick={() => shiftMonth(-1)}
+                className="p-1 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-surface cursor-pointer transition-colors"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <span className="text-xs font-semibold text-text-primary">
+                {MONTH_NAMES[viewMonth.month]} {viewMonth.year}
+              </span>
+              <button
+                type="button"
+                aria-label="Next month"
+                onClick={() => shiftMonth(1)}
+                className="p-1 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-surface cursor-pointer transition-colors"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+
+            {/* Interactive Calendar Grid */}
+            <div>
+              <div className="grid grid-cols-7 gap-1 mb-1">
+                {WEEKDAYS.map((wd) => (
+                  <div
+                    key={wd}
+                    className="h-6 flex items-center justify-center text-[10px] font-semibold uppercase text-text-secondary"
                   >
-                    {cell.day}
-                  </button>
-                );
-              })}
+                    {wd}
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {calendarCells.map((cell, idx) => {
+                  if (!cell.iso || cell.day === null) {
+                    return <div key={`blank-${idx}`} className="h-8" />;
+                  }
+                  const iso = cell.iso;
+                  const isStart = Boolean(draftStart && iso === rangeMin);
+                  const isEnd = Boolean(rangeMax && iso === rangeMax);
+                  const isEndpoint = isStart || isEnd;
+                  const isInRange = Boolean(rangeMin && rangeMax && iso > rangeMin && iso < rangeMax);
+                  const isToday = iso === todayPt;
+
+                  return (
+                    <button
+                      key={iso}
+                      type="button"
+                      onClick={() => handleSelectDay(iso)}
+                      onMouseEnter={() => setHoverDate(iso)}
+                      onMouseLeave={() => setHoverDate(null)}
+                      className={`h-8 rounded-md text-xs font-mono tabular-nums transition-colors cursor-pointer ${
+                        isEndpoint
+                          ? 'bg-accent text-slate-950 font-bold'
+                          : isInRange
+                            ? 'bg-accent/20 text-text-primary'
+                            : 'text-text-secondary hover:bg-bg-primary hover:text-text-primary'
+                      } ${isToday && !isEndpoint ? 'ring-1 ring-accent/50' : ''}`}
+                    >
+                      {cell.day}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          {/* Synchronized Start / End Inputs */}
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/60">
-            <label className="space-y-1 text-[11px] text-text-secondary">
-              <span className="block font-medium">Start Date</span>
-              <input
-                type="date"
-                value={draftStart}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setDraftStart(val);
-                  if (val) setViewMonth(parseYearMonth(val));
-                }}
-                className="w-full rounded-lg border border-border bg-bg-primary px-2 py-1 text-xs font-mono text-text-primary focus:outline-none focus:border-accent [color-scheme:dark]"
-              />
-            </label>
-            <label className="space-y-1 text-[11px] text-text-secondary">
-              <span className="block font-medium">End Date</span>
-              <input
-                type="date"
-                value={draftEnd || draftStart}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setDraftEnd(val);
-                  if (val) setViewMonth(parseYearMonth(val));
-                }}
-                className="w-full rounded-lg border border-border bg-bg-primary px-2 py-1 text-xs font-mono text-text-primary focus:outline-none focus:border-accent [color-scheme:dark]"
-              />
-            </label>
-          </div>
+            {/* Synchronized Start / End Inputs */}
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/60">
+              <label className="space-y-1 text-[11px] text-text-secondary">
+                <span className="block font-medium">Start Date</span>
+                <input
+                  type="date"
+                  value={draftStart}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDraftStart(val);
+                    if (val) setViewMonth(parseYearMonth(val));
+                  }}
+                  className="w-full rounded-lg border border-border bg-bg-primary px-2 py-1 text-xs font-mono text-text-primary focus:outline-none focus:border-accent dark:[color-scheme:dark]"
+                />
+              </label>
+              <label className="space-y-1 text-[11px] text-text-secondary">
+                <span className="block font-medium">End Date</span>
+                <input
+                  type="date"
+                  value={draftEnd || draftStart}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDraftEnd(val);
+                    if (val) setViewMonth(parseYearMonth(val));
+                  }}
+                  className="w-full rounded-lg border border-border bg-bg-primary px-2 py-1 text-xs font-mono text-text-primary focus:outline-none focus:border-accent dark:[color-scheme:dark]"
+                />
+              </label>
+            </div>
 
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setPopoverOpen(false)}
-              className="px-3 py-1.5 rounded-lg border border-border bg-bg-primary text-xs font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={!canApply}
-              onClick={handleApply}
-              className="px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-            >
-              Apply Range
-            </button>
-          </div>
-        </div>
-      )}
+            {/* Actions */}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPopoverOpen(false)}
+                className="px-3 py-1.5 rounded-lg border border-border bg-bg-primary text-xs font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!canApply}
+                onClick={handleApply}
+                className="px-3 py-1.5 rounded-lg bg-accent text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Apply Range
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
