@@ -9,6 +9,7 @@ import {
   X
 } from 'lucide-react';
 import { useRevOS } from '../context/RevOSContext';
+import { useRevOSWorkspaceFullWidth } from '../hooks/useRevOSWorkspaceFullWidth';
 import {
   getScopedOrgStorageItem,
   getScopedStorageItem,
@@ -148,6 +149,7 @@ export const ValueEngineeringModule: React.FC = () => {
     authorized,
     hasOrgPermission
   } = useRevOS();
+  const { isFullWidth } = useRevOSWorkspaceFullWidth();
 
   const [verifyingScope, setVerifyingScope] = useState<boolean>(true);
   const [authorizedUserId, setAuthorizedUserId] = useState<string | null>(null);
@@ -594,7 +596,11 @@ export const ValueEngineeringModule: React.FC = () => {
   );
 
   return (
-    <div className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto space-y-6">
+    <div
+      className={`p-4 sm:p-6 md:p-8 space-y-6 transition-all duration-300 ${
+        isFullWidth ? 'w-full max-w-none' : 'max-w-7xl mx-auto'
+      }`}
+    >
       <VEWorkspaceHeader
         organizationName={org ? org.name : 'Personal Workspace'}
         isEnterpriseOrg={org?.org_type === 'Enterprise'}

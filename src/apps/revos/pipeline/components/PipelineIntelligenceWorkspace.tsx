@@ -52,6 +52,7 @@ import { resolveAssessmentBciState } from './bci/bciAttribution';
 import { resolveAssessmentCiState } from './ci/ciAttribution';
 import { CiProvenanceBadge } from './ci/CiAttributionBadge';
 import { trackFeatureEvent } from '../../services/fuimTelemetryService';
+import { useRevOSWorkspaceFullWidth } from '../../hooks/useRevOSWorkspaceFullWidth';
 
 export type WorkspaceTabKey =
   | 'overview'
@@ -94,6 +95,7 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
   onRequestEditDimensionEvidence,
   onTriggerReassessment
 }) => {
+  const { isFullWidth } = useRevOSWorkspaceFullWidth();
   const [opportunity, setOpportunity] = useState<PipelineOpportunity>(initialOpp);
   const [inheritance, setInheritance] = useState<PipelineInheritance | null>(initialInheritance);
   const [activeTab, setActiveTab] = useState<WorkspaceTabKey>('overview');
@@ -469,7 +471,13 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
   return (
     <div
       ref={workspaceRootRef}
-      className={embedded ? 'space-y-6 w-full' : 'p-4 sm:p-6 md:p-8 space-y-6 max-w-7xl mx-auto'}
+      className={
+        embedded
+          ? 'space-y-6 w-full'
+          : `p-4 sm:p-6 md:p-8 space-y-6 transition-all duration-300 ${
+              isFullWidth ? 'w-full max-w-none' : 'max-w-7xl mx-auto'
+            }`
+      }
     >
       {!embedded && (
         <>

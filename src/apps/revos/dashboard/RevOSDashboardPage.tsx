@@ -17,6 +17,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import { useRevOS } from '../context/RevOSContext';
+import { useRevOSWorkspaceFullWidth } from '../hooks/useRevOSWorkspaceFullWidth';
 import { subscribeRevOSOrgChange, subscribeRevOSUserChange } from '../utils/userIsolation';
 import { getRevOSRoleDisplayLabel } from '../../../lib/roleLabels';
 import {
@@ -135,6 +136,7 @@ function getEngineActivityBadge(engine: ActivityEngine): { label: string; classe
 
 export const RevOSDashboardPage: React.FC = () => {
   const { profile, org, subscription, orgRoleKeys } = useRevOS();
+  const { isFullWidth } = useRevOSWorkspaceFullWidth();
   const navigate = useNavigate();
 
   const [visibilityCtx, setVisibilityCtx] = useState<RevOSVisibilityContext | null>(null);
@@ -391,7 +393,11 @@ export const RevOSDashboardPage: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto space-y-6 sm:space-y-8">
+    <div
+      className={`p-4 sm:p-6 md:p-8 space-y-6 sm:space-y-8 transition-all duration-300 ${
+        isFullWidth ? 'w-full max-w-none' : 'max-w-7xl mx-auto'
+      }`}
+    >
       {/* Zone 1: Header & Global Quick Actions */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-5">
         <div className="space-y-1.5 min-w-0">

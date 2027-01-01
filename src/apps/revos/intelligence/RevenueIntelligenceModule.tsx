@@ -14,6 +14,7 @@ import {
   X
 } from 'lucide-react';
 import { useRevOS } from '../context/RevOSContext';
+import { useRevOSWorkspaceFullWidth } from '../hooks/useRevOSWorkspaceFullWidth';
 import { RecordAccessModal } from '../components/RecordAccessModal';
 import {
   VISIBILITY_SCOPE_OPTIONS,
@@ -48,6 +49,7 @@ const NAV_TABS: Array<{ id: RITabId; label: string }> = [
 
 export const RevenueIntelligenceModule: React.FC = () => {
   const { profile, org, orgRoleKeys, hasOrgPermission } = useRevOS();
+  const { isFullWidth } = useRevOSWorkspaceFullWidth();
   const ri = useRevenueIntelligence(profile?.id ?? null, org?.id ?? null, orgRoleKeys);
   const canAccessShareModal =
     org?.org_type === 'Enterprise' &&
@@ -124,7 +126,12 @@ export const RevenueIntelligenceModule: React.FC = () => {
   const canSaveActiveRun = Boolean(ri.activeRun && !ri.activeRun.is_saved);
 
   return (
-    <div ref={moduleTopRef} className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto space-y-6">
+    <div
+      ref={moduleTopRef}
+      className={`p-4 sm:p-6 md:p-8 space-y-6 transition-all duration-300 ${
+        isFullWidth ? 'w-full max-w-none' : 'max-w-7xl mx-auto'
+      }`}
+    >
       {/* Page Header & Action Controls */}
       <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-5">
         <div className="space-y-1.5 min-w-0">

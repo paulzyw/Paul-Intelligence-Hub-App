@@ -38,6 +38,7 @@ import { BusinessCaseIntelligenceSection } from './BusinessCaseIntelligenceSecti
 import { CompetitiveIntelligenceSection } from './ci/CompetitiveIntelligenceSection';
 import { PipelineForm } from './PipelineForm';
 import { isCreatedOpportunitySource } from '../utils/sourceCategory';
+import { useRevOSWorkspaceFullWidth } from '../../hooks/useRevOSWorkspaceFullWidth';
 
 const resolveIsCreatedSource = (
   opp?: PipelineOpportunity | null,
@@ -67,6 +68,7 @@ export const OpportunityToPipeline: React.FC<OpportunityToPipelineProps> = ({
   leadIdOverride,
   onAssessmentReady
 }) => {
+  const { isFullWidth } = useRevOSWorkspaceFullWidth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const opportunityId = opportunityIdOverride || searchParams.get('opportunityId') || '';
@@ -541,7 +543,12 @@ export const OpportunityToPipeline: React.FC<OpportunityToPipelineProps> = ({
   };
 
   return (
-    <div ref={rootContainerRef} className="p-4 sm:p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
+    <div
+      ref={rootContainerRef}
+      className={`p-4 sm:p-6 md:p-8 space-y-6 transition-all duration-300 ${
+        isFullWidth ? 'w-full max-w-none' : 'max-w-7xl mx-auto'
+      }`}
+    >
       {/* Top Breadcrumb & Isolated Route Context */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border/70">
         <div className="flex items-center gap-3 flex-wrap">

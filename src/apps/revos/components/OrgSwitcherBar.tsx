@@ -6,6 +6,8 @@ import {
   ChevronDown,
   Loader2,
   Mail,
+  Maximize2,
+  Minimize2,
   Settings,
   User,
   X
@@ -18,6 +20,7 @@ import {
 import { useAuth } from '../../../hooks/useAuth';
 import { BackendUserAvatar } from './BackendUserAvatar';
 import type { OrganizationInvitationRecord } from '../types/uoam';
+import { useRevOSWorkspaceFullWidth } from '../hooks/useRevOSWorkspaceFullWidth';
 
 const ROLE_DISPLAY_MAP: Record<string, string> = {
   org_owner: 'Org Owner',
@@ -39,6 +42,7 @@ export const OrgSwitcherBar: React.FC = () => {
     refreshProfile
   } = useRevOS();
   const { user } = useAuth();
+  const { isFullWidth, toggleFullWidth } = useRevOSWorkspaceFullWidth();
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
@@ -273,6 +277,23 @@ export const OrgSwitcherBar: React.FC = () => {
             <Settings className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Workspace Settings</span>
           </Link>
+          <button
+            type="button"
+            onClick={toggleFullWidth}
+            className={`p-2 rounded-lg border transition-all cursor-pointer shadow-sm flex items-center justify-center shrink-0 ${
+              isFullWidth
+                ? 'border-accent bg-accent/15 text-accent shadow-accent/10'
+                : 'border-border text-text-secondary hover:text-accent hover:border-accent/40 hover:bg-accent/5'
+            }`}
+            title={isFullWidth ? 'Collapse to standard width' : 'Expand to full screen width'}
+            aria-label={isFullWidth ? 'Switch to standard width' : 'Switch to full width'}
+          >
+            {isFullWidth ? (
+              <Minimize2 size={15} className="text-accent shrink-0" />
+            ) : (
+              <Maximize2 size={15} className="text-accent shrink-0" />
+            )}
+          </button>
         </div>
       </div>
 

@@ -41,6 +41,7 @@ import {
   updateCachedCanonicalPipelinePortfolio
 } from '../services/pipelinePortfolioLoader';
 import { useRevOS } from '../../context/RevOSContext';
+import { useRevOSWorkspaceFullWidth } from '../../hooks/useRevOSWorkspaceFullWidth';
 import { RecordAccessModal } from '../../components/RecordAccessModal';
 import type { RecordShareResourceType } from '../../types/uoam';
 import {
@@ -75,6 +76,7 @@ export interface PipelineOverviewCanvasProps {
 
 export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ embedded = false }) => {
   const { profile, org, orgRoleKeys, hasOrgPermission } = useRevOS();
+  const { isFullWidth } = useRevOSWorkspaceFullWidth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const highlightId = searchParams.get('highlight') || '';
@@ -336,7 +338,15 @@ export const PipelineOverviewCanvas: React.FC<PipelineOverviewCanvasProps> = ({ 
   };
 
   return (
-    <div className={embedded ? 'space-y-6' : 'p-4 sm:p-6 md:p-8 space-y-6 max-w-[1440px] mx-auto'}>
+    <div
+      className={
+        embedded
+          ? 'space-y-6'
+          : `p-4 sm:p-6 md:p-8 space-y-6 transition-all duration-300 ${
+              isFullWidth ? 'w-full max-w-none' : 'max-w-[1440px] mx-auto'
+            }`
+      }
+    >
       {/* Header */}
       <div
         className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/70 ${

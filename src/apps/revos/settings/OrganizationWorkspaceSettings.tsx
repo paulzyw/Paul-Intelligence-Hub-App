@@ -36,6 +36,7 @@ import {
   FeatureCategory
 } from '../services/authAdminService';
 import { useRevOS } from '../context/RevOSContext';
+import { useRevOSWorkspaceFullWidth } from '../hooks/useRevOSWorkspaceFullWidth';
 import {
   fetchMyGeminiUsageSnapshot,
   formatAiCreditCount,
@@ -116,6 +117,7 @@ const FEATURE_CATEGORIES: Array<{
 
 export const OrganizationWorkspaceSettings: React.FC = () => {
   const { hasEntitlement } = useAuth();
+  const { isFullWidth } = useRevOSWorkspaceFullWidth();
   const {
     profile,
     org,
@@ -760,7 +762,11 @@ export const OrganizationWorkspaceSettings: React.FC = () => {
   }, [units]);
 
   return (
-    <div className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto space-y-6">
+    <div
+      className={`p-4 sm:p-6 md:p-8 space-y-6 transition-all duration-300 ${
+        isFullWidth ? 'w-full max-w-none' : 'max-w-7xl mx-auto'
+      }`}
+    >
       <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-5">
         <div className="space-y-1">
           <div className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-accent">

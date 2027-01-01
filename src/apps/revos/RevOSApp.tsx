@@ -25,6 +25,7 @@ import { OrgSwitcherBar } from './components/OrgSwitcherBar';
 import { FloatingUsageMonitor } from './dashboard/components/FloatingUsageMonitor';
 import { FeatureGate, useFeatureAccess } from './components/FeatureGate';
 import { trackFeatureEvent } from './services/fuimTelemetryService';
+import { useRevOSWorkspaceFullWidth } from './hooks/useRevOSWorkspaceFullWidth';
 
 function lazyWithRetry<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
@@ -651,7 +652,8 @@ export function RevOSApp() {
     };
   }, []);
 
-  const showFullWidth = isConsole && isConsoleFullWidth;
+  const { isFullWidth: isWorkspaceFullWidth } = useRevOSWorkspaceFullWidth();
+  const showFullWidth = isConsole ? isConsoleFullWidth : isWorkspaceFullWidth;
 
   return (
     <RevOSProvider>

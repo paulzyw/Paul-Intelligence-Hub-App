@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../../context/AuthContext';
 import { useRevOS } from '../../context/RevOSContext';
+import { useRevOSWorkspaceFullWidth } from '../../hooks/useRevOSWorkspaceFullWidth';
 import { checkRevosQuantityQuotaBackend } from '../../services/authAdminService';
 import { STANDARD_COUNTRIES } from '../../leads/constants/countries';
 import { PipelineDataService } from '../services/PipelineDataService';
@@ -170,6 +171,7 @@ export const OpportunityCreationForm: React.FC<OpportunityCreationFormProps> = (
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, profile, loading: authLoading } = useAuth();
   const { org } = useRevOS();
+  const { isFullWidth } = useRevOSWorkspaceFullWidth();
 
   const [activeSection, setActiveSection] = useState<SectionKey>('A');
 
@@ -1186,7 +1188,11 @@ export const OpportunityCreationForm: React.FC<OpportunityCreationFormProps> = (
   const activeSectionMeta = SECTIONS.find((s) => s.key === activeSection) || SECTIONS[0];
 
   return (
-    <div className="flex flex-col min-h-screen bg-bg-primary text-text-primary px-4 sm:px-6 md:px-8 py-6 max-w-6xl mx-auto space-y-6">
+    <div
+      className={`flex flex-col min-h-screen bg-bg-primary text-text-primary px-4 sm:px-6 md:px-8 py-6 space-y-6 transition-all duration-300 ${
+        isFullWidth ? 'w-full max-w-none' : 'max-w-6xl mx-auto'
+      }`}
+    >
       {/* Top Breadcrumb & Back Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border/70">
         <div className="flex items-center gap-2 text-xs text-text-secondary">

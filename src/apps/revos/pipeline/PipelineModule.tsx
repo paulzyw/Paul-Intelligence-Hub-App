@@ -5,10 +5,12 @@ import { OpportunityToPipeline } from './components/opportunity-to-pipeline';
 import { PipelineOverviewCanvas } from './components/PipelineOverviewCanvas';
 import { PipelineDashboard } from './components/PipelineDashboard';
 import { OpportunityCreationForm } from './components/OpportunityCreationForm';
+import { useRevOSWorkspaceFullWidth } from '../hooks/useRevOSWorkspaceFullWidth';
 
 type PipelineTab = 'canvas' | 'dashboard';
 
 export const PipelineModule: React.FC = () => {
+  const { isFullWidth } = useRevOSWorkspaceFullWidth();
   const [searchParams, setSearchParams] = useSearchParams();
   const opportunityIdParam = searchParams.get('opportunityId');
   const leadIdParam = searchParams.get('leadId');
@@ -48,7 +50,11 @@ export const PipelineModule: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-bg-primary text-text-primary px-4 sm:px-6 md:px-8 py-6 max-w-[1440px] mx-auto space-y-6">
+    <div
+      className={`flex flex-col min-h-screen bg-bg-primary text-text-primary px-4 sm:px-6 md:px-8 py-6 space-y-6 transition-all duration-300 ${
+        isFullWidth ? 'w-full max-w-none' : 'max-w-[1440px] mx-auto'
+      }`}
+    >
       {/* Module Title Header panel */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-border pb-5">
         <div>

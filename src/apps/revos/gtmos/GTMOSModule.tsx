@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { useRevOS } from '../context/RevOSContext';
+import { useRevOSWorkspaceFullWidth } from '../hooks/useRevOSWorkspaceFullWidth';
 import { RecordAccessModal } from '../components/RecordAccessModal';
 import { FeatureGate, useFeatureAccess } from '../components/FeatureGate';
 import { getActiveRevOSOrganizationId, subscribeRevOSOrgChange } from '../utils/userIsolation';
@@ -289,6 +290,7 @@ const invokeGtmApi = async (action: string, payload: Record<string, any> = {}) =
 
 export function GTMOSModule() {
   const { profile, org, hasOrgPermission } = useRevOS();
+  const { isFullWidth } = useRevOSWorkspaceFullWidth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [orgVersion, setOrgVersion] = useState(0);
   const projectOwnershipRef = useRef<
@@ -2227,7 +2229,12 @@ export function GTMOSModule() {
   ]);
 
   return (
-    <div ref={topRef} className="flex flex-col min-h-screen bg-bg-primary text-text-primary px-4 sm:px-6 md:px-8 py-6 max-w-7xl mx-auto space-y-6">
+    <div
+      ref={topRef}
+      className={`flex flex-col min-h-screen bg-bg-primary text-text-primary px-4 sm:px-6 md:px-8 py-6 space-y-6 transition-all duration-300 ${
+        isFullWidth ? 'w-full max-w-none' : 'max-w-7xl mx-auto'
+      }`}
+    >
       {/* Module Title Header panel */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-border pb-5">
         <div>
