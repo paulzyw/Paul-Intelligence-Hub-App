@@ -122,8 +122,9 @@ test('WP4 CompetitiveIntelligenceSection satisfies shell, gating, modal, scrollb
   assert.ok(!shell.includes('window.alert'));
   // Single horizontal nav bar with neutral scrollbar class
   assert.ok(shell.includes('custom-scrollbar-horizontal-neutral'));
-  // All 5 tab labels
+  // All 6 tab labels with 'Our Company & Solution' strictly before 'Competitive Landscape'
   for (const label of [
+    'Our Company & Solution',
     'Competitive Landscape',
     'Competitor Profiles',
     'Competitive Comparison',
@@ -132,6 +133,28 @@ test('WP4 CompetitiveIntelligenceSection satisfies shell, gating, modal, scrollb
   ]) {
     assert.ok(shell.includes(label), `Missing CI tab label: ${label}`);
   }
+  const ourProfilesTabIdx = shell.indexOf("label: 'Our Company & Solution'");
+  const landscapeTabIdx = shell.indexOf("label: 'Competitive Landscape'");
+  assert.ok(
+    ourProfilesTabIdx !== -1 && landscapeTabIdx !== -1 && ourProfilesTabIdx < landscapeTabIdx,
+    'Our Company & Solution tab must appear strictly before Competitive Landscape'
+  );
+  // Competitive Landscape tab must not render Our Company/Solution profiles
+  const landscapeTab = read('src/apps/revos/pipeline/components/ci/CiLandscapeTab.tsx');
+  assert.ok(!landscapeTab.includes('CiOurProfilesPanel'), 'CiLandscapeTab must not import or render CiOurProfilesPanel');
+  // Our Company/Solution panel exposes editable dimension inputs, clear action, and forwards profile_dimensions
+  const ourPanel = read('src/apps/revos/pipeline/components/ci/CiOurProfilesPanel.tsx');
+  assert.ok(ourPanel.includes('profile_dimensions'), 'CiOurProfilesPanel must send profile_dimensions in save/autofill payloads');
+  assert.ok(ourPanel.includes('Clear'), 'CiOurProfilesPanel must provide a Clear control per dimension');
+  assert.ok(ourPanel.includes('AI Filled (Protected)'), 'CiOurProfilesPanel must indicate protected AI-filled dimensions');
+  // VE 12-sector / 80-segment cascading taxonomy dropdowns & Solution Category rename
+  assert.ok(ourPanel.includes('customer-business-segment.json'), 'CiOurProfilesPanel must load VE customer-business-segment taxonomy');
+  assert.ok(!ourPanel.includes('Solution Category (VE Taxonomy)'), 'Label must be renamed to Solution Category');
+  assert.ok(ourPanel.includes('Select Target Industry first…'), 'Customer Segment dropdown must require Target Industry first');
+  assert.ok(ourPanel.includes('custom-scrollbar-vertical rounded-xl border border-border'), 'Taxonomy dropdown listboxes must apply Primary Scrolling Bar style');
+  assert.ok(ourPanel.includes('ci-solution-category-dropdown'));
+  assert.ok(ourPanel.includes('ci-target-industry-dropdown'));
+  assert.ok(ourPanel.includes('ci-customer-segment-dropdown'));
   // Status summary badges on folded header
   assert.ok(shell.includes('Needs Update'));
   assert.ok(shell.includes('Battlecard'));

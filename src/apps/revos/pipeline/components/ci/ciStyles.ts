@@ -1,8 +1,11 @@
 import {
   CiCompetitorType,
+  CiEvidenceSubjectType,
   CiOverallWorkspaceStatus,
+  CiProfileReviewStatus,
   CiReviewStatus,
   CiStalenessStatus,
+  CiSwotAssessmentLevel,
   CiThreatTier,
   CiValidationStatus
 } from '../../../types/pipeline';
@@ -35,16 +38,66 @@ export function getThreatTierBadgeClass(tier?: CiThreatTier | string | null): st
   }
 }
 
-export function getReviewStatusBadgeClass(status?: CiReviewStatus | string | null): string {
+export function getReviewStatusBadgeClass(
+  status?: CiReviewStatus | CiProfileReviewStatus | string | null
+): string {
   switch (status) {
     case 'User Approved':
       return 'bg-emerald-500/12 text-emerald-500 border border-emerald-500/30';
     case 'User Reviewed':
       return 'bg-sky-500/12 text-sky-500 border border-sky-500/30';
+    case 'Initial Information Entered':
+      return 'bg-accent/12 text-accent border border-accent/30';
     case 'Requires Review':
       return 'bg-amber-500/12 text-amber-500 border border-amber-500/30';
     default:
       return 'bg-bg-primary text-text-secondary border border-border';
+  }
+}
+
+export function getEvidenceSubjectLabel(subject?: CiEvidenceSubjectType | string | null): string {
+  switch (subject) {
+    case 'our_company':
+      return 'Our Company';
+    case 'our_solution':
+      return 'Our Solution';
+    case 'comparison':
+      return 'Comparison';
+    case 'swot':
+      return 'Competitive SWOT';
+    case 'general':
+      return 'General';
+    default:
+      return 'Competitor';
+  }
+}
+
+export function getEvidenceSubjectBadgeClass(subject?: CiEvidenceSubjectType | string | null): string {
+  switch (subject) {
+    case 'our_company':
+    case 'our_solution':
+      return 'bg-accent/12 text-accent border border-accent/30';
+    case 'swot':
+      return 'bg-sky-500/12 text-sky-500 border border-sky-500/30';
+    case 'comparison':
+      return 'bg-emerald-500/12 text-emerald-500 border border-emerald-500/30';
+    default:
+      return 'bg-bg-surface text-text-secondary border border-border';
+  }
+}
+
+export function getSwotAssessmentLevelBadgeClass(
+  level?: CiSwotAssessmentLevel | string | null
+): string {
+  switch (level) {
+    case 'Company-Level':
+      return 'bg-sky-500/12 text-sky-500 border border-sky-500/30';
+    case 'Solution-Level':
+      return 'bg-accent/12 text-accent border border-accent/30';
+    case 'Combined Company and Solution':
+      return 'bg-emerald-500/12 text-emerald-500 border border-emerald-500/30';
+    default:
+      return 'bg-amber-500/12 text-amber-500 border border-amber-500/30';
   }
 }
 

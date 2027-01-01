@@ -473,7 +473,7 @@ export const PipelineGovernanceAuditPanel: React.FC<PipelineGovernanceAuditPanel
             No persisted evidence relationships match the active filter. Click &quot;Sync Links&quot; after saving evidence.
           </div>
         ) : (
-          <div className="overflow-x-auto max-h-72">
+          <div className="overflow-auto max-h-72 custom-scrollbar-vertical custom-scrollbar-horizontal-neutral pr-1">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border/70 text-text-secondary font-mono">

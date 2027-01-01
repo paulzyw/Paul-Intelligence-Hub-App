@@ -10,12 +10,14 @@ import {
 } from 'lucide-react';
 import {
   CI_COMPETITOR_PROFILE_DIMENSIONS,
+  CI_EVIDENCE_SUBJECT_TYPES,
   CI_EVIDENCE_TIERS,
   CI_PROVENANCE_TYPES,
   CI_VALIDATION_STATUSES,
   CiCompetitorRecord,
   CiEvidenceInput,
   CiEvidenceRecord,
+  CiEvidenceSubjectType,
   CiEvidenceSummary,
   CiEvidenceTier,
   CiProvenanceType,
@@ -25,6 +27,8 @@ import {
   extractCiEvidenceHygieneAudit,
   formatCiConfidenceLabel,
   formatCiDate,
+  getEvidenceSubjectBadgeClass,
+  getEvidenceSubjectLabel,
   getReviewStatusBadgeClass,
   getValidationBadgeClass,
   resolveCiProfileDimension
@@ -59,6 +63,7 @@ export interface CiProfilesTabProps {
 
 const createEmptyEvidence = (competitorId: string | null): CiEvidenceInput => ({
   competitor_id: competitorId,
+  subject_type: competitorId ? 'competitor' : 'general',
   dimension_key: 'company_positioning',
   title: '',
   excerpt: '',
@@ -101,13 +106,20 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
     createEmptyEvidence(activeCompetitor?.id || null)
   );
   const [filterAllEvidence, setFilterAllEvidence] = useState(false);
+  const [subjectFilter, setSubjectFilter] = useState<string>('all');
 
   const scopedEvidence = useMemo(() => {
-    if (filterAllEvidence || !activeCompetitor) return evidence;
-    return evidence.filter(
-      (ev) => !ev.competitor_id || ev.competitor_id === activeCompetitor.id
-    );
-  }, [evidence, filterAllEvidence, activeCompetitor]);
+    let base = evidence;
+    if (!filterAllEvidence && activeCompetitor) {
+      base = base.filter(
+        (ev) => !ev.competitor_id || ev.competitor_id === activeCompetitor.id
+      );
+    }
+    if (subjectFilter !== 'all') {
+      base = base.filter((ev) => (ev.subject_type || 'competitor') === subjectFilter);
+    }
+    return base;
+  }, [evidence, filterAllEvidence, activeCompetitor, subjectFilter]);
 
   const profileMeta = useMemo(() => {
     const dp = activeCompetitor?.dimensions_profile;
@@ -411,6 +423,19 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <select
+              value={subjectFilter}
+              onChange={(e) => setSubjectFilter(e.target.value)}
+              aria-label="Filter evidence by subject"
+              className="px-2 py-1 rounded-lg bg-bg-primary border border-border text-text-secondary text-xs focus:outline-none focus:border-accent"
+            >
+              <option value="all">All Subjects</option>
+              {CI_EVIDENCE_SUBJECT_TYPES.map((st) => (
+                <option key={st} value={st}>
+                  {getEvidenceSubjectLabel(st)}
+                </option>
+              ))}
+            </select>
             <label className="inline-flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer mr-1">
               <input
                 type="checkbox"
@@ -521,7 +546,7 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <label className="space-y-1 text-xs md:col-span-2">
                 <span className="text-text-secondary font-medium">Title</span>
                 <input
@@ -532,6 +557,30 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
                   placeholder="e.g., CFO confirmation on incumbent renewal friction"
                   className="w-full px-2.5 py-1.5 rounded-lg bg-bg-surface border border-border text-text-primary text-xs focus:outline-none focus:border-accent"
                 />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-text-secondary font-medium">Evidence Subject</span>
+                <select
+                  value={evidenceForm.subject_type || 'competitor'}
+                  onChange={(e) => {
+                    const nextSubject = e.target.value as CiEvidenceSubjectType;
+                    setEvidenceForm((p) => ({
+                      ...p,
+                      subject_type: nextSubject,
+                      competitor_id:
+                        nextSubject === 'competitor'
+                          ? p.competitor_id || activeCompetitor?.id || null
+                          : null
+                    }));
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-bg-surface border border-border text-text-primary text-xs focus:outline-none focus:border-accent"
+                >
+                  {CI_EVIDENCE_SUBJECT_TYPES.map((st) => (
+                    <option key={st} value={st}>
+                      {getEvidenceSubjectLabel(st)}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label className="space-y-1 text-xs">
                 <span className="text-text-secondary font-medium">Evidence Tier</span>
@@ -699,6 +748,13 @@ export const CiProfilesTab: React.FC<CiProfilesTabProps> = ({
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="px-1.5 py-0.5 rounded border border-accent/40 bg-accent/10 font-mono text-[10px] font-bold text-accent">
                         {ev.evidence_tier}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${getEvidenceSubjectBadgeClass(
+                          ev.subject_type
+                        )}`}
+                      >
+                        {getEvidenceSubjectLabel(ev.subject_type)}
                       </span>
                       <span className="font-semibold text-text-primary">{ev.title}</span>
                       <span

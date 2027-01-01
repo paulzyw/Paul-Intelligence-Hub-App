@@ -1257,6 +1257,19 @@ export type CiScoreState = (typeof CI_SCORE_STATES)[number];
 export const CI_CUSTOMER_PRIORITY_LEVELS = ['Critical', 'High', 'Medium', 'Low'] as const;
 export type CiCustomerPriorityLevel = (typeof CI_CUSTOMER_PRIORITY_LEVELS)[number];
 
+export const CI_EVIDENCE_SUBJECT_TYPES = [
+  'competitor',
+  'our_company',
+  'our_solution',
+  'comparison',
+  'swot',
+  'general'
+] as const;
+export type CiEvidenceSubjectType = (typeof CI_EVIDENCE_SUBJECT_TYPES)[number];
+
+export const CI_COMPARISON_LEVELS = ['company', 'solution'] as const;
+export type CiComparisonLevel = (typeof CI_COMPARISON_LEVELS)[number];
+
 export const CI_REVIEW_STATUSES = [
   'AI Generated',
   'User Reviewed',
@@ -1264,6 +1277,16 @@ export const CI_REVIEW_STATUSES = [
   'Requires Review'
 ] as const;
 export type CiReviewStatus = (typeof CI_REVIEW_STATUSES)[number];
+
+export const CI_PROFILE_REVIEW_STATUSES = [
+  'Not Started',
+  'Initial Information Entered',
+  'AI Generated',
+  'User Reviewed',
+  'User Approved',
+  'Requires Review'
+] as const;
+export type CiProfileReviewStatus = (typeof CI_PROFILE_REVIEW_STATUSES)[number];
 
 export const CI_STALENESS_STATUSES = ['Current', 'Requires Update'] as const;
 export type CiStalenessStatus = (typeof CI_STALENESS_STATUSES)[number];
@@ -1285,6 +1308,43 @@ export const CI_OVERALL_WORKSPACE_STATUSES = [
   'Failed'
 ] as const;
 export type CiOverallWorkspaceStatus = (typeof CI_OVERALL_WORKSPACE_STATUSES)[number];
+
+export const CI_INTELLIGENCE_COMPLETENESS_LEVELS = [
+  'Comprehensive',
+  'Substantial',
+  'Partial',
+  'Limited',
+  'Insufficient'
+] as const;
+export type CiIntelligenceCompletenessLevel =
+  (typeof CI_INTELLIGENCE_COMPLETENESS_LEVELS)[number];
+
+export const CI_SWOT_ASSESSMENT_LEVELS = [
+  'Company-Level',
+  'Solution-Level',
+  'Combined Company and Solution',
+  'Opportunity/Market-Level'
+] as const;
+export type CiSwotAssessmentLevel = (typeof CI_SWOT_ASSESSMENT_LEVELS)[number];
+
+export const CI_CANONICAL_INDUSTRIES = [
+  'SaaS / Software',
+  'Enterprise Software',
+  'AI Solutions',
+  'Cloud Transformation',
+  'Consulting',
+  'Professional Services',
+  'System Integration',
+  'Managed Services',
+  'Digital Transformation',
+  'OT/IT Solutions',
+  'Engineering Solutions',
+  'Infrastructure Projects',
+  'EPC / EP Projects',
+  'Enterprise Procurement',
+  'Solution-Selling Organizations',
+  'Other Solutions'
+] as const;
 
 export const CI_COMPETITOR_PROFILE_DIMENSION_KEYS = [
   'company_positioning',
@@ -1358,6 +1418,162 @@ export const CI_COMPETITOR_PROFILE_DIMENSIONS: Array<{
   }
 ];
 
+export const CI_OUR_COMPANY_PROFILE_DIMENSION_KEYS = [
+  'company_identity_overview',
+  'industry_market_positioning',
+  'industry_expertise',
+  'core_organizational_competencies',
+  'technology_capabilities',
+  'implementation_delivery',
+  'customer_support_services',
+  'commercial_positioning',
+  'customer_experience_track_record',
+  'strategic_advantages_limitations'
+] as const;
+export type CiOurCompanyProfileDimensionKey =
+  (typeof CI_OUR_COMPANY_PROFILE_DIMENSION_KEYS)[number];
+
+export const CI_OUR_COMPANY_PROFILE_DIMENSIONS: Array<{
+  key: CiOurCompanyProfileDimensionKey;
+  label: string;
+  focus: string;
+}> = [
+  {
+    key: 'company_identity_overview',
+    label: 'Company Identity & Overview',
+    focus: 'Official identity, corporate background, mission, scale, and market presence.'
+  },
+  {
+    key: 'industry_market_positioning',
+    label: 'Industry & Market Positioning',
+    focus: 'Target customer segments, vertical standing, and analyst/market reputation.'
+  },
+  {
+    key: 'industry_expertise',
+    label: 'Industry & Domain Expertise',
+    focus: 'Deep sector expertise, regulatory/domain fluency, and specialized knowledge.'
+  },
+  {
+    key: 'core_organizational_competencies',
+    label: 'Core Organizational Competencies',
+    focus: 'R&D engineering strength, partner ecosystem, and operational execution excellence.'
+  },
+  {
+    key: 'technology_capabilities',
+    label: 'Technology & Platform Capabilities',
+    focus: 'Broad R&D platform depth, AI/data foundations, security, and enterprise readiness.'
+  },
+  {
+    key: 'implementation_delivery',
+    label: 'Implementation & Delivery Capability',
+    focus: 'Professional services methodology, time-to-value track record, and delivery governance.'
+  },
+  {
+    key: 'customer_support_services',
+    label: 'Customer Support & Success Services',
+    focus: 'SLA responsiveness, CSM/TAM coverage, ongoing enablement, and escalation reliability.'
+  },
+  {
+    key: 'commercial_positioning',
+    label: 'Commercial Positioning & Flexibility',
+    focus: 'Contracting agility, licensing transparency, and executive commercial sponsorship.'
+  },
+  {
+    key: 'customer_experience_track_record',
+    label: 'Customer Experience & Track Record',
+    focus: 'Verifiable referenceable deployments, retention, and measurable customer outcomes.'
+  },
+  {
+    key: 'strategic_advantages_limitations',
+    label: 'Strategic Advantages & Limitations',
+    focus: 'Honest enterprise advantages paired with known organizational gaps or constraints.'
+  }
+];
+
+export const CI_OUR_SOLUTION_PROFILE_DIMENSION_KEYS = [
+  'solution_identity_description',
+  'core_functions_capabilities',
+  'technical_architecture',
+  'customer_problem_requirement_coverage',
+  'business_value_proposition',
+  'differentiating_capabilities',
+  'industry_applicability',
+  'integration_interoperability',
+  'implementation_deployment',
+  'scalability_flexibility',
+  'commercial_positioning',
+  'solution_limitations'
+] as const;
+export type CiOurSolutionProfileDimensionKey =
+  (typeof CI_OUR_SOLUTION_PROFILE_DIMENSION_KEYS)[number];
+
+export const CI_OUR_SOLUTION_PROFILE_DIMENSIONS: Array<{
+  key: CiOurSolutionProfileDimensionKey;
+  label: string;
+  focus: string;
+}> = [
+  {
+    key: 'solution_identity_description',
+    label: 'Solution Identity & Overview',
+    focus: 'Proposed offering scope, core modules, and positioning for this deal.'
+  },
+  {
+    key: 'core_functions_capabilities',
+    label: 'Core Functions & Capabilities',
+    focus: 'Primary functional workflows, automation depth, and end-user feature coverage.'
+  },
+  {
+    key: 'technical_architecture',
+    label: 'Technical Architecture & Security',
+    focus: 'Cloud/data architecture, security posture, compliance, and reliability.'
+  },
+  {
+    key: 'customer_problem_requirement_coverage',
+    label: 'Customer Problem & Requirement Coverage',
+    focus: 'Direct fit against stated customer pain points, RFPs, and technical criteria.'
+  },
+  {
+    key: 'business_value_proposition',
+    label: 'Business Value Proposition',
+    focus: 'Quantifiable ROI, cost reduction, productivity, or revenue acceleration levers.'
+  },
+  {
+    key: 'differentiating_capabilities',
+    label: 'Differentiating Capabilities',
+    focus: 'Unique solution capabilities that competitors cannot easily replicate.'
+  },
+  {
+    key: 'industry_applicability',
+    label: 'Industry Applicability & Best Practices',
+    focus: 'Pre-built vertical templates, compliance packs, and sector workflow alignment.'
+  },
+  {
+    key: 'integration_interoperability',
+    label: 'Integration & Interoperability',
+    focus: 'APIs, pre-built connectors, ERP/CRM/data warehouse sync, and open standards.'
+  },
+  {
+    key: 'implementation_deployment',
+    label: 'Implementation & Deployment Effort',
+    focus: 'Deployment speed, onboarding effort, change-management friction, and IT lift.'
+  },
+  {
+    key: 'scalability_flexibility',
+    label: 'Scalability, Configurability & Roadmap',
+    focus: 'Enterprise transaction scale, no-code adaptability, and future extensibility.'
+  },
+  {
+    key: 'commercial_positioning',
+    label: 'Commercial Positioning & TCO',
+    focus: 'Packaging structure, TCO profile, and value-for-money vs alternatives.'
+  },
+  {
+    key: 'solution_limitations',
+    label: 'Known Limitations & Dependencies',
+    focus: 'Feature gaps, prerequisites, or integration constraints requiring mitigation.'
+  }
+];
+
 export interface CiDimensionProfileEntry {
   summary?: string;
   supported_findings?: string[];
@@ -1365,6 +1581,7 @@ export interface CiDimensionProfileEntry {
   evidence_classification?: string;
   information_gaps?: string[];
   user_locked?: boolean;
+  user_edited?: boolean;
   strengths?: string[];
   weaknesses?: string[];
   evidence_ids?: string[];
@@ -1401,6 +1618,32 @@ export interface CiEvidenceHygieneAudit {
   [key: string]: unknown;
 }
 
+export interface CiAmbiguousDiscoveryFlag {
+  candidate_name: string;
+  matched_target?: 'our_company' | 'our_solution';
+  matched_value?: string;
+  match_reason?: string;
+  competitor_type?: CiCompetitorType | string;
+  threat_tier?: CiThreatTier | string;
+  likelihood_score?: number;
+  impact_score?: number;
+  rationale?: string;
+  key_differentiator_risk?: string;
+  evidence_references?: string[];
+  information_gaps?: string[];
+  status: 'pending' | 'resolved_confirmed_competitor' | 'resolved_excluded_own_entity' | string;
+  detected_at?: string | null;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
+}
+
+export interface CiExcludedOwnEntity {
+  candidate_name: string;
+  matched_target?: 'our_company' | 'our_solution';
+  matched_value?: string;
+  reason: string;
+}
+
 export interface CiWorkspaceRecord {
   pipeline_id: string;
   org_id: string;
@@ -1409,8 +1652,242 @@ export interface CiWorkspaceRecord {
   source_fingerprint?: string | null;
   last_ai_run_id?: string | null;
   deactivated_at?: string | null;
+  ambiguous_discovery_flags?: CiAmbiguousDiscoveryFlag[];
   metadata?: Record<string, unknown>;
   updated_at?: string;
+}
+
+export interface CiOurCompanyProfileRecord {
+  id?: string;
+  pipeline_id: string;
+  org_id?: string;
+  company_name?: string | null;
+  official_website?: string | null;
+  company_overview?: string | null;
+  known_aliases?: string[];
+  profile_dimensions?: Partial<
+    Record<CiOurCompanyProfileDimensionKey, CiDimensionProfileEntry>
+  > &
+    Record<string, unknown>;
+  key_capabilities?: string[];
+  potential_company_strengths?: string[];
+  potential_company_limitations?: string[];
+  opportunity_relevance?: string[];
+  validation_requirements?: string[];
+  evidence_references?: string[];
+  overall_completeness?: CiIntelligenceCompletenessLevel | string;
+  overall_confidence?: number | null;
+  generation_status: CiAiGenerationStatus;
+  review_status: CiProfileReviewStatus;
+  pending_ai_draft?: Record<string, unknown> | null;
+  draft_generated_at?: string | null;
+  user_edits?: Record<string, unknown>;
+  prompt_version?: string | null;
+  model_used?: string | null;
+  generated_at?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  updated_at?: string;
+}
+
+export interface CiOurCompanyProfileInput {
+  company_name?: string;
+  official_website?: string;
+  company_overview?: string;
+  known_aliases?: string[];
+  profile_dimensions?: Record<string, unknown>;
+  key_capabilities?: string[];
+  potential_company_strengths?: string[];
+  potential_company_limitations?: string[];
+  opportunity_relevance?: string[];
+  validation_requirements?: string[];
+  evidence_references?: string[];
+  overall_completeness?: CiIntelligenceCompletenessLevel | string;
+  overall_confidence?: number | null;
+  review_status?: CiProfileReviewStatus;
+}
+
+export interface CiOurSolutionProfileRecord {
+  id?: string;
+  pipeline_id: string;
+  org_id?: string;
+  solution_name?: string | null;
+  solution_category?: string | null;
+  solution_category_code?: string | null;
+  solution_description?: string | null;
+  target_industry_segment?: string | null;
+  target_industry_id?: string | null;
+  known_aliases?: string[];
+  profile_dimensions?: Partial<
+    Record<CiOurSolutionProfileDimensionKey, CiDimensionProfileEntry>
+  > &
+    Record<string, unknown>;
+  customer_requirement_coverage?: string[];
+  business_value_proposition?: string[];
+  potential_differentiators?: string[];
+  known_limitations?: string[];
+  integration_dependencies?: string[];
+  validation_requirements?: string[];
+  evidence_references?: string[];
+  overall_completeness?: CiIntelligenceCompletenessLevel | string;
+  overall_confidence?: number | null;
+  generation_status: CiAiGenerationStatus;
+  review_status: CiProfileReviewStatus;
+  pending_ai_draft?: Record<string, unknown> | null;
+  draft_generated_at?: string | null;
+  user_edits?: Record<string, unknown>;
+  prompt_version?: string | null;
+  model_used?: string | null;
+  generated_at?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  updated_at?: string;
+}
+
+export interface CiOurSolutionProfileInput {
+  solution_name?: string;
+  solution_category?: string;
+  solution_category_code?: string | null;
+  solution_description?: string;
+  target_industry_segment?: string;
+  target_industry_id?: string | null;
+  known_aliases?: string[];
+  profile_dimensions?: Record<string, unknown>;
+  customer_requirement_coverage?: string[];
+  business_value_proposition?: string[];
+  potential_differentiators?: string[];
+  known_limitations?: string[];
+  integration_dependencies?: string[];
+  validation_requirements?: string[];
+  evidence_references?: string[];
+  overall_completeness?: CiIntelligenceCompletenessLevel | string;
+  overall_confidence?: number | null;
+  review_status?: CiProfileReviewStatus;
+}
+
+export interface CiCompetitiveSwotFindingItem {
+  id?: string;
+  title: string;
+  description: string;
+  assessment_level: CiSwotAssessmentLevel;
+  related_competitor?: string | null;
+  supporting_evidence_ids?: string[];
+  confidence_level?: number | null;
+  validation_status?: CiValidationStatus;
+  impact_priority?: 'Critical' | 'High' | 'Medium' | 'Low' | string;
+  action_implication?: string | null;
+}
+
+export interface CiCompetitiveSwotRecord {
+  id?: string;
+  pipeline_id: string;
+  org_id?: string;
+  version_number?: number;
+  analysis_completeness?: CiIntelligenceCompletenessLevel | string;
+  swot_findings: {
+    strengths: CiCompetitiveSwotFindingItem[];
+    weaknesses: CiCompetitiveSwotFindingItem[];
+    opportunities: CiCompetitiveSwotFindingItem[];
+    threats: CiCompetitiveSwotFindingItem[];
+  };
+  strategic_response_mapping: {
+    SO: string[];
+    WO: string[];
+    ST: string[];
+    WT: string[];
+  };
+  priority_findings?: string[];
+  critical_information_gaps?: string[];
+  overall_competitive_assessment?: string | null;
+  analytical_limitations?: string[];
+  user_edits?: Record<string, unknown>;
+  ai_status: CiAiGenerationStatus;
+  review_status: CiReviewStatus;
+  staleness_status: CiStalenessStatus;
+  stale_reasons?: string[];
+  pending_ai_draft?: Record<string, unknown> | null;
+  draft_generated_at?: string | null;
+  evidence_ids?: string[];
+  source_fingerprint?: string | null;
+  prompt_version?: string | null;
+  model_used?: string | null;
+  generated_at?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  updated_at?: string;
+}
+
+export interface CiCompetitiveSwotInput {
+  analysis_completeness?: CiIntelligenceCompletenessLevel | string;
+  swot_findings: {
+    strengths: CiCompetitiveSwotFindingItem[];
+    weaknesses: CiCompetitiveSwotFindingItem[];
+    opportunities: CiCompetitiveSwotFindingItem[];
+    threats: CiCompetitiveSwotFindingItem[];
+  };
+  strategic_response_mapping: {
+    SO: string[];
+    WO: string[];
+    ST: string[];
+    WT: string[];
+  };
+  priority_findings?: string[];
+  critical_information_gaps?: string[];
+  overall_competitive_assessment?: string | null;
+  analytical_limitations?: string[];
+  evidence_ids?: string[];
+  user_edits?: Record<string, unknown>;
+  review_status?: CiReviewStatus;
+}
+
+export interface CiReadinessSummary {
+  our_company_profile: {
+    status: CiProfileReviewStatus | string;
+    generation_status: CiAiGenerationStatus | string;
+    has_pending_draft: boolean;
+    is_approved: boolean;
+    is_ready: boolean;
+  };
+  our_solution_profile: {
+    status: CiProfileReviewStatus | string;
+    generation_status: CiAiGenerationStatus | string;
+    has_pending_draft: boolean;
+    is_approved: boolean;
+    is_ready: boolean;
+  };
+  competitors: {
+    total_count: number;
+    confirmed_count: number;
+    approved_count: number;
+    stale_count: number;
+    pending_ambiguities_count: number;
+  };
+  comparisons: {
+    company_criteria_count: number;
+    solution_criteria_count: number;
+    scored_count: number;
+    stale_count: number;
+    company_our_score: number | null;
+    solution_our_score: number | null;
+  };
+  competitive_swot: {
+    ai_status: CiAiGenerationStatus | string;
+    review_status: CiReviewStatus | string;
+    staleness_status: CiStalenessStatus | string;
+    has_pending_draft: boolean;
+    is_approved: boolean;
+  };
+  battlecards: {
+    total_count: number;
+    approved_count: number;
+    stale_count: number;
+  };
+  win_strategy: {
+    ai_status: CiAiGenerationStatus | string;
+    review_status: CiReviewStatus | string;
+    staleness_status: CiStalenessStatus | string;
+    is_approved: boolean;
+  };
 }
 
 export interface CiCompetitorRecord {
@@ -1458,6 +1935,7 @@ export interface CiEvidenceRecord {
   id: string;
   pipeline_id: string;
   competitor_id?: string | null;
+  subject_type?: CiEvidenceSubjectType;
   dimension_key?: string | null;
   title: string;
   excerpt: string;
@@ -1476,6 +1954,7 @@ export interface CiEvidenceRecord {
 export interface CiEvidenceInput {
   id?: string;
   competitor_id?: string | null;
+  subject_type?: CiEvidenceSubjectType;
   dimension_key?: string | null;
   title: string;
   excerpt: string;
@@ -1504,6 +1983,7 @@ export interface CiEvidenceSummary {
 export interface CiComparisonCriterionRecord {
   id: string;
   pipeline_id: string;
+  comparison_level?: CiComparisonLevel;
   dimension_key: string;
   dimension_name: string;
   weight_pct: number;
@@ -1540,24 +2020,47 @@ export interface CiBattlecardObjectionResponse {
   [key: string]: unknown;
 }
 
+export interface CiBattlecardCompetitivePositioning {
+  company_level_advantages?: string[];
+  solution_level_advantages?: string[];
+  combined_advantages?: string[];
+}
+
 export interface CiBattlecardPayload {
+  battlecard_title?: string;
   executive_summary?: string;
   competitor_overview?: string;
+  why_customer_considers_them?: string;
+  threat_summary?: string;
   competitor_strengths?: string[];
   competitor_weaknesses?: string[];
+  competitor_vulnerabilities?: string[];
   where_we_win?: string[];
+  our_competitive_advantages?: string[];
   where_we_are_vulnerable?: string[];
+  competitive_positioning?: CiBattlecardCompetitivePositioning;
+  swot_based_responses?: string[];
+  evidence_requirements?: string[];
+  validation_requirements?: string[];
   key_differentiators?: string[];
+  likely_competitor_arguments?: string[];
+  recommended_counterarguments?: string[];
+  customer_facing_messages?: string[];
   landmines_to_set?: string[];
+  trap_questions?: string[];
   landmines_to_defuse?: string[];
   discovery_questions?: string[];
   objection_handling?: Array<CiBattlecardObjectionResponse | string>;
   proof_points_required?: string[];
+  proof_points?: string[];
   recommended_sales_actions?: string[];
   talk_tracks?: string[];
   cost_of_inaction_framing?: string | Record<string, unknown> | null;
   build_vs_buy_framing?: string | Record<string, unknown> | null;
   unknown_gaps?: string[];
+  information_gaps?: string[];
+  evidence_references?: string[];
+  overall_confidence?: number | null;
   confidence_note?: string;
   [key: string]: unknown;
 }
@@ -1610,7 +2113,17 @@ export interface CiWinStrategyPayload {
   priority_differentiators?: string[];
   priority_threats?: string[];
   competitive_positioning?: string;
+  competitive_positioning_breakdown?: {
+    company_level_positioning?: string[];
+    solution_level_positioning?: string[];
+    combined_positioning?: string[];
+  };
+  company_level_positioning?: string[];
+  solution_level_positioning?: string[];
+  combined_positioning?: string[];
   competitive_response_strategies?: string[];
+  weakness_mitigation?: string[];
+  commercial_strategy?: string;
   status_quo_defeat_plan?: string;
   build_vs_buy_counter_plan?: string;
   risk_mitigation_actions?: string[];
@@ -1677,6 +2190,7 @@ export interface CiEntityScorecard {
 
 export interface CiComparativeDifferenceCell {
   criterion_id: string;
+  comparison_level?: CiComparisonLevel;
   dimension_key: string;
   dimension_name: string;
   customer_priority_level: CiCustomerPriorityLevel;
@@ -1699,9 +2213,31 @@ export interface CiComparativeDifferenceCell {
     | string;
 }
 
+export interface CiLevelScorecard {
+  comparison_level: CiComparisonLevel;
+  normalized_criteria: Array<{
+    criterion_id: string;
+    comparison_level: CiComparisonLevel;
+    dimension_key: string;
+    dimension_name: string;
+    customer_priority_level: CiCustomerPriorityLevel;
+    raw_weight_pct: number;
+    normalized_weight_pct: number;
+  }>;
+  our_entity: CiEntityScorecard;
+  competitors: CiEntityScorecard[];
+  comparative_matrix: CiComparativeDifferenceCell[];
+  leading_entity_id: string | null;
+  leading_entity_name: string | null;
+  our_win_margin_vs_top_competitor: number | null;
+  overall_evidence_coverage_pct: number;
+  has_incomplete_data: boolean;
+}
+
 export interface CiComparisonSummary {
   normalized_criteria: Array<{
     criterion_id: string;
+    comparison_level?: CiComparisonLevel;
     dimension_key: string;
     dimension_name: string;
     customer_priority_level: CiCustomerPriorityLevel;
@@ -1716,6 +2252,8 @@ export interface CiComparisonSummary {
   our_win_margin_vs_top_competitor: number | null;
   overall_evidence_coverage_pct: number;
   has_incomplete_data: boolean;
+  company_scorecard?: CiLevelScorecard;
+  solution_scorecard?: CiLevelScorecard;
 }
 
 export interface CiIntegrationEligibility {
@@ -1781,15 +2319,20 @@ export interface CiBaseResponse {
 
 export interface CiGetWorkspaceResponse extends CiBaseResponse {
   workspace: CiWorkspaceRecord;
+  our_company_profile: CiOurCompanyProfileRecord | null;
+  our_solution_profile: CiOurSolutionProfileRecord | null;
   competitors: CiCompetitorRecord[];
   evidence: CiEvidenceRecord[];
   criteria: CiComparisonCriterionRecord[];
   scores: CiComparisonScoreRecord[];
+  competitive_swot: CiCompetitiveSwotRecord | null;
   battlecards: CiBattlecardRecord[];
   win_strategy: CiWinStrategyRecord | null;
   snapshots: CiSnapshotRecord[];
   scorecard: CiComparisonSummary;
   evidence_summary: CiEvidenceSummary;
+  ambiguous_discovery_flags?: CiAmbiguousDiscoveryFlag[];
+  readiness_summary?: CiReadinessSummary;
   computed_overall_status: CiOverallWorkspaceStatus;
   source_fingerprint: string | null;
   eligibility: CiIntegrationEligibility;
@@ -1797,9 +2340,13 @@ export interface CiGetWorkspaceResponse extends CiBaseResponse {
 
 export interface CiToggleActivationResponse extends CiBaseResponse {
   workspace: CiWorkspaceRecord;
+  our_company_profile?: CiOurCompanyProfileRecord | null;
+  our_solution_profile?: CiOurSolutionProfileRecord | null;
   competitors: CiCompetitorRecord[];
   criteria: CiComparisonCriterionRecord[];
+  competitive_swot?: CiCompetitiveSwotRecord | null;
   scorecard: CiComparisonSummary;
+  readiness_summary?: CiReadinessSummary;
   eligibility: CiIntegrationEligibility;
   use_competitive_intelligence: boolean;
 }
@@ -1840,18 +2387,32 @@ export interface CiSaveComparisonResponse extends CiBaseResponse {
 }
 
 export interface CiApproveArtifactResponse extends CiBaseResponse {
-  artifact_type: 'competitor' | 'battlecard' | 'win_strategy' | 'score';
+  artifact_type:
+    | 'competitor'
+    | 'battlecard'
+    | 'win_strategy'
+    | 'score'
+    | 'our_company'
+    | 'our_solution'
+    | 'competitive_swot';
   artifact_id?: string | null;
-  review_status: CiReviewStatus;
+  review_status: CiReviewStatus | CiProfileReviewStatus;
+  our_company_profile?: CiOurCompanyProfileRecord | null;
+  our_solution_profile?: CiOurSolutionProfileRecord | null;
+  competitive_swot?: CiCompetitiveSwotRecord | null;
   workspace?: CiWorkspaceRecord;
+  readiness_summary?: CiReadinessSummary;
   [key: string]: unknown;
 }
 
 export interface CiDiscoverLandscapeResponse extends CiBaseResponse {
   landscape_summary?: string;
   discovered_candidates?: Array<Record<string, unknown>>;
+  excluded_own_entities?: CiExcludedOwnEntity[];
+  ambiguous_discovery_flags?: CiAmbiguousDiscoveryFlag[];
   competitors: CiCompetitorRecord[];
   workspace: CiWorkspaceRecord;
+  readiness_summary?: CiReadinessSummary;
   prompt_version?: string | null;
   model_used?: string | null;
 }
@@ -1879,6 +2440,8 @@ export interface CiScoreComparisonResponse extends CiBaseResponse {
   scores: CiComparisonScoreRecord[];
   scorecard: CiComparisonSummary;
   workspace: CiWorkspaceRecord;
+  preserved_user_scores_count?: number;
+  ai_updated_scores_count?: number;
   prompt_version?: string | null;
   model_used?: string | null;
 }
@@ -1902,6 +2465,7 @@ export interface CiGenerateWinStrategyResponse extends CiBaseResponse {
   win_strategy: CiWinStrategyRecord;
   preserved_user_fields?: string[];
   workspace: CiWorkspaceRecord;
+  readiness_summary?: CiReadinessSummary;
   computed_overall_status: CiOverallWorkspaceStatus;
   prompt_version?: string | null;
   model_used?: string | null;
@@ -1909,9 +2473,75 @@ export interface CiGenerateWinStrategyResponse extends CiBaseResponse {
 
 export interface CiSyncPaIntegrationResponse extends CiBaseResponse {
   eligibility: CiIntegrationEligibility;
+  readiness_summary?: CiReadinessSummary;
   synced_actions_count: number;
   synced_actions: PipelineAction[];
   workspace: CiWorkspaceRecord;
+}
+
+export interface CiSaveOurCompanyProfileResponse extends CiBaseResponse {
+  our_company_profile: CiOurCompanyProfileRecord;
+  workspace: CiWorkspaceRecord;
+  readiness_summary?: CiReadinessSummary;
+  computed_overall_status: CiOverallWorkspaceStatus;
+}
+
+export interface CiAutofillOurCompanyProfileResponse extends CiBaseResponse {
+  has_pending_draft: boolean;
+  skipped_all_filled?: boolean;
+  filled_dimension_keys?: string[];
+  preserved_dimension_keys?: string[];
+  our_company_profile: CiOurCompanyProfileRecord;
+  workspace: CiWorkspaceRecord;
+  readiness_summary?: CiReadinessSummary;
+  prompt_version?: string | null;
+  model_used?: string | null;
+}
+
+export interface CiSaveOurSolutionProfileResponse extends CiBaseResponse {
+  our_solution_profile: CiOurSolutionProfileRecord;
+  workspace: CiWorkspaceRecord;
+  readiness_summary?: CiReadinessSummary;
+  computed_overall_status: CiOverallWorkspaceStatus;
+}
+
+export interface CiAutofillOurSolutionProfileResponse extends CiBaseResponse {
+  has_pending_draft: boolean;
+  skipped_all_filled?: boolean;
+  filled_dimension_keys?: string[];
+  preserved_dimension_keys?: string[];
+  our_solution_profile: CiOurSolutionProfileRecord;
+  workspace: CiWorkspaceRecord;
+  readiness_summary?: CiReadinessSummary;
+  prompt_version?: string | null;
+  model_used?: string | null;
+}
+
+export interface CiGenerateCompetitiveSwotResponse extends CiBaseResponse {
+  has_pending_draft: boolean;
+  competitive_swot: CiCompetitiveSwotRecord;
+  workspace: CiWorkspaceRecord;
+  readiness_summary?: CiReadinessSummary;
+  computed_overall_status?: CiOverallWorkspaceStatus;
+  prompt_version?: string | null;
+  model_used?: string | null;
+}
+
+export interface CiSaveCompetitiveSwotResponse extends CiBaseResponse {
+  competitive_swot: CiCompetitiveSwotRecord;
+  workspace: CiWorkspaceRecord;
+  readiness_summary?: CiReadinessSummary;
+  computed_overall_status: CiOverallWorkspaceStatus;
+}
+
+export interface CiResolveDiscoveryAmbiguityResponse extends CiBaseResponse {
+  resolution: 'confirm_competitor' | 'exclude_own_entity';
+  candidate_name: string;
+  competitor: CiCompetitorRecord | null;
+  ambiguous_discovery_flags: CiAmbiguousDiscoveryFlag[];
+  competitors: CiCompetitorRecord[];
+  workspace: CiWorkspaceRecord;
+  readiness_summary?: CiReadinessSummary;
 }
 
 

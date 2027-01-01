@@ -27,7 +27,8 @@ test('WP5 Page 1-5 scrollbar, matrix, framing, staleness, and print/copy contrac
   assert.ok(profiles.includes('Evidence Ledger (E1–E5 Metadata)'));
 
   const comparison = read('src/apps/revos/pipeline/components/ci/CiComparisonTab.tsx');
-  assert.ok(comparison.includes('Weights Total:'));
+  assert.ok(comparison.includes('Company Weights:'));
+  assert.ok(comparison.includes('Solution Weights:'));
   assert.ok(comparison.includes('bg-accent'));
   assert.ok(comparison.includes('custom-scrollbar-horizontal-neutral'));
   assert.ok(comparison.includes('Top Dimension Advantages'));
@@ -47,6 +48,9 @@ test('WP5 Page 1-5 scrollbar, matrix, framing, staleness, and print/copy contrac
   assert.ok(winStrategy.includes('Win Strategy Requires Update'));
   assert.ok(winStrategy.includes('Executive Win Thesis'));
   assert.ok(winStrategy.includes('Prioritized Execution Playbook'));
+  assert.ok(winStrategy.includes('Competitive Analysis Readiness Summary'));
+  assert.ok(winStrategy.includes('CiCompetitiveSwotPanel'));
+  assert.ok(winStrategy.includes('competitive_positioning_breakdown'));
   assert.ok(winStrategy.includes('custom-scrollbar-vertical'));
 });
 

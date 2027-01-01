@@ -14,23 +14,33 @@ import { useFeatureAccess } from '../../../components/FeatureGate';
 import { trackFeatureEvent } from '../../../services/fuimTelemetryService';
 import {
   CI_FEATURE_ID,
+  CiAmbiguousDiscoveryFlag,
   CiBattlecardRecord,
   CiComparisonCriterionRecord,
   CiComparisonScoreRecord,
   CiComparisonSummary,
+  CiCompetitiveSwotInput,
+  CiCompetitiveSwotRecord,
   CiCompetitorInput,
   CiCompetitorRecord,
   CiEvidenceInput,
   CiEvidenceRecord,
   CiEvidenceSummary,
+  CiExcludedOwnEntity,
   CiGetWorkspaceResponse,
   CiIntegrationEligibility,
+  CiOurCompanyProfileInput,
+  CiOurCompanyProfileRecord,
+  CiOurSolutionProfileInput,
+  CiOurSolutionProfileRecord,
+  CiReadinessSummary,
   CiSnapshotRecord,
   CiWinStrategyRecord,
   CiWorkspaceRecord,
   PipelineOpportunity
 } from '../../../types/pipeline';
 import { CompetitiveIntelligenceService } from '../../services/CompetitiveIntelligenceService';
+import { CiOurProfilesPanel } from './CiOurProfilesPanel';
 import { CiLandscapeTab } from './CiLandscapeTab';
 import { CiProfilesTab } from './CiProfilesTab';
 import { CiComparisonTab } from './CiComparisonTab';
@@ -38,6 +48,7 @@ import { CiBattlecardsTab } from './CiBattlecardsTab';
 import { CiWinStrategyTab } from './CiWinStrategyTab';
 
 export type CiSectionTab =
+  | 'our_profiles'
   | 'landscape'
   | 'profiles'
   | 'comparison'
@@ -45,6 +56,7 @@ export type CiSectionTab =
   | 'win_strategy';
 
 const CI_TABS: Array<{ id: CiSectionTab; label: string }> = [
+  { id: 'our_profiles', label: 'Our Company & Solution' },
   { id: 'landscape', label: 'Competitive Landscape' },
   { id: 'profiles', label: 'Competitor Profiles' },
   { id: 'comparison', label: 'Competitive Comparison' },
@@ -69,7 +81,7 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
 
   // Default collapsed/folded state as required
   const [expanded, setExpanded] = useState(false);
-  const [activeTab, setActiveTab] = useState<CiSectionTab>('landscape');
+  const [activeTab, setActiveTab] = useState<CiSectionTab>('our_profiles');
   const [selectedCompetitorId, setSelectedCompetitorId] = useState<string | null>(null);
 
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
@@ -79,16 +91,22 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
   const [deactivateModalOpen, setDeactivateModalOpen] = useState(false);
 
   const [workspace, setWorkspace] = useState<CiWorkspaceRecord | null>(null);
+  const [ourCompanyProfile, setOurCompanyProfile] = useState<CiOurCompanyProfileRecord | null>(null);
+  const [ourSolutionProfile, setOurSolutionProfile] = useState<CiOurSolutionProfileRecord | null>(null);
   const [competitors, setCompetitors] = useState<CiCompetitorRecord[]>([]);
   const [evidence, setEvidence] = useState<CiEvidenceRecord[]>([]);
   const [evidenceSummary, setEvidenceSummary] = useState<CiEvidenceSummary | null>(null);
   const [criteria, setCriteria] = useState<CiComparisonCriterionRecord[]>([]);
   const [scores, setScores] = useState<CiComparisonScoreRecord[]>([]);
   const [scorecard, setScorecard] = useState<CiComparisonSummary | null>(null);
+  const [competitiveSwot, setCompetitiveSwot] = useState<CiCompetitiveSwotRecord | null>(null);
   const [battlecards, setBattlecards] = useState<CiBattlecardRecord[]>([]);
   const [winStrategy, setWinStrategy] = useState<CiWinStrategyRecord | null>(null);
   const [snapshots, setSnapshots] = useState<CiSnapshotRecord[]>([]);
   const [eligibility, setEligibility] = useState<CiIntegrationEligibility | null>(null);
+  const [readinessSummary, setReadinessSummary] = useState<CiReadinessSummary | null>(null);
+  const [ambiguousDiscoveryFlags, setAmbiguousDiscoveryFlags] = useState<CiAmbiguousDiscoveryFlag[]>([]);
+  const [excludedOwnEntities, setExcludedOwnEntities] = useState<CiExcludedOwnEntity[]>([]);
   const [landscapeSummary, setLandscapeSummary] = useState<string | null>(null);
   const [evidenceEvaluation, setEvidenceEvaluation] = useState<{
     ledger_hygiene_summary?: string;
@@ -114,16 +132,27 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
 
   const hydrateWorkspace = useCallback((res: CiGetWorkspaceResponse) => {
     setWorkspace(res.workspace || null);
+    setOurCompanyProfile(res.our_company_profile || null);
+    setOurSolutionProfile(res.our_solution_profile || null);
     setCompetitors(Array.isArray(res.competitors) ? res.competitors : []);
     setEvidence(Array.isArray(res.evidence) ? res.evidence : []);
     setEvidenceSummary(res.evidence_summary || null);
     setCriteria(Array.isArray(res.criteria) ? res.criteria : []);
     setScores(Array.isArray(res.scores) ? res.scores : []);
     setScorecard(res.scorecard || null);
+    setCompetitiveSwot(res.competitive_swot || null);
     setBattlecards(Array.isArray(res.battlecards) ? res.battlecards : []);
     setWinStrategy(res.win_strategy || null);
     setSnapshots(Array.isArray(res.snapshots) ? res.snapshots : []);
     setEligibility(res.eligibility || null);
+    setReadinessSummary(res.readiness_summary || null);
+    setAmbiguousDiscoveryFlags(
+      Array.isArray(res.ambiguous_discovery_flags)
+        ? res.ambiguous_discovery_flags
+        : Array.isArray(res.workspace?.ambiguous_discovery_flags)
+          ? res.workspace.ambiguous_discovery_flags
+          : []
+    );
     setSelectedCompetitorId((prev) =>
       prev && res.competitors?.some((c) => c.id === prev)
         ? prev
@@ -176,16 +205,22 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
     loadedForRef.current = null;
     loadingForRef.current = null;
     setWorkspace(null);
+    setOurCompanyProfile(null);
+    setOurSolutionProfile(null);
     setCompetitors([]);
     setEvidence([]);
     setEvidenceSummary(null);
     setCriteria([]);
     setScores([]);
     setScorecard(null);
+    setCompetitiveSwot(null);
     setBattlecards([]);
     setWinStrategy(null);
     setSnapshots([]);
     setEligibility(null);
+    setReadinessSummary(null);
+    setAmbiguousDiscoveryFlags([]);
+    setExcludedOwnEntities([]);
     setLandscapeSummary(null);
     setEvidenceEvaluation(null);
     setErrorMessage(null);
@@ -232,11 +267,36 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
   );
   const needsUpdate = useMemo(() => {
     if (workspace?.overall_status === 'Requires Update') return true;
+    if (ourCompanyProfile?.review_status === 'Requires Review' || ourCompanyProfile?.pending_ai_draft) {
+      return true;
+    }
+    if (
+      ourSolutionProfile?.review_status === 'Requires Review' ||
+      ourSolutionProfile?.pending_ai_draft
+    ) {
+      return true;
+    }
+    if (ambiguousDiscoveryFlags.some((f) => f.status === 'pending')) return true;
     if (competitors.some((c) => c.staleness_status === 'Requires Update')) return true;
+    if (
+      competitiveSwot?.staleness_status === 'Requires Update' ||
+      competitiveSwot?.pending_ai_draft
+    ) {
+      return true;
+    }
     if (battlecards.some((b) => b.staleness_status === 'Requires Update')) return true;
     if (winStrategy?.staleness_status === 'Requires Update') return true;
     return false;
-  }, [workspace, competitors, battlecards, winStrategy]);
+  }, [
+    workspace,
+    ourCompanyProfile,
+    ourSolutionProfile,
+    ambiguousDiscoveryFlags,
+    competitors,
+    competitiveSwot,
+    battlecards,
+    winStrategy
+  ]);
 
   const runAction = async (key: string, fn: () => Promise<void>) => {
     setBusyAction(key);
@@ -261,9 +321,17 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
     void runAction('toggle_activation', async () => {
       const res = await CompetitiveIntelligenceService.toggleActivation(pipelineId, checked);
       setWorkspace(res.workspace);
+      if (res.our_company_profile !== undefined) {
+        setOurCompanyProfile(res.our_company_profile || null);
+      }
+      if (res.our_solution_profile !== undefined) {
+        setOurSolutionProfile(res.our_solution_profile || null);
+      }
       if (Array.isArray(res.competitors)) setCompetitors(res.competitors);
       if (Array.isArray(res.criteria)) setCriteria(res.criteria);
+      if (res.competitive_swot !== undefined) setCompetitiveSwot(res.competitive_swot || null);
       if (res.scorecard) setScorecard(res.scorecard);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
       if (res.eligibility) setEligibility(res.eligibility);
     });
   };
@@ -277,12 +345,147 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
     });
   };
 
+  const handleSaveOurCompanyProfile = async (input: CiOurCompanyProfileInput) => {
+    await runAction('save_our_company', async () => {
+      const res = await CompetitiveIntelligenceService.saveOurCompanyProfile(pipelineId, input);
+      setOurCompanyProfile(res.our_company_profile);
+      setWorkspace(res.workspace);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
+      setSyncFeedback('Our Company Profile saved.');
+      await loadWorkspace();
+    });
+  };
+
+  const handleAutofillOurCompanyProfile = async (input: CiOurCompanyProfileInput) => {
+    await runAction('autofill_our_company', async () => {
+      const res = await CompetitiveIntelligenceService.autofillOurCompanyProfile(
+        pipelineId,
+        input
+      );
+      setOurCompanyProfile(res.our_company_profile);
+      setWorkspace(res.workspace);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
+      const filledCount = Array.isArray(res.filled_dimension_keys) ? res.filled_dimension_keys.length : null;
+      const preservedCount = Array.isArray(res.preserved_dimension_keys) ? res.preserved_dimension_keys.length : 0;
+      setSyncFeedback(
+        res.skipped_all_filled
+          ? 'All 10 company dimensions are already filled — no dimensions were overwritten by AI.'
+          : res.has_pending_draft
+            ? preservedCount > 0
+              ? `Our Company Profile AI draft generated for ${filledCount ?? 0} blank dimension(s); ${preservedCount} existing dimension(s) preserved alongside your approved profile.`
+              : 'Our Company Profile AI draft generated alongside your approved profile.'
+            : preservedCount > 0
+              ? `AI filled ${filledCount ?? 0} blank company dimension(s) and preserved ${preservedCount} existing dimension(s).`
+              : 'Our Company Profile 10D synthesis completed.'
+      );
+      await loadWorkspace();
+    });
+  };
+
+  const handleApproveOurCompanyProfile = async (options?: {
+    acceptDraft?: boolean;
+    discardDraft?: boolean;
+  }) => {
+    await runAction('approve_our_company', async () => {
+      const res = await CompetitiveIntelligenceService.approveArtifact(pipelineId, {
+        artifact_type: 'our_company',
+        review_status: 'User Approved',
+        clear_stale: true,
+        accept_draft: Boolean(options?.acceptDraft),
+        discard_draft: Boolean(options?.discardDraft)
+      });
+      if (res.our_company_profile) setOurCompanyProfile(res.our_company_profile);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
+      await loadWorkspace();
+    });
+  };
+
+  const handleSaveOurSolutionProfile = async (input: CiOurSolutionProfileInput) => {
+    await runAction('save_our_solution', async () => {
+      const res = await CompetitiveIntelligenceService.saveOurSolutionProfile(pipelineId, input);
+      setOurSolutionProfile(res.our_solution_profile);
+      setWorkspace(res.workspace);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
+      setSyncFeedback('Our Solution Profile saved.');
+      await loadWorkspace();
+    });
+  };
+
+  const handleAutofillOurSolutionProfile = async (input: CiOurSolutionProfileInput) => {
+    await runAction('autofill_our_solution', async () => {
+      const res = await CompetitiveIntelligenceService.autofillOurSolutionProfile(
+        pipelineId,
+        input
+      );
+      setOurSolutionProfile(res.our_solution_profile);
+      setWorkspace(res.workspace);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
+      const filledCount = Array.isArray(res.filled_dimension_keys) ? res.filled_dimension_keys.length : null;
+      const preservedCount = Array.isArray(res.preserved_dimension_keys) ? res.preserved_dimension_keys.length : 0;
+      setSyncFeedback(
+        res.skipped_all_filled
+          ? 'All 12 solution dimensions are already filled — no dimensions were overwritten by AI.'
+          : res.has_pending_draft
+            ? preservedCount > 0
+              ? `Our Solution Profile AI draft generated for ${filledCount ?? 0} blank dimension(s); ${preservedCount} existing dimension(s) preserved alongside your approved profile.`
+              : 'Our Solution Profile AI draft generated alongside your approved profile.'
+            : preservedCount > 0
+              ? `AI filled ${filledCount ?? 0} blank solution dimension(s) and preserved ${preservedCount} existing dimension(s).`
+              : 'Our Solution Profile 12D synthesis completed.'
+      );
+      await loadWorkspace();
+    });
+  };
+
+  const handleApproveOurSolutionProfile = async (options?: {
+    acceptDraft?: boolean;
+    discardDraft?: boolean;
+  }) => {
+    await runAction('approve_our_solution', async () => {
+      const res = await CompetitiveIntelligenceService.approveArtifact(pipelineId, {
+        artifact_type: 'our_solution',
+        review_status: 'User Approved',
+        clear_stale: true,
+        accept_draft: Boolean(options?.acceptDraft),
+        discard_draft: Boolean(options?.discardDraft)
+      });
+      if (res.our_solution_profile) setOurSolutionProfile(res.our_solution_profile);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
+      await loadWorkspace();
+    });
+  };
+
   const handleDiscoverLandscape = async () => {
     await runAction('discover', async () => {
       const res = await CompetitiveIntelligenceService.discoverLandscape(pipelineId);
       setLandscapeSummary(res.landscape_summary || null);
+      setExcludedOwnEntities(
+        Array.isArray(res.excluded_own_entities) ? res.excluded_own_entities : []
+      );
+      setAmbiguousDiscoveryFlags(
+        Array.isArray(res.ambiguous_discovery_flags) ? res.ambiguous_discovery_flags : []
+      );
       setCompetitors(res.competitors || []);
       setWorkspace(res.workspace);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
+      await loadWorkspace();
+    });
+  };
+
+  const handleResolveDiscoveryAmbiguity = async (
+    candidateName: string,
+    resolution: 'confirm_competitor' | 'exclude_own_entity'
+  ) => {
+    await runAction(`resolve_ambiguity_${candidateName}`, async () => {
+      const res = await CompetitiveIntelligenceService.resolveDiscoveryAmbiguity(
+        pipelineId,
+        candidateName,
+        resolution
+      );
+      setAmbiguousDiscoveryFlags(res.ambiguous_discovery_flags || []);
+      setCompetitors(res.competitors || []);
+      setWorkspace(res.workspace);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
       await loadWorkspace();
     });
   };
@@ -375,6 +578,7 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
       await CompetitiveIntelligenceService.saveEvidence(pipelineId, {
         id: ev.id,
         competitor_id: ev.competitor_id ?? null,
+        subject_type: ev.subject_type ?? 'competitor',
         dimension_key: ev.dimension_key ?? null,
         title: ev.title,
         excerpt: ev.excerpt,
@@ -438,16 +642,33 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
       setScores(res.scores || []);
       setScorecard(res.scorecard || null);
       setWorkspace(res.workspace);
+      setSyncFeedback('Comparison matrix saved.');
     });
   };
 
-  const handleScoreComparison = async () => {
+  const handleScoreComparison = async (unsavedScores?: CiComparisonScoreRecord[]) => {
     await runAction('score_comparison', async () => {
+      if (unsavedScores && unsavedScores.length > 0) {
+        const saved = await CompetitiveIntelligenceService.saveComparison(pipelineId, {
+          scores: unsavedScores
+        });
+        setCriteria(saved.criteria || []);
+        setScores(saved.scores || []);
+        setScorecard(saved.scorecard || null);
+        setWorkspace(saved.workspace);
+      }
       const res = await CompetitiveIntelligenceService.scoreComparison(pipelineId);
       setCriteria(res.criteria || []);
       setScores(res.scores || []);
       setScorecard(res.scorecard || null);
       setWorkspace(res.workspace);
+      const preserved = res.preserved_user_scores_count ?? 0;
+      const updated = res.ai_updated_scores_count ?? null;
+      setSyncFeedback(
+        preserved > 0
+          ? `AI Scoring Assist updated ${updated ?? 0} cell(s) and preserved ${preserved} user-edited/approved cell(s).`
+          : 'AI Scoring Assist completed.'
+      );
     });
   };
 
@@ -493,6 +714,49 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
         review_status: 'User Approved',
         clear_stale: true
       });
+      await loadWorkspace();
+    });
+  };
+
+  const handleGenerateCompetitiveSwot = async () => {
+    await runAction('generate_competitive_swot', async () => {
+      const res = await CompetitiveIntelligenceService.generateCompetitiveSwot(pipelineId);
+      setCompetitiveSwot(res.competitive_swot);
+      setWorkspace(res.workspace);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
+      setSyncFeedback(
+        res.has_pending_draft
+          ? 'Competitive SWOT AI draft generated alongside your approved SWOT.'
+          : 'Opportunity Competitive SWOT generated.'
+      );
+      await loadWorkspace();
+    });
+  };
+
+  const handleSaveCompetitiveSwot = async (input: CiCompetitiveSwotInput) => {
+    await runAction('save_competitive_swot', async () => {
+      const res = await CompetitiveIntelligenceService.saveCompetitiveSwot(pipelineId, input);
+      setCompetitiveSwot(res.competitive_swot);
+      setWorkspace(res.workspace);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
+      await loadWorkspace();
+    });
+  };
+
+  const handleApproveCompetitiveSwot = async (options?: {
+    acceptDraft?: boolean;
+    discardDraft?: boolean;
+  }) => {
+    await runAction('approve_competitive_swot', async () => {
+      const res = await CompetitiveIntelligenceService.approveArtifact(pipelineId, {
+        artifact_type: 'competitive_swot',
+        review_status: 'User Approved',
+        clear_stale: true,
+        accept_draft: Boolean(options?.acceptDraft),
+        discard_draft: Boolean(options?.discardDraft)
+      });
+      if (res.competitive_swot) setCompetitiveSwot(res.competitive_swot);
+      if (res.readiness_summary) setReadinessSummary(res.readiness_summary);
       await loadWorkspace();
     });
   };
@@ -718,15 +982,49 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
                 </div>
               ) : (
                 <>
+                  {activeTab === 'our_profiles' && (
+                    <div className="pt-3 space-y-3">
+                      {syncFeedback && (
+                        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-3 text-xs text-emerald-500">
+                          <span>{syncFeedback}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSyncFeedback(null)}
+                            aria-label="Dismiss feedback"
+                            className="hover:opacity-80 cursor-pointer shrink-0"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                      <CiOurProfilesPanel
+                        opportunity={opportunity}
+                        ourCompanyProfile={ourCompanyProfile}
+                        ourSolutionProfile={ourSolutionProfile}
+                        canEdit={canEdit}
+                        busyAction={busyAction}
+                        onSaveOurCompanyProfile={handleSaveOurCompanyProfile}
+                        onAutofillOurCompanyProfile={handleAutofillOurCompanyProfile}
+                        onApproveOurCompanyProfile={handleApproveOurCompanyProfile}
+                        onSaveOurSolutionProfile={handleSaveOurSolutionProfile}
+                        onAutofillOurSolutionProfile={handleAutofillOurSolutionProfile}
+                        onApproveOurSolutionProfile={handleApproveOurSolutionProfile}
+                      />
+                    </div>
+                  )}
+
                   {activeTab === 'landscape' && (
                     <CiLandscapeTab
                       competitors={competitors}
+                      ambiguousDiscoveryFlags={ambiguousDiscoveryFlags}
+                      excludedOwnEntities={excludedOwnEntities}
                       landscapeSummary={landscapeSummary}
                       isCiActive={isCiActive}
                       overallStatus={workspace?.overall_status || null}
                       canEdit={canEdit}
                       busyAction={busyAction}
                       onDiscoverLandscape={handleDiscoverLandscape}
+                      onResolveDiscoveryAmbiguity={handleResolveDiscoveryAmbiguity}
                       onSaveCompetitor={handleSaveCompetitor}
                       onToggleConfirmCompetitor={handleToggleConfirmCompetitor}
                       onDeleteCompetitor={handleDeleteCompetitor}
@@ -761,17 +1059,32 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
                   )}
 
                   {activeTab === 'comparison' && (
-                    <CiComparisonTab
-                      competitors={competitors}
-                      criteria={criteria}
-                      scores={scores}
-                      scorecard={scorecard}
-                      canEdit={canEdit}
-                      busyAction={busyAction}
-                      onSaveComparison={handleSaveComparison}
-                      onScoreComparison={handleScoreComparison}
-                      onApproveComparisonScores={handleApproveComparisonScores}
-                    />
+                    <div className="space-y-3">
+                      {syncFeedback && (
+                        <div className="mt-3 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-3 text-xs text-emerald-500">
+                          <span>{syncFeedback}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSyncFeedback(null)}
+                            aria-label="Dismiss feedback"
+                            className="hover:opacity-80 cursor-pointer shrink-0"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                      <CiComparisonTab
+                        competitors={competitors}
+                        criteria={criteria}
+                        scores={scores}
+                        scorecard={scorecard}
+                        canEdit={canEdit}
+                        busyAction={busyAction}
+                        onSaveComparison={handleSaveComparison}
+                        onScoreComparison={handleScoreComparison}
+                        onApproveComparisonScores={handleApproveComparisonScores}
+                      />
+                    </div>
                   )}
 
                   {activeTab === 'battlecards' && (
@@ -792,6 +1105,8 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
                   {activeTab === 'win_strategy' && (
                     <CiWinStrategyTab
                       winStrategy={winStrategy}
+                      competitiveSwot={competitiveSwot}
+                      readinessSummary={readinessSummary}
                       eligibility={eligibility}
                       snapshots={snapshots}
                       competitorCount={competitorCount}
@@ -799,6 +1114,9 @@ export const CompetitiveIntelligenceSection: React.FC<CompetitiveIntelligenceSec
                       busyAction={busyAction}
                       syncFeedback={syncFeedback}
                       lastSyncedActions={lastSyncedActions}
+                      onGenerateCompetitiveSwot={handleGenerateCompetitiveSwot}
+                      onSaveCompetitiveSwot={handleSaveCompetitiveSwot}
+                      onApproveCompetitiveSwot={handleApproveCompetitiveSwot}
                       onGenerateWinStrategy={handleGenerateWinStrategy}
                       onApproveWinStrategy={handleApproveWinStrategy}
                       onSyncActionsToPipeline={handleSyncActionsToPipeline}

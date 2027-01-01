@@ -163,6 +163,19 @@ export const SWOTIntelligenceBoard: React.FC<SWOTIntelligenceBoardProps> = ({
     return 'universal_baseline';
   };
 
+  const layerCounts = useMemo(() => {
+    const counts = {
+      all: normalizedFactors.length,
+      universal_baseline: 0,
+      revenue_motion_override: 0,
+      industry_override: 0
+    };
+    for (const f of normalizedFactors) {
+      counts[getFactorLayerCategory(f)] += 1;
+    }
+    return counts;
+  }, [normalizedFactors]);
+
   const filteredFactors = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return normalizedFactors.filter((f) => {
@@ -268,10 +281,10 @@ export const SWOTIntelligenceBoard: React.FC<SWOTIntelligenceBoardProps> = ({
 
           <div className="flex items-center gap-1 p-1 bg-bg-primary border border-border rounded-xl">
             {[
-              { key: 'all', label: `All (${normalizedFactors.length})` },
-              { key: 'universal_baseline', label: 'Universal (8)' },
-              { key: 'revenue_motion_override', label: 'Motion (4)' },
-              { key: 'industry_override', label: 'Industry (4)' }
+              { key: 'all', label: `All (${layerCounts.all})` },
+              { key: 'universal_baseline', label: `Universal (${layerCounts.universal_baseline})` },
+              { key: 'revenue_motion_override', label: `Motion (${layerCounts.revenue_motion_override})` },
+              { key: 'industry_override', label: `Industry (${layerCounts.industry_override})` }
             ].map((tab) => (
               <button
                 key={tab.key}

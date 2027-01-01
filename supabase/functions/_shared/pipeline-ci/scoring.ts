@@ -7,14 +7,19 @@ import type {
   CiBattlecardRecord,
   CiComparisonCriterionRecord,
   CiComparisonScoreRecord,
+  CiCompetitiveSwotRecord,
   CiCompetitorRecord,
   CiEvidenceRecord,
+  CiOurCompanyProfileRecord,
+  CiOurSolutionProfileRecord,
   CiWinStrategyRecord,
   CiWorkspaceRecord,
   ComparativeDifferenceCell,
+  ComparisonLevel,
   CustomerPriorityLevel,
   DeterministicComparisonSummary,
   DeterministicEntityScorecard,
+  DeterministicLevelScorecard,
   EvidenceTier,
   OverallWorkspaceStatus,
   ScoreState,
@@ -109,6 +114,10 @@ const priorityToWeightFallback = (priority: CustomerPriorityLevel | string | und
   }
 };
 
+export const resolveCriterionLevel = (c: Partial<CiComparisonCriterionRecord>): ComparisonLevel => {
+  return c?.comparison_level === 'company' ? 'company' : 'solution';
+};
+
 export interface EvidenceDistributionStats {
   total_count: number;
   verified_count: number;
@@ -159,30 +168,18 @@ export const summarizeEvidenceLedger = (
   };
 };
 
-/**
- * Normalizes weights across active (non-N/A) criteria, keeps Unknown distinct from 0,
- * calculates 0..100 weighted scores using Σ (NormalizedWeight * (Score / 5)) * 100,
- * computes Evidence Coverage, Confidence Penalties, and Comparative Differences.
- */
-export const calculateDeterministicScorecard = (
-  criteriaInput: CiComparisonCriterionRecord[],
-  scoresInput: CiComparisonScoreRecord[],
-  competitorsInput: CiCompetitorRecord[],
-  evidenceInput: CiEvidenceRecord[] = []
-): DeterministicComparisonSummary => {
-  const criteria = [...(criteriaInput || [])].sort(
-    (a, b) => Number(a.display_order ?? 0) - Number(b.display_order ?? 0)
-  );
+const computeSubsetScorecard = (params: {
+  criteriaSubset: CiComparisonCriterionRecord[];
+  scoreByKey: Map<string, CiComparisonScoreRecord>;
+  competitors: CiCompetitorRecord[];
+  evidenceInput: CiEvidenceRecord[];
+  ourEntityName: string;
+  comparisonLevel?: ComparisonLevel;
+}) => {
+  const { criteriaSubset, scoreByKey, competitors, evidenceInput, ourEntityName, comparisonLevel } = params;
   const evidenceById = new Map<string, CiEvidenceRecord>();
   for (const ev of evidenceInput || []) {
     if (ev?.id) evidenceById.set(String(ev.id), ev);
-  }
-
-  const scoreByKey = new Map<string, CiComparisonScoreRecord>();
-  for (const s of scoresInput || []) {
-    const targetKey = s.is_our_solution ? 'OUR_SOLUTION' : String(s.competitor_id || '');
-    if (!targetKey || !s.criterion_id) continue;
-    scoreByKey.set(`${s.criterion_id}::${targetKey}`, s);
   }
 
   const rawWeightFor = (c: CiComparisonCriterionRecord): number => {
@@ -191,7 +188,6 @@ export const calculateDeterministicScorecard = (
     return priorityToWeightFallback(c.customer_priority_level);
   };
 
-  // Determine globally applicable criteria (not N/A across Our Solution)
   const computeEntityCard = (
     entityId: string,
     entityName: string,
@@ -208,7 +204,7 @@ export const calculateDeterministicScorecard = (
     }> = [];
     let naCount = 0;
 
-    for (const c of criteria) {
+    for (const c of criteriaSubset) {
       const row = scoreByKey.get(`${c.id}::${targetKey}`) || null;
       const state: ScoreState =
         row?.score_state === 'Scored' && row?.score_value !== null && row?.score_value !== undefined
@@ -222,9 +218,7 @@ export const calculateDeterministicScorecard = (
         continue;
       }
 
-      const numericVal =
-        state === 'Scored' ? clampInt(row?.score_value, 1, 5) : null;
-
+      const numericVal = state === 'Scored' ? clampInt(row?.score_value, 1, 5) : null;
       applicableRows.push({
         criterion: c,
         rawWeight: rawWeightFor(c),
@@ -283,8 +277,15 @@ export const calculateDeterministicScorecard = (
       const evIds = Array.isArray(r.scoreRow?.evidence_ids)
         ? r.scoreRow!.evidence_ids.map(String).filter((id) => evidenceById.has(id))
         : [];
+      const critLevel = resolveCriterionLevel(r.criterion);
       const matchingLedgerEvidence = (evidenceInput || []).filter((ev) => {
-        const matchesEntity = isOurSolution ? !ev.competitor_id : String(ev.competitor_id || '') === entityId;
+        const matchesEntity = isOurSolution
+          ? !ev.competitor_id &&
+            (!ev.subject_type ||
+              ev.subject_type === 'general' ||
+              ev.subject_type === 'comparison' ||
+              (critLevel === 'company' ? ev.subject_type === 'our_company' : ev.subject_type === 'our_solution'))
+          : String(ev.competitor_id || '') === entityId;
         const matchesDim = !ev.dimension_key || ev.dimension_key === r.criterion.dimension_key;
         return matchesEntity && matchesDim;
       });
@@ -303,9 +304,7 @@ export const calculateDeterministicScorecard = (
       const hasVerified = linkedItems.some(
         (ev) => ev.validation_status === 'Verified' || ev.evidence_tier === 'E1' || ev.evidence_tier === 'E2'
       );
-      if (hasVerified) {
-        verifiedEvidencePct += normPct;
-      }
+      if (hasVerified) verifiedEvidencePct += normPct;
       if (linkedItems.some((ev) => ev.validation_status === 'Contradicted')) {
         hasContradictedEvidence = true;
       }
@@ -320,7 +319,6 @@ export const calculateDeterministicScorecard = (
     verifiedEvidencePct = round2(Math.min(100, verifiedEvidencePct));
     unknownWeightPct = round2(Math.min(100, unknownWeightPct));
 
-    // Deterministic Confidence Calculation (1..5) + explicit penalty reasons
     const penalties: string[] = [];
     let rawConf = 5;
     if (applicableRows.length === 0 || scoredRows.length === 0) {
@@ -400,20 +398,21 @@ export const calculateDeterministicScorecard = (
     };
   };
 
-  const ourCard = computeEntityCard('OUR_SOLUTION', 'Our Solution', true, null);
-  const competitorCards = (competitorsInput || []).map((comp) =>
+  const ourEntityId = comparisonLevel === 'company' ? 'OUR_COMPANY' : 'OUR_SOLUTION';
+  const ourCard = computeEntityCard(ourEntityId, ourEntityName, true, null);
+  const competitorCards = (competitors || []).map((comp) =>
     computeEntityCard(comp.id, comp.competitor_name, false, comp.competitor_type)
   );
 
-  // Normalized weights reference table (excluding criteria marked N/A for Our Solution when active)
-  const activeBaseCriteria = criteria.filter((c) => {
+  const activeBaseCriteria = criteriaSubset.filter((c) => {
     const row = scoreByKey.get(`${c.id}::OUR_SOLUTION`);
     return row?.score_state !== 'N/A';
   });
   const totalBaseWeight = activeBaseCriteria.reduce((sum, c) => sum + rawWeightFor(c), 0);
   const normWeightMap = new Map<string, number>();
 
-  const normalized_criteria = criteria.map((c) => {
+  const normalized_criteria = criteriaSubset.map((c) => {
+    const level = resolveCriterionLevel(c);
     const isOurNa = scoreByKey.get(`${c.id}::OUR_SOLUTION`)?.score_state === 'N/A';
     const rawW = rawWeightFor(c);
     let normPct = 0;
@@ -426,6 +425,7 @@ export const calculateDeterministicScorecard = (
     normWeightMap.set(c.id, normPct);
     return {
       criterion_id: c.id,
+      comparison_level: level,
       dimension_key: c.dimension_key,
       dimension_name: c.dimension_name,
       customer_priority_level: c.customer_priority_level,
@@ -434,9 +434,9 @@ export const calculateDeterministicScorecard = (
     };
   });
 
-  // Comparative Matrix (Criteria × Competitors)
   const comparative_matrix: ComparativeDifferenceCell[] = [];
-  for (const c of criteria) {
+  for (const c of criteriaSubset) {
+    const level = resolveCriterionLevel(c);
     const ourRow = scoreByKey.get(`${c.id}::OUR_SOLUTION`) || null;
     const ourState: ScoreState =
       ourRow?.score_state === 'Scored' && ourRow?.score_value != null
@@ -446,7 +446,7 @@ export const calculateDeterministicScorecard = (
           : 'Unknown';
     const ourVal = ourState === 'Scored' ? clampInt(ourRow?.score_value, 1, 5) : null;
 
-    for (const comp of competitorsInput || []) {
+    for (const comp of competitors || []) {
       const compRow = scoreByKey.get(`${c.id}::${comp.id}`) || null;
       const compState: ScoreState =
         compRow?.score_state === 'Scored' && compRow?.score_value != null
@@ -459,6 +459,7 @@ export const calculateDeterministicScorecard = (
       const diff = ourVal !== null && compVal !== null ? ourVal - compVal : null;
       comparative_matrix.push({
         criterion_id: c.id,
+        comparison_level: level,
         dimension_key: c.dimension_key,
         dimension_name: c.dimension_name,
         customer_priority_level: c.customer_priority_level,
@@ -495,8 +496,8 @@ export const calculateDeterministicScorecard = (
 
   return {
     normalized_criteria,
-    our_solution: ourCard,
-    competitors: competitorCards,
+    ourCard,
+    competitorCards,
     comparative_matrix,
     leading_entity_id: leading?.entity_id || null,
     leading_entity_name: leading?.entity_name || null,
@@ -506,18 +507,134 @@ export const calculateDeterministicScorecard = (
   };
 };
 
+/**
+ * Normalizes weights across active (non-N/A) criteria, keeps Unknown distinct from 0,
+ * calculates 0..100 weighted scores using Σ (NormalizedWeight * (Score / 5)) * 100,
+ * computes overall summary PLUS independent Company-Level and Solution-Level scorecards.
+ */
+export const calculateDeterministicScorecard = (
+  criteriaInput: CiComparisonCriterionRecord[],
+  scoresInput: CiComparisonScoreRecord[],
+  competitorsInput: CiCompetitorRecord[],
+  evidenceInput: CiEvidenceRecord[] = []
+): DeterministicComparisonSummary => {
+  const criteria = [...(criteriaInput || [])].sort(
+    (a, b) => Number(a.display_order ?? 0) - Number(b.display_order ?? 0)
+  );
+  const scoreByKey = new Map<string, CiComparisonScoreRecord>();
+  for (const s of scoresInput || []) {
+    const targetKey = s.is_our_solution ? 'OUR_SOLUTION' : String(s.competitor_id || '');
+    if (!targetKey || !s.criterion_id) continue;
+    scoreByKey.set(`${s.criterion_id}::${targetKey}`, s);
+  }
+
+  const overall = computeSubsetScorecard({
+    criteriaSubset: criteria,
+    scoreByKey,
+    competitors: competitorsInput,
+    evidenceInput,
+    ourEntityName: 'Our Solution'
+  });
+
+  const companyCriteria = criteria.filter((c) => resolveCriterionLevel(c) === 'company');
+  const solutionCriteria = criteria.filter((c) => resolveCriterionLevel(c) === 'solution');
+
+  const companySubset = computeSubsetScorecard({
+    criteriaSubset: companyCriteria,
+    scoreByKey,
+    competitors: competitorsInput,
+    evidenceInput,
+    ourEntityName: 'Our Company',
+    comparisonLevel: 'company'
+  });
+
+  const solutionSubset = computeSubsetScorecard({
+    criteriaSubset: solutionCriteria,
+    scoreByKey,
+    competitors: competitorsInput,
+    evidenceInput,
+    ourEntityName: 'Our Solution',
+    comparisonLevel: 'solution'
+  });
+
+  const company_scorecard: DeterministicLevelScorecard = {
+    comparison_level: 'company',
+    normalized_criteria: companySubset.normalized_criteria,
+    our_entity: companySubset.ourCard,
+    competitors: companySubset.competitorCards,
+    comparative_matrix: companySubset.comparative_matrix,
+    leading_entity_id: companySubset.leading_entity_id,
+    leading_entity_name: companySubset.leading_entity_name,
+    our_win_margin_vs_top_competitor: companySubset.our_win_margin_vs_top_competitor,
+    overall_evidence_coverage_pct: companySubset.overall_evidence_coverage_pct,
+    has_incomplete_data: companySubset.has_incomplete_data
+  };
+
+  const solution_scorecard: DeterministicLevelScorecard = {
+    comparison_level: 'solution',
+    normalized_criteria: solutionSubset.normalized_criteria,
+    our_entity: solutionSubset.ourCard,
+    competitors: solutionSubset.competitorCards,
+    comparative_matrix: solutionSubset.comparative_matrix,
+    leading_entity_id: solutionSubset.leading_entity_id,
+    leading_entity_name: solutionSubset.leading_entity_name,
+    our_win_margin_vs_top_competitor: solutionSubset.our_win_margin_vs_top_competitor,
+    overall_evidence_coverage_pct: solutionSubset.overall_evidence_coverage_pct,
+    has_incomplete_data: solutionSubset.has_incomplete_data
+  };
+
+  return {
+    normalized_criteria: overall.normalized_criteria,
+    our_solution: overall.ourCard,
+    competitors: overall.competitorCards,
+    comparative_matrix: overall.comparative_matrix,
+    leading_entity_id: overall.leading_entity_id,
+    leading_entity_name: overall.leading_entity_name,
+    our_win_margin_vs_top_competitor: overall.our_win_margin_vs_top_competitor,
+    overall_evidence_coverage_pct: overall.overall_evidence_coverage_pct,
+    has_incomplete_data: overall.has_incomplete_data,
+    company_scorecard,
+    solution_scorecard
+  };
+};
+
 export const computeWorkspaceOverallStatus = (params: {
   workspace?: Partial<CiWorkspaceRecord> | null;
+  ourCompanyProfile?: CiOurCompanyProfileRecord | null;
+  ourSolutionProfile?: CiOurSolutionProfileRecord | null;
   competitors: CiCompetitorRecord[];
   scores: CiComparisonScoreRecord[];
+  competitiveSwot?: CiCompetitiveSwotRecord | null;
   battlecards: CiBattlecardRecord[];
   winStrategy?: CiWinStrategyRecord | null;
 }): OverallWorkspaceStatus => {
-  const { competitors, scores, battlecards, winStrategy } = params;
+  const {
+    ourCompanyProfile,
+    ourSolutionProfile,
+    competitors,
+    scores,
+    competitiveSwot,
+    battlecards,
+    winStrategy
+  } = params;
+
+  const hasCompanyInputs = Boolean(
+    ourCompanyProfile &&
+      (ourCompanyProfile.review_status !== 'Not Started' ||
+        Boolean(ourCompanyProfile.company_name?.trim()))
+  );
+  const hasSolutionInputs = Boolean(
+    ourSolutionProfile &&
+      (ourSolutionProfile.review_status !== 'Not Started' ||
+        Boolean(ourSolutionProfile.solution_name?.trim()))
+  );
 
   const hasAnyArtifact =
+    hasCompanyInputs ||
+    hasSolutionInputs ||
     competitors.length > 0 ||
     scores.some((s) => s.score_state === 'Scored') ||
+    Boolean(competitiveSwot && competitiveSwot.ai_status !== 'Not Generated') ||
     battlecards.some((b) => b.ai_status !== 'Not Generated') ||
     Boolean(winStrategy && winStrategy.ai_status !== 'Not Generated');
 
@@ -526,16 +643,28 @@ export const computeWorkspaceOverallStatus = (params: {
   }
 
   const anyFailed =
+    ourCompanyProfile?.generation_status === 'Failed' ||
+    ourSolutionProfile?.generation_status === 'Failed' ||
     competitors.some((c) => c.ai_generation_status === 'Failed') ||
+    competitiveSwot?.ai_status === 'Failed' ||
     battlecards.some((b) => b.ai_status === 'Failed') ||
     winStrategy?.ai_status === 'Failed';
-  if (anyFailed && competitors.length === 0 && battlecards.length === 0) {
+  if (
+    anyFailed &&
+    competitors.length === 0 &&
+    battlecards.length === 0 &&
+    !hasCompanyInputs &&
+    !hasSolutionInputs
+  ) {
     return 'Failed';
   }
 
   const anyStale =
+    ourCompanyProfile?.review_status === 'Requires Review' ||
+    ourSolutionProfile?.review_status === 'Requires Review' ||
     competitors.some((c) => c.staleness_status === 'Requires Update') ||
     scores.some((s) => s.staleness_status === 'Requires Update') ||
+    competitiveSwot?.staleness_status === 'Requires Update' ||
     battlecards.some((b) => b.staleness_status === 'Requires Update') ||
     winStrategy?.staleness_status === 'Requires Update';
 
@@ -560,19 +689,42 @@ export const computeWorkspaceOverallStatus = (params: {
 
 /**
  * Deterministic 64-bit FNV-1a dual hash string so source_fingerprint changes whenever any
- * CI configuration, competitor, evidence, criteria/score, battlecard, or win strategy updates.
+ * CI configuration, own profiles, competitor, evidence, criteria/score, competitive SWOT,
+ * battlecard, or win strategy updates.
  */
 export const computeCiSourceFingerprint = (params: {
   use_competitive_intelligence: boolean;
+  ourCompanyProfile?: CiOurCompanyProfileRecord | null;
+  ourSolutionProfile?: CiOurSolutionProfileRecord | null;
   competitors: CiCompetitorRecord[];
   evidence: CiEvidenceRecord[];
   criteria: CiComparisonCriterionRecord[];
   scores: CiComparisonScoreRecord[];
+  competitiveSwot?: CiCompetitiveSwotRecord | null;
   battlecards: CiBattlecardRecord[];
   winStrategy?: CiWinStrategyRecord | null;
 }): string => {
   const canonical = JSON.stringify({
     active: Boolean(params.use_competitive_intelligence),
+    ourCompany: params.ourCompanyProfile
+      ? [
+          params.ourCompanyProfile.company_name || '',
+          params.ourCompanyProfile.official_website || '',
+          params.ourCompanyProfile.review_status,
+          params.ourCompanyProfile.generation_status,
+          params.ourCompanyProfile.updated_at || ''
+        ]
+      : null,
+    ourSolution: params.ourSolutionProfile
+      ? [
+          params.ourSolutionProfile.solution_name || '',
+          params.ourSolutionProfile.solution_category || '',
+          params.ourSolutionProfile.target_industry_segment || '',
+          params.ourSolutionProfile.review_status,
+          params.ourSolutionProfile.generation_status,
+          params.ourSolutionProfile.updated_at || ''
+        ]
+      : null,
     competitors: [...(params.competitors || [])]
       .sort((a, b) => String(a.id).localeCompare(String(b.id)))
       .map((c) => [
@@ -592,6 +744,7 @@ export const computeCiSourceFingerprint = (params: {
       .map((e) => [
         e.id,
         e.competitor_id || '',
+        e.subject_type || 'general',
         e.evidence_tier,
         e.validation_status,
         e.credibility_rating,
@@ -599,8 +752,17 @@ export const computeCiSourceFingerprint = (params: {
         e.updated_at || ''
       ]),
     criteria: [...(params.criteria || [])]
-      .sort((a, b) => String(a.dimension_key).localeCompare(String(b.dimension_key)))
-      .map((cr) => [cr.dimension_key, cr.weight_pct, cr.customer_priority_level]),
+      .sort((a, b) =>
+        `${resolveCriterionLevel(a)}:${a.dimension_key}`.localeCompare(
+          `${resolveCriterionLevel(b)}:${b.dimension_key}`
+        )
+      )
+      .map((cr) => [
+        resolveCriterionLevel(cr),
+        cr.dimension_key,
+        cr.weight_pct,
+        cr.customer_priority_level
+      ]),
     scores: [...(params.scores || [])]
       .sort((a, b) =>
         `${a.criterion_id}:${a.competitor_id || 'OUR'}`.localeCompare(
@@ -614,6 +776,15 @@ export const computeCiSourceFingerprint = (params: {
         s.score_value,
         s.staleness_status || 'Current'
       ]),
+    competitiveSwot: params.competitiveSwot
+      ? [
+          params.competitiveSwot.version_number || 1,
+          params.competitiveSwot.review_status,
+          params.competitiveSwot.staleness_status,
+          params.competitiveSwot.generated_at || '',
+          params.competitiveSwot.updated_at || ''
+        ]
+      : null,
     battlecards: [...(params.battlecards || [])]
       .sort((a, b) => String(a.competitor_id).localeCompare(String(b.competitor_id)))
       .map((b) => [

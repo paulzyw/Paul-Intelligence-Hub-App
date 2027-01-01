@@ -12,7 +12,10 @@ import {
   Target
 } from 'lucide-react';
 import {
+  CiCompetitiveSwotInput,
+  CiCompetitiveSwotRecord,
   CiIntegrationEligibility,
+  CiReadinessSummary,
   CiSnapshotRecord,
   CiWinStrategyAction,
   CiWinStrategyRecord
@@ -22,6 +25,7 @@ import {
   getOverallStatusBadgeClass,
   getReviewStatusBadgeClass
 } from './ciStyles';
+import { CiCompetitiveSwotPanel } from './CiCompetitiveSwotPanel';
 
 export interface CiSyncedActionPreview {
   action_id?: string;
@@ -32,6 +36,8 @@ export interface CiSyncedActionPreview {
 
 export interface CiWinStrategyTabProps {
   winStrategy: CiWinStrategyRecord | null;
+  competitiveSwot: CiCompetitiveSwotRecord | null;
+  readinessSummary?: CiReadinessSummary | null;
   eligibility: CiIntegrationEligibility | null;
   snapshots: CiSnapshotRecord[];
   competitorCount: number;
@@ -39,6 +45,9 @@ export interface CiWinStrategyTabProps {
   busyAction: string | null;
   syncFeedback?: string | null;
   lastSyncedActions?: CiSyncedActionPreview[];
+  onGenerateCompetitiveSwot: () => Promise<void>;
+  onSaveCompetitiveSwot: (input: CiCompetitiveSwotInput) => Promise<void>;
+  onApproveCompetitiveSwot: (options?: { acceptDraft?: boolean; discardDraft?: boolean }) => Promise<void>;
   onGenerateWinStrategy: () => Promise<void>;
   onApproveWinStrategy: (winStrategyId: string) => Promise<void>;
   onSyncActionsToPipeline: () => Promise<void>;
@@ -65,6 +74,8 @@ function getStanceBadgeClass(stance?: string): string {
 
 export const CiWinStrategyTab: React.FC<CiWinStrategyTabProps> = ({
   winStrategy,
+  competitiveSwot,
+  readinessSummary,
   eligibility,
   snapshots,
   competitorCount,
@@ -72,6 +83,9 @@ export const CiWinStrategyTab: React.FC<CiWinStrategyTabProps> = ({
   busyAction,
   syncFeedback,
   lastSyncedActions = [],
+  onGenerateCompetitiveSwot,
+  onSaveCompetitiveSwot,
+  onApproveCompetitiveSwot,
   onGenerateWinStrategy,
   onApproveWinStrategy,
   onSyncActionsToPipeline
@@ -95,6 +109,8 @@ export const CiWinStrategyTab: React.FC<CiWinStrategyTabProps> = ({
   const situationText = payload.competitive_situation || '';
   const primaryThreatText = payload.primary_competitive_threat || '';
   const positionObj = payload.our_competitive_position || null;
+  const commercialStrategyText =
+    payload.commercial_strategy || payload.pricing_and_commercial_strategy || '';
   const decisionPriorities = Array.isArray(payload.customer_decision_priorities)
     ? payload.customer_decision_priorities
     : [];
@@ -133,10 +149,119 @@ export const CiWinStrategyTab: React.FC<CiWinStrategyTabProps> = ({
     typeof payload.overall_confidence === 'number' && payload.overall_confidence >= 1
       ? Math.min(5, Math.round(payload.overall_confidence))
       : null;
+  const companyLevelPositioning =
+    Array.isArray(payload.company_level_positioning) && payload.company_level_positioning.length > 0
+      ? payload.company_level_positioning
+      : Array.isArray(payload.competitive_positioning_breakdown?.company_level_positioning)
+        ? payload.competitive_positioning_breakdown.company_level_positioning
+        : [];
+  const solutionLevelPositioning =
+    Array.isArray(payload.solution_level_positioning) && payload.solution_level_positioning.length > 0
+      ? payload.solution_level_positioning
+      : Array.isArray(payload.competitive_positioning_breakdown?.solution_level_positioning)
+        ? payload.competitive_positioning_breakdown.solution_level_positioning
+        : [];
+  const combinedPositioning =
+    Array.isArray(payload.combined_positioning) && payload.combined_positioning.length > 0
+      ? payload.combined_positioning
+      : Array.isArray(payload.competitive_positioning_breakdown?.combined_positioning)
+        ? payload.competitive_positioning_breakdown.combined_positioning
+        : [];
 
   return (
     <div className="pt-3 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Competitive Analysis Readiness Summary */}
+      {readinessSummary && (
+        <div
+          className="p-3.5 rounded-xl bg-bg-primary border border-border space-y-2.5"
+          data-testid="ci-readiness-summary"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-text-primary uppercase tracking-wide">
+              Competitive Analysis Readiness Summary
+            </span>
+            <span className="text-[11px] text-text-secondary">
+              Partial or unapproved inputs remain eligible with explicit caveats
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
+            <ReadinessTile
+              label="Our Company"
+              status={readinessSummary.our_company_profile.status}
+              highlight={readinessSummary.our_company_profile.is_approved}
+              warn={readinessSummary.our_company_profile.has_pending_draft}
+              sub={
+                readinessSummary.our_company_profile.has_pending_draft
+                  ? 'Pending draft'
+                  : readinessSummary.our_company_profile.generation_status
+              }
+            />
+            <ReadinessTile
+              label="Our Solution"
+              status={readinessSummary.our_solution_profile.status}
+              highlight={readinessSummary.our_solution_profile.is_approved}
+              warn={readinessSummary.our_solution_profile.has_pending_draft}
+              sub={
+                readinessSummary.our_solution_profile.has_pending_draft
+                  ? 'Pending draft'
+                  : readinessSummary.our_solution_profile.generation_status
+              }
+            />
+            <ReadinessTile
+              label="Competitors"
+              status={`${readinessSummary.competitors.confirmed_count}/${readinessSummary.competitors.total_count} Confirmed`}
+              highlight={readinessSummary.competitors.total_count > 0 && readinessSummary.competitors.stale_count === 0}
+              warn={readinessSummary.competitors.stale_count > 0 || readinessSummary.competitors.pending_ambiguities_count > 0}
+              sub={
+                readinessSummary.competitors.pending_ambiguities_count > 0
+                  ? `${readinessSummary.competitors.pending_ambiguities_count} ambiguity flag(s)`
+                  : `${readinessSummary.competitors.approved_count} approved`
+              }
+            />
+            <ReadinessTile
+              label="Dual Comparisons"
+              status={`${readinessSummary.comparisons.scored_count} Scores`}
+              highlight={readinessSummary.comparisons.scored_count > 0 && readinessSummary.comparisons.stale_count === 0}
+              warn={readinessSummary.comparisons.stale_count > 0}
+              sub={`Co ${readinessSummary.comparisons.company_our_score ?? '—'} · Sol ${readinessSummary.comparisons.solution_our_score ?? '—'}`}
+            />
+            <ReadinessTile
+              label="Competitive SWOT"
+              status={readinessSummary.competitive_swot.review_status}
+              highlight={readinessSummary.competitive_swot.is_approved}
+              warn={
+                readinessSummary.competitive_swot.staleness_status === 'Requires Update' ||
+                readinessSummary.competitive_swot.has_pending_draft
+              }
+              sub={
+                readinessSummary.competitive_swot.has_pending_draft
+                  ? 'Pending draft'
+                  : readinessSummary.competitive_swot.ai_status
+              }
+            />
+            <ReadinessTile
+              label="Battlecards"
+              status={`${readinessSummary.battlecards.total_count} Built`}
+              highlight={readinessSummary.battlecards.approved_count > 0}
+              warn={readinessSummary.battlecards.stale_count > 0}
+              sub={`${readinessSummary.battlecards.approved_count} approved · ${readinessSummary.battlecards.stale_count} stale`}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Opportunity Competitive SWOT (CI-P11) — Strictly on Tab 5 above Competitive Win Strategy */}
+      <CiCompetitiveSwotPanel
+        competitiveSwot={competitiveSwot}
+        competitorCount={competitorCount}
+        canEdit={canEdit}
+        busyAction={busyAction}
+        onGenerateCompetitiveSwot={onGenerateCompetitiveSwot}
+        onSaveCompetitiveSwot={onSaveCompetitiveSwot}
+        onApproveCompetitiveSwot={onApproveCompetitiveSwot}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <div className="space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-text-primary">Competitive Win Strategy</h3>
@@ -451,13 +576,41 @@ export const CiWinStrategyTab: React.FC<CiWinStrategyTabProps> = ({
             </div>
           )}
 
-          {payload.pricing_and_commercial_strategy && (
+          {/* Dual-Level Competitive Positioning & Weakness Mitigation */}
+          {(companyLevelPositioning.length > 0 ||
+            solutionLevelPositioning.length > 0 ||
+            combinedPositioning.length > 0 ||
+            (Array.isArray(payload.weakness_mitigation) && payload.weakness_mitigation.length > 0)) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <StrategyListCard
+                title="Company-Level Positioning"
+                items={companyLevelPositioning}
+                tone="positive"
+              />
+              <StrategyListCard
+                title="Solution-Level Positioning"
+                items={solutionLevelPositioning}
+                tone="positive"
+              />
+              <StrategyListCard
+                title="Combined Positioning Plays"
+                items={combinedPositioning}
+              />
+              <StrategyListCard
+                title="Weakness Mitigation Plays"
+                items={payload.weakness_mitigation}
+                tone="warning"
+              />
+            </div>
+          )}
+
+          {commercialStrategyText && (
             <div className="p-4 rounded-xl bg-bg-primary border border-border space-y-1.5">
               <h4 className="text-xs font-semibold text-text-primary">
                 Pricing &amp; Commercial Strategy
               </h4>
               <p className="text-xs text-text-secondary leading-relaxed">
-                {payload.pricing_and_commercial_strategy}
+                {commercialStrategyText}
               </p>
             </div>
           )}
@@ -610,6 +763,33 @@ const StrategyListCard: React.FC<{
           <li key={idx}>{item}</li>
         ))}
       </ul>
+    </div>
+  );
+};
+
+const ReadinessTile: React.FC<{
+  label: string;
+  status: string;
+  sub?: string;
+  highlight?: boolean;
+  warn?: boolean;
+}> = ({ label, status, sub, highlight, warn }) => {
+  const borderTone = warn
+    ? 'border-amber-500/35 bg-amber-500/6'
+    : highlight
+      ? 'border-emerald-500/30 bg-emerald-500/6'
+      : 'border-border bg-bg-surface/60';
+  const statusTone = warn
+    ? 'text-amber-500'
+    : highlight
+      ? 'text-emerald-500'
+      : 'text-text-primary';
+
+  return (
+    <div className={`p-2 rounded-lg border ${borderTone} space-y-0.5`}>
+      <div className="text-[10px] font-medium text-text-secondary truncate">{label}</div>
+      <div className={`text-[11px] font-bold truncate ${statusTone}`}>{status}</div>
+      {sub && <div className="text-[10px] text-text-secondary truncate">{sub}</div>}
     </div>
   );
 };

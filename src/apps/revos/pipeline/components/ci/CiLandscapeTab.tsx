@@ -12,9 +12,11 @@ import {
 import {
   CI_COMPETITOR_TYPES,
   CI_THREAT_TIERS,
+  CiAmbiguousDiscoveryFlag,
   CiCompetitorInput,
   CiCompetitorRecord,
   CiCompetitorType,
+  CiExcludedOwnEntity,
   CiOverallWorkspaceStatus,
   CiThreatTier
 } from '../../../types/pipeline';
@@ -27,12 +29,18 @@ import {
 
 export interface CiLandscapeTabProps {
   competitors: CiCompetitorRecord[];
+  ambiguousDiscoveryFlags?: CiAmbiguousDiscoveryFlag[];
+  excludedOwnEntities?: CiExcludedOwnEntity[];
   landscapeSummary?: string | null;
   isCiActive: boolean;
   overallStatus?: CiOverallWorkspaceStatus | string | null;
   canEdit: boolean;
   busyAction: string | null;
   onDiscoverLandscape: () => Promise<void>;
+  onResolveDiscoveryAmbiguity: (
+    candidateName: string,
+    resolution: 'confirm_competitor' | 'exclude_own_entity'
+  ) => Promise<void>;
   onSaveCompetitor: (input: CiCompetitorInput) => Promise<void>;
   onToggleConfirmCompetitor: (competitor: CiCompetitorRecord) => Promise<void>;
   onDeleteCompetitor: (competitorId: string) => Promise<void>;
@@ -52,12 +60,15 @@ const EMPTY_FORM: CiCompetitorInput = {
 
 export const CiLandscapeTab: React.FC<CiLandscapeTabProps> = ({
   competitors,
+  ambiguousDiscoveryFlags = [],
+  excludedOwnEntities = [],
   landscapeSummary,
   isCiActive,
   overallStatus,
   canEdit,
   busyAction,
   onDiscoverLandscape,
+  onResolveDiscoveryAmbiguity,
   onSaveCompetitor,
   onToggleConfirmCompetitor,
   onDeleteCompetitor,
@@ -132,9 +143,101 @@ export const CiLandscapeTab: React.FC<CiLandscapeTabProps> = ({
   const computedPriority =
     (Number(form.likelihood_score) || 0) * (Number(form.impact_score) || 0);
 
+  const pendingAmbiguities = useMemo(
+    () => ambiguousDiscoveryFlags.filter((f) => f.status === 'pending'),
+    [ambiguousDiscoveryFlags]
+  );
+
   return (
-    <div className="pt-3 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="pt-3 space-y-5">
+      {/* Excluded Own Entities Info Banner */}
+      {excludedOwnEntities.length > 0 && (
+        <div className="p-3 rounded-xl bg-bg-primary border border-border text-xs text-text-secondary">
+          <span className="font-semibold text-text-primary">
+            Own-Entity Self-Exclusion Applied:{' '}
+          </span>
+          {excludedOwnEntities
+            .map((e) => `${e.candidate_name} (${e.reason})`)
+            .join(' · ')}
+        </div>
+      )}
+
+      {/* Pending Ambiguous Entity Resolution Queue */}
+      {pendingAmbiguities.length > 0 && (
+        <div
+          className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/35 space-y-3"
+          data-testid="ci-ambiguity-resolution-panel"
+        >
+          <div className="flex items-start gap-2 text-xs text-amber-500">
+            <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold">
+                Ambiguous Discovery Candidates Require Confirmation ({pendingAmbiguities.length})
+              </div>
+              <div className="text-[11px] text-text-secondary">
+                These AI-discovered names partially overlap with your Our Company or Our Solution identity. Confirm whether each is an external competitor or exclude it as your own entity.
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {pendingAmbiguities.map((flag) => (
+              <div
+                key={flag.candidate_name}
+                className="p-3 rounded-xl bg-bg-surface border border-border flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div className="space-y-0.5 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-text-primary">{flag.candidate_name}</span>
+                    {flag.competitor_type && (
+                      <span className="px-1.5 py-0.5 rounded bg-bg-primary border border-border text-[10px] text-text-secondary">
+                        {flag.competitor_type}
+                      </span>
+                    )}
+                    {flag.matched_value && (
+                      <span className="text-[11px] text-amber-500">
+                        Matched {flag.matched_target === 'our_solution' ? 'Our Solution' : 'Our Company'}: {flag.matched_value}
+                      </span>
+                    )}
+                  </div>
+                  {(flag.match_reason || flag.rationale) && (
+                    <p className="text-[11px] text-text-secondary">
+                      {flag.match_reason || flag.rationale}
+                    </p>
+                  )}
+                </div>
+
+                {canEdit && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void onResolveDiscoveryAmbiguity(flag.candidate_name, 'exclude_own_entity')
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-border bg-bg-primary text-[11px] font-medium text-text-secondary hover:text-text-primary disabled:opacity-50 cursor-pointer"
+                    >
+                      Exclude Own Entity
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void onResolveDiscoveryAmbiguity(flag.candidate_name, 'confirm_competitor')
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-accent text-black text-[11px] font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                    >
+                      Confirm External Competitor
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="pt-2 border-t border-border/70 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-text-primary">Competitive Landscape</h3>
           <p className="text-xs text-text-secondary">

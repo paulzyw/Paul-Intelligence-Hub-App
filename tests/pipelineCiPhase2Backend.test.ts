@@ -55,6 +55,9 @@ function createPipelineCiHarness(options: {
     pipeline_business_case_integrations: [],
     pipeline_business_case_snapshots: [],
     pipeline_ci_workspaces: [],
+    pipeline_ci_our_company_profiles: [],
+    pipeline_ci_our_solution_profiles: [],
+    pipeline_ci_competitive_swots: [],
     pipeline_ci_competitors: [],
     pipeline_ci_evidence: [],
     pipeline_ci_comparison_criteria: [],
@@ -693,6 +696,9 @@ function seedPaidAndCrossTenantDb() {
     pipeline_assessments: [],
     pipeline_actions: [],
     pipeline_ci_workspaces: [],
+    pipeline_ci_our_company_profiles: [],
+    pipeline_ci_our_solution_profiles: [],
+    pipeline_ci_competitive_swots: [],
     pipeline_ci_competitors: [],
     pipeline_ci_evidence: [],
     pipeline_ci_comparison_criteria: [],
@@ -977,14 +983,20 @@ test('WP2 Full CI Lifecycle: 6 competitor types, Status Quo CoI, Build-vs-Buy, 1
     }
   });
 
-  // 1) Activate CI -> seeds default 8 criteria
+  // 1) Activate CI -> seeds default 9 dual-level criteria (4 company + 5 solution, each totaling 100%)
   const actRes = await harness.invoke(
     { action: 'ci-toggle-activation', pipeline_id: 'PIPE_CI_001', use_competitive_intelligence: true },
     'jwt.paid.sig'
   );
   assert.equal(actRes.status, 200);
   assert.equal(actRes.json.use_competitive_intelligence, true);
-  assert.equal(actRes.json.criteria.length, 8);
+  assert.equal(actRes.json.criteria.length, 9);
+  const coCrits = actRes.json.criteria.filter((c: any) => c.comparison_level === 'company');
+  const solCrits = actRes.json.criteria.filter((c: any) => c.comparison_level === 'solution');
+  assert.equal(coCrits.length, 4);
+  assert.equal(solCrits.length, 5);
+  assert.ok(Math.abs(coCrits.reduce((s: number, c: any) => s + Number(c.weight_pct ?? c.weight), 0) - 100) < 0.001);
+  assert.ok(Math.abs(solCrits.reduce((s: number, c: any) => s + Number(c.weight_pct ?? c.weight), 0) - 100) < 0.001);
 
   // 2) Add adversarial prompt-injection evidence -> triggers neutralization & evidence IDs check
   const evRes = await harness.invoke(
@@ -1049,6 +1061,47 @@ test('WP2 Full CI Lifecycle: 6 competitor types, Status Quo CoI, Build-vs-Buy, 1
   assert.equal(ourUnknownRow.score_value, null);
   const ourScoredRow = scoreRes.json.scores.find((s: any) => s.is_our_solution && s.score_state === 'Scored');
   assert.deepEqual(ourScoredRow.evidence_ids, [realEvId]);
+
+  // Bulk approve all comparison scores without artifact_id (matches "Approve Scores" button)
+  const bulkApproveScores = await harness.invoke(
+    {
+      action: 'ci-approve-artifact',
+      pipeline_id: 'PIPE_CI_001',
+      artifact_type: 'score',
+      review_status: 'User Approved',
+      clear_stale: true
+    },
+    'jwt.paid.sig'
+  );
+  assert.equal(bulkApproveScores.status, 200);
+  const pipelineScoresAfterApprove = seed.db.pipeline_ci_comparison_scores.filter(
+    (s: any) => s.pipeline_id === 'PIPE_CI_001'
+  );
+  assert.ok(pipelineScoresAfterApprove.length > 0);
+  assert.ok(
+    pipelineScoresAfterApprove.every(
+      (s: any) => s.review_status === 'User Approved' && s.staleness_status === 'Current'
+    ),
+    'All comparison scores for the pipeline must be approved when artifact_id is omitted'
+  );
+
+  // Re-running AI Scoring Assist must preserve User Approved / User Reviewed cells
+  const rescoreProtected = await harness.invoke(
+    { action: 'ci-score-comparison', pipeline_id: 'PIPE_CI_001' },
+    'jwt.paid.sig'
+  );
+  assert.equal(rescoreProtected.status, 200);
+  assert.ok(
+    rescoreProtected.json.preserved_user_scores_count > 0,
+    'AI Scoring Assist must report preserved user-approved/reviewed cells'
+  );
+  assert.equal(rescoreProtected.json.ai_updated_scores_count, 0);
+  assert.ok(
+    seed.db.pipeline_ci_comparison_scores
+      .filter((s: any) => s.pipeline_id === 'PIPE_CI_001')
+      .every((s: any) => s.review_status === 'User Approved'),
+    'User Approved scores must not be overwritten back to AI Generated'
+  );
 
   // 6) Generate battlecard -> save user edit -> mutate evidence -> staleness cascade -> delta refresh preserves user edit!
   const bcRes = await harness.invoke(
@@ -1350,4 +1403,357 @@ test('WP2 PA Integration Coexistence: Non-blocking empty CI gate, Mode 3 competi
   assert.equal(histRes.json.competitive_intelligence_used, true);
   assert.equal(histRes.json.ci_snapshot.id, runMode3.json.ci_snapshot_id);
   assert.equal(histRes.json.ci_snapshot.competitors_snapshot[0].competitor_name, 'LegacyRival');
+});
+
+test('CI Enhancement: Our Company/Solution profiles, blank-only autofill preservation, pending-draft protection, SWOT isolation, and own-entity exclusion', async () => {
+  const seed = seedPaidAndCrossTenantDb();
+  let companyGeminiCalls = 0;
+  let solutionGeminiCalls = 0;
+  const harness = createPipelineCiHarness({
+    db: seed.db,
+    authUsers: seed.authUsers,
+    geminiImpl: async (req: any) => {
+      const prompt = String(req?.contents || '');
+      if (prompt.includes('OPERATION: OUR COMPANY PROFILE')) {
+        companyGeminiCalls += 1;
+        return {
+          text: JSON.stringify({
+            profile_dimensions: Object.fromEntries(
+              [
+                'company_identity_overview',
+                'industry_market_positioning',
+                'industry_expertise',
+                'core_organizational_competencies',
+                'technology_capabilities',
+                'implementation_delivery',
+                'customer_support_services',
+                'commercial_positioning',
+                'customer_experience_track_record',
+                'strategic_advantages_limitations'
+              ].map((k) => [
+                k,
+                {
+                  summary: `Synthesized ${k}`,
+                  supported_findings: [`Finding for ${k}`],
+                  evidence_references: ['fake-ev-id'],
+                  evidence_classification: 'AI-Generated Hypothesis',
+                  confidence: 2,
+                  information_gaps: ['Needs customer validation']
+                }
+              ])
+            ),
+            key_capabilities: ['Enterprise deployment'],
+            potential_company_strengths: ['Deep domain focus'],
+            potential_company_limitations: ['Regional coverage unverified'],
+            opportunity_relevance: ['Fits enterprise modernization'],
+            validation_requirements: ['Confirm reference customers'],
+            evidence_references: ['fake-ev-id'],
+            overall_completeness: 'Partial',
+            overall_confidence: 3
+          })
+        };
+      }
+      if (prompt.includes('OPERATION: OUR SOLUTION PROFILE')) {
+        solutionGeminiCalls += 1;
+        return {
+          text: JSON.stringify({
+            profile_dimensions: Object.fromEntries(
+              [
+                'solution_identity_description',
+                'core_functions_capabilities',
+                'technical_architecture',
+                'customer_problem_requirement_coverage',
+                'business_value_proposition',
+                'differentiating_capabilities',
+                'industry_applicability',
+                'integration_interoperability',
+                'implementation_deployment',
+                'scalability_flexibility',
+                'commercial_positioning',
+                'solution_limitations'
+              ].map((k) => [
+                k,
+                {
+                  summary: `Solution ${k}`,
+                  supported_findings: [`Sol finding ${k}`],
+                  evidence_references: ['fake-ev-id'],
+                  evidence_classification: 'AI-Generated Hypothesis',
+                  confidence: 3,
+                  information_gaps: []
+                }
+              ])
+            ),
+            customer_requirement_coverage: ['Automated ERP sync'],
+            business_value_proposition: ['Cuts close time by 40%'],
+            potential_differentiators: ['Native API connectors'],
+            known_limitations: ['Custom legacy connectors require PS'],
+            integration_dependencies: ['SAP REST gateway'],
+            validation_requirements: ['Sandbox load test'],
+            evidence_references: ['fake-ev-id'],
+            overall_completeness: 'Substantial',
+            overall_confidence: 4
+          })
+        };
+      }
+      if (prompt.includes('OPERATION: OPPORTUNITY-SCOPED COMPETITIVE SWOT')) {
+        return {
+          text: JSON.stringify({
+            analysis_completeness: 'Substantial',
+            swot_findings: {
+              strengths: [
+                {
+                  title: 'Strong ERP automation',
+                  description: 'Outperforms manual workflow.',
+                  assessment_level: 'Solution-Level',
+                  related_competitor: null,
+                  supporting_evidence_ids: ['fake-ev-id'],
+                  confidence_level: 3,
+                  validation_status: 'Unverified',
+                  impact_priority: 'High',
+                  action_implication: 'Lead demo with live sync.'
+                }
+              ],
+              weaknesses: [],
+              opportunities: [],
+              threats: []
+            },
+            strategic_response_mapping: { SO: ['Lead with automation'], WO: [], ST: [], WT: [] },
+            priority_findings: ['Lead with automation ROI'],
+            critical_information_gaps: ['Competitor renewal pricing'],
+            overall_competitive_assessment: 'Favorable solution fit.',
+            analytical_limitations: ['Limited primary competitor evidence'],
+            evidence_references: ['fake-ev-id']
+          })
+        };
+      }
+      if (prompt.includes('OPERATION: COMPETITIVE LANDSCAPE')) {
+        return {
+          text: JSON.stringify({
+            landscape_summary: 'Discovered candidates including own entity overlap.',
+            candidates: [
+              {
+                competitor_name: 'Acme Cloud Corp',
+                competitor_type: 'Direct Commercial Competitor',
+                likelihood_score: 4,
+                impact_score: 4,
+                rationale: 'Exact own company name should be excluded'
+              },
+              {
+                competitor_name: 'Acme Labs',
+                competitor_type: 'Direct Commercial Competitor',
+                likelihood_score: 3,
+                impact_score: 3,
+                rationale: 'Ambiguous partial overlap with own company'
+              },
+              {
+                competitor_name: 'Rival Systems',
+                competitor_type: 'Direct Commercial Competitor',
+                likelihood_score: 5,
+                impact_score: 4,
+                rationale: 'True external rival'
+              }
+            ]
+          })
+        };
+      }
+      return { text: '{}' };
+    }
+  });
+
+  // Activate CI
+  const act = await harness.invoke(
+    { action: 'ci-toggle-activation', pipeline_id: 'PIPE_CI_001', use_competitive_intelligence: true },
+    'jwt.paid.sig'
+  );
+  assert.equal(act.status, 200);
+
+  // Save Our Company Profile with 2 manually pre-filled dimensions
+  const saveCo = await harness.invoke(
+    {
+      action: 'ci-save-our-company-profile',
+      pipeline_id: 'PIPE_CI_001',
+      company_name: 'Acme Cloud Corp',
+      official_website: 'https://acmecloud.example',
+      company_overview: 'Enterprise finance automation provider.',
+      profile_dimensions: {
+        company_identity_overview: {
+          summary: 'Manual positioning note from sales team',
+          supported_findings: ['Verified by VP Sales'],
+          evidence_classification: 'User Provided',
+          confidence: 5,
+          information_gaps: []
+        },
+        technology_capabilities: {
+          summary: 'Manual R&D roadmap insight',
+          supported_findings: [],
+          evidence_classification: 'User Provided',
+          confidence: 4,
+          information_gaps: []
+        }
+      }
+    },
+    'jwt.paid.sig'
+  );
+  assert.equal(saveCo.status, 200);
+  assert.equal(saveCo.json.our_company_profile.company_name, 'Acme Cloud Corp');
+
+  // Autofill only populates the 8 blank dimensions and strictly preserves the 2 user-filled dimensions
+  const autoCo = await harness.invoke(
+    { action: 'ci-autofill-our-company-profile', pipeline_id: 'PIPE_CI_001' },
+    'jwt.paid.sig'
+  );
+  assert.equal(autoCo.status, 200);
+  assert.equal(autoCo.json.has_pending_draft, false);
+  assert.equal(autoCo.json.skipped_all_filled, false);
+  assert.equal(autoCo.json.preserved_dimension_keys.length, 2);
+  assert.equal(autoCo.json.filled_dimension_keys.length, 8);
+  assert.equal(companyGeminiCalls, 1);
+  assert.equal(
+    autoCo.json.our_company_profile.profile_dimensions.company_identity_overview.summary,
+    'Manual positioning note from sales team'
+  );
+  assert.equal(
+    autoCo.json.our_company_profile.profile_dimensions.technology_capabilities.summary,
+    'Manual R&D roadmap insight'
+  );
+  assert.equal(
+    autoCo.json.our_company_profile.profile_dimensions.industry_market_positioning.summary,
+    'Synthesized industry_market_positioning'
+  );
+  assert.deepEqual(autoCo.json.our_company_profile.evidence_ids, []);
+
+  // Re-running autofill when all 10 dimensions are filled skips Gemini completely
+  const autoCoSkip = await harness.invoke(
+    { action: 'ci-autofill-our-company-profile', pipeline_id: 'PIPE_CI_001' },
+    'jwt.paid.sig'
+  );
+  assert.equal(autoCoSkip.status, 200);
+  assert.equal(autoCoSkip.json.skipped_all_filled, true);
+  assert.equal(autoCoSkip.json.filled_dimension_keys.length, 0);
+  assert.equal(autoCoSkip.json.preserved_dimension_keys.length, 10);
+  assert.equal(companyGeminiCalls, 1, 'Gemini must not be called when all 10 company dimensions are filled');
+
+  // Approve profile, then run autofill with 1 cleared blank dimension -> writes pending_ai_draft for only that blank dimension while keeping User Approved live
+  const approveCo = await harness.invoke(
+    {
+      action: 'ci-approve-artifact',
+      pipeline_id: 'PIPE_CI_001',
+      artifact_type: 'our_company',
+      review_status: 'User Approved'
+    },
+    'jwt.paid.sig'
+  );
+  assert.equal(approveCo.status, 200);
+
+  const autoCoDraft = await harness.invoke(
+    {
+      action: 'ci-autofill-our-company-profile',
+      pipeline_id: 'PIPE_CI_001',
+      profile_dimensions: {
+        ...autoCo.json.our_company_profile.profile_dimensions,
+        industry_market_positioning: {
+          summary: '',
+          supported_findings: [],
+          evidence_classification: 'Unknown',
+          confidence: null,
+          information_gaps: []
+        }
+      }
+    },
+    'jwt.paid.sig'
+  );
+  assert.equal(autoCoDraft.status, 200);
+  assert.equal(autoCoDraft.json.has_pending_draft, true);
+  assert.equal(autoCoDraft.json.skipped_all_filled, false);
+  assert.deepEqual(autoCoDraft.json.filled_dimension_keys, ['industry_market_positioning']);
+  assert.equal(autoCoDraft.json.preserved_dimension_keys.length, 9);
+  assert.equal(companyGeminiCalls, 2);
+  assert.equal(autoCoDraft.json.our_company_profile.review_status, 'User Approved');
+  assert.ok(autoCoDraft.json.our_company_profile.pending_ai_draft);
+  assert.equal(
+    autoCoDraft.json.our_company_profile.pending_ai_draft.profile_dimensions.company_identity_overview.summary,
+    'Manual positioning note from sales team'
+  );
+
+  // Save & autofill Our Solution Profile with 1 manual dimension preserved and solution_category_code
+  const autoSol = await harness.invoke(
+    {
+      action: 'ci-autofill-our-solution-profile',
+      pipeline_id: 'PIPE_CI_001',
+      solution_name: 'Acme Close AI',
+      solution_category: 'Financial Close & Reconciliation',
+      solution_category_code: 'FIN_CLOSE_RECON',
+      target_industry_segment: 'Financial Services — Mid-Market',
+      solution_description: 'Automates monthly reconciliation workflows.',
+      profile_dimensions: {
+        business_value_proposition: {
+          summary: 'Manual CFO-verified 35% close reduction',
+          supported_findings: ['Customer pilot data'],
+          evidence_classification: 'User Provided',
+          confidence: 5,
+          information_gaps: []
+        }
+      }
+    },
+    'jwt.paid.sig'
+  );
+  assert.equal(autoSol.status, 200);
+  assert.equal(autoSol.json.our_solution_profile.solution_category_code, 'FIN_CLOSE_RECON');
+  assert.equal(solutionGeminiCalls, 1);
+  assert.deepEqual(autoSol.json.preserved_dimension_keys, ['business_value_proposition']);
+  assert.equal(autoSol.json.filled_dimension_keys.length, 11);
+  assert.equal(
+    autoSol.json.our_solution_profile.profile_dimensions.business_value_proposition.summary,
+    'Manual CFO-verified 35% close reduction'
+  );
+  assert.equal(
+    autoSol.json.our_solution_profile.profile_dimensions.technical_architecture.summary,
+    'Solution technical_architecture'
+  );
+  assert.deepEqual(autoSol.json.our_solution_profile.evidence_ids, []);
+
+  // Re-running solution autofill when all 12 dimensions are filled skips Gemini completely
+  const autoSolSkip = await harness.invoke(
+    { action: 'ci-autofill-our-solution-profile', pipeline_id: 'PIPE_CI_001' },
+    'jwt.paid.sig'
+  );
+  assert.equal(autoSolSkip.status, 200);
+  assert.equal(autoSolSkip.json.skipped_all_filled, true);
+  assert.equal(solutionGeminiCalls, 1, 'Gemini must not be called when all 12 solution dimensions are filled');
+
+  // Own-entity exclusion & ambiguity flagging during landscape discovery
+  const disc = await harness.invoke(
+    { action: 'ci-discover-landscape', pipeline_id: 'PIPE_CI_001' },
+    'jwt.paid.sig'
+  );
+  assert.equal(disc.status, 200);
+  const compNames = disc.json.competitors.map((c: any) => c.competitor_name);
+  assert.ok(compNames.includes('Rival Systems'));
+  assert.equal(compNames.includes('Acme Cloud Corp'), false, 'Exact own company must be excluded from competitors');
+  assert.ok(Array.isArray(disc.json.excluded_own_entities) && disc.json.excluded_own_entities.length >= 1);
+  assert.ok(Array.isArray(disc.json.ambiguous_discovery_flags) && disc.json.ambiguous_discovery_flags.length >= 1);
+
+  // Resolve ambiguity -> exclude own entity
+  const resAmb = await harness.invoke(
+    {
+      action: 'ci-resolve-discovery-ambiguity',
+      pipeline_id: 'PIPE_CI_001',
+      candidate_name: disc.json.ambiguous_discovery_flags[0].candidate_name,
+      resolution: 'exclude_own_entity'
+    },
+    'jwt.paid.sig'
+  );
+  assert.equal(resAmb.status, 200);
+
+  // Generate Competitive SWOT -> strictly stored in pipeline_ci_competitive_swots, never mutates pipeline_swot_results
+  const swotCountBefore = (seed.db.pipeline_swot_results || []).length;
+  const swotRes = await harness.invoke(
+    { action: 'ci-generate-competitive-swot', pipeline_id: 'PIPE_CI_001' },
+    'jwt.paid.sig'
+  );
+  assert.equal(swotRes.status, 200);
+  assert.equal((seed.db.pipeline_swot_results || []).length, swotCountBefore);
+  assert.equal(swotRes.json.competitive_swot.swot_findings.strengths.length, 1);
+  assert.deepEqual(swotRes.json.competitive_swot.evidence_ids, []);
+  assert.ok(swotRes.json.readiness_summary);
 });

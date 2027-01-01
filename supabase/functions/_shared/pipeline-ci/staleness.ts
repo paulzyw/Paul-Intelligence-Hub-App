@@ -6,21 +6,26 @@
 import type {
   CiBattlecardRecord,
   CiComparisonScoreRecord,
+  CiCompetitiveSwotRecord,
   CiCompetitorRecord,
   CiWinStrategyRecord
 } from './types.ts';
 
 export type CiStalenessTrigger =
+  | 'our_company_updated'
+  | 'our_solution_updated'
   | 'competitor_profile_updated'
   | 'evidence_mutated'
   | 'criteria_updated'
   | 'comparison_updated'
+  | 'competitive_swot_updated'
   | 'battlecard_updated'
   | 'opportunity_context_updated';
 
 export interface StalenessCascadePlan {
   markCompetitorIds: string[];
   markScoresForCompetitorIds: string[] | 'ALL';
+  markCompetitiveSwot: boolean;
   markBattlecardCompetitorIds: string[] | 'ALL';
   markWinStrategy: boolean;
   reasonMessage: string;
@@ -33,6 +38,7 @@ export const computeStalenessCascadeTargets = (params: {
   reasonDetail?: string | null;
   competitors: CiCompetitorRecord[];
   scores: CiComparisonScoreRecord[];
+  competitiveSwot?: CiCompetitiveSwotRecord | null;
   battlecards: CiBattlecardRecord[];
   winStrategy?: CiWinStrategyRecord | null;
 }): StalenessCascadePlan => {
@@ -43,6 +49,7 @@ export const computeStalenessCascadeTargets = (params: {
     reasonDetail,
     competitors,
     scores,
+    competitiveSwot,
     battlecards,
     winStrategy
   } = params;
@@ -54,11 +61,37 @@ export const computeStalenessCascadeTargets = (params: {
     .filter((b) => b.ai_status && b.ai_status !== 'Not Generated')
     .map((b) => String(b.competitor_id));
 
+  const hasCompetitiveSwot = Boolean(
+    competitiveSwot && competitiveSwot.ai_status && competitiveSwot.ai_status !== 'Not Generated'
+  );
+
   const hasWinStrategy = Boolean(
     winStrategy && winStrategy.ai_status && winStrategy.ai_status !== 'Not Generated'
   );
 
   switch (trigger) {
+    case 'our_company_updated': {
+      return {
+        markCompetitorIds: [],
+        markScoresForCompetitorIds: scores.length > 0 ? 'ALL' : [],
+        markCompetitiveSwot: hasCompetitiveSwot,
+        markBattlecardCompetitorIds: generatedBattlecardCompIds,
+        markWinStrategy: hasWinStrategy,
+        reasonMessage: reasonDetail || 'Our Company Profile updated.'
+      };
+    }
+
+    case 'our_solution_updated': {
+      return {
+        markCompetitorIds: [],
+        markScoresForCompetitorIds: scores.length > 0 ? 'ALL' : [],
+        markCompetitiveSwot: hasCompetitiveSwot,
+        markBattlecardCompetitorIds: generatedBattlecardCompIds,
+        markWinStrategy: hasWinStrategy,
+        reasonMessage: reasonDetail || 'Our Solution Profile updated.'
+      };
+    }
+
     case 'evidence_mutated': {
       const reason =
         reasonDetail ||
@@ -76,6 +109,7 @@ export const computeStalenessCascadeTargets = (params: {
               .map((c) => String(c.id))
           : [],
         markScoresForCompetitorIds: targetCompId ? [targetCompId] : 'ALL',
+        markCompetitiveSwot: hasCompetitiveSwot,
         markBattlecardCompetitorIds: targetCompId
           ? generatedBattlecardCompIds.filter((id) => id === targetCompId)
           : generatedBattlecardCompIds,
@@ -90,6 +124,7 @@ export const computeStalenessCascadeTargets = (params: {
       return {
         markCompetitorIds: [],
         markScoresForCompetitorIds: targetCompId ? [targetCompId] : 'ALL',
+        markCompetitiveSwot: hasCompetitiveSwot,
         markBattlecardCompetitorIds: targetCompId
           ? generatedBattlecardCompIds.filter((id) => id === targetCompId)
           : generatedBattlecardCompIds,
@@ -104,6 +139,7 @@ export const computeStalenessCascadeTargets = (params: {
       return {
         markCompetitorIds: [],
         markScoresForCompetitorIds: scores.length > 0 ? 'ALL' : [],
+        markCompetitiveSwot: hasCompetitiveSwot,
         markBattlecardCompetitorIds: generatedBattlecardCompIds,
         markWinStrategy: hasWinStrategy,
         reasonMessage: reason
@@ -119,6 +155,7 @@ export const computeStalenessCascadeTargets = (params: {
       return {
         markCompetitorIds: [],
         markScoresForCompetitorIds: [],
+        markCompetitiveSwot: hasCompetitiveSwot,
         markBattlecardCompetitorIds: targetCompId
           ? generatedBattlecardCompIds.filter((id) => id === targetCompId)
           : generatedBattlecardCompIds,
@@ -127,11 +164,23 @@ export const computeStalenessCascadeTargets = (params: {
       };
     }
 
+    case 'competitive_swot_updated': {
+      return {
+        markCompetitorIds: [],
+        markScoresForCompetitorIds: [],
+        markCompetitiveSwot: false,
+        markBattlecardCompetitorIds: generatedBattlecardCompIds,
+        markWinStrategy: hasWinStrategy,
+        reasonMessage: reasonDetail || 'Opportunity Competitive SWOT updated.'
+      };
+    }
+
     case 'battlecard_updated': {
       const reason = reasonDetail || `Battlecard refreshed or edited for ${label}.`;
       return {
         markCompetitorIds: [],
         markScoresForCompetitorIds: [],
+        markCompetitiveSwot: false,
         markBattlecardCompetitorIds: [],
         markWinStrategy: hasWinStrategy,
         reasonMessage: reason
@@ -145,6 +194,7 @@ export const computeStalenessCascadeTargets = (params: {
           .filter((c) => c.ai_generation_status !== 'Not Generated')
           .map((c) => String(c.id)),
         markScoresForCompetitorIds: scores.length > 0 ? 'ALL' : [],
+        markCompetitiveSwot: hasCompetitiveSwot,
         markBattlecardCompetitorIds: generatedBattlecardCompIds,
         markWinStrategy: hasWinStrategy,
         reasonMessage:
@@ -190,7 +240,6 @@ export const mergeBattlecardPreservingUserEdits = (params: {
       ? existingBattlecard.user_edits
       : {};
 
-  // Support either `{ field_overrides: { key: value } }` or direct top-level field keys in user_edits
   const overrides: Record<string, any> =
     userEdits.field_overrides && typeof userEdits.field_overrides === 'object'
       ? userEdits.field_overrides
@@ -198,18 +247,28 @@ export const mergeBattlecardPreservingUserEdits = (params: {
 
   const lockableBattlecardKeys = new Set([
     'battlecard_title',
+    'executive_summary',
     'competitor_overview',
     'why_customer_considers_them',
     'threat_summary',
     'competitor_strengths',
     'competitor_vulnerabilities',
+    'competitor_weaknesses',
     'our_competitive_advantages',
+    'where_we_win',
+    'where_we_are_vulnerable',
+    'competitive_positioning',
+    'swot_based_responses',
+    'evidence_requirements',
+    'validation_requirements',
     'likely_competitor_arguments',
     'recommended_counterarguments',
     'customer_facing_messages',
     'discovery_questions',
     'trap_questions',
+    'landmines_to_set',
     'proof_points',
+    'proof_points_required',
     'recommended_sales_actions',
     'cost_of_inaction_framing',
     'build_vs_buy_framing',

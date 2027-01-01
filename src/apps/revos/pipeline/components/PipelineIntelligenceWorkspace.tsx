@@ -384,10 +384,11 @@ export const PipelineIntelligenceWorkspace: React.FC<PipelineIntelligenceWorkspa
   const winningStrategyCount = Array.isArray(assessment?.raw_reasoning_output?.winning_strategies)
     ? assessment!.raw_reasoning_output!.winning_strategies.length
     : 0;
+  const swotCount = swotResults.length > 0 ? swotResults.length : swotMeta.active16Factors.length;
 
   const workspaceTabs = [
     { key: 'overview', label: 'Assessment Result', icon: Sparkles },
-    { key: 'swot', label: 'SWOT Intelligence (16)', icon: Grid2X2 },
+    { key: 'swot', label: `SWOT Intelligence (${swotCount})`, icon: Grid2X2 },
     { key: 'risks', label: `Risk Register (${risks.length})`, icon: ShieldAlert },
     { key: 'tows', label: `TOWS & Actions (${strategies.length})`, icon: Compass },
     {

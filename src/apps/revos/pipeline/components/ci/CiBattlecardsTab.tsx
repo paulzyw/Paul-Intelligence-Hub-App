@@ -111,26 +111,68 @@ export const CiBattlecardsTab: React.FC<CiBattlecardsTabProps> = ({
   const isBusy = Boolean(busyAction);
   const isStale = activeBattlecard?.staleness_status === 'Requires Update';
 
+  // Normalize canonical CI-P06 keys with graceful fallback to legacy keys
+  const summaryOverview = payload.competitor_overview || payload.executive_summary || '';
+  const ourAdvantages =
+    toStringList(payload.our_competitive_advantages).length > 0
+      ? payload.our_competitive_advantages
+      : payload.where_we_win;
+  const compVulnerabilities =
+    toStringList(payload.competitor_vulnerabilities).length > 0
+      ? payload.competitor_vulnerabilities
+      : payload.competitor_weaknesses;
+  const trapQuestions =
+    toStringList(payload.trap_questions).length > 0
+      ? payload.trap_questions
+      : payload.landmines_to_set;
+  const proofPoints =
+    toStringList(payload.proof_points).length > 0
+      ? payload.proof_points
+      : payload.proof_points_required;
+  const infoGaps =
+    toStringList(payload.information_gaps).length > 0
+      ? payload.information_gaps
+      : payload.unknown_gaps;
+  const compPositioning = payload.competitive_positioning || {};
+  const hasPositioningBreakdown =
+    toStringList(compPositioning.company_level_advantages).length > 0 ||
+    toStringList(compPositioning.solution_level_advantages).length > 0 ||
+    toStringList(compPositioning.combined_advantages).length > 0;
+
   const handleCopyMarkdown = async () => {
     if (!activeCompetitor || !activeBattlecard) return;
     const sections: string[] = [
-      `# Battlecard: ${activeCompetitor.competitor_name} (${activeCompetitor.competitor_type})`,
+      `# ${payload.battlecard_title || `Battlecard: ${activeCompetitor.competitor_name} (${activeCompetitor.competitor_type})`}`,
       payload.executive_summary ? `\n## Executive Summary\n${payload.executive_summary}` : '',
-      payload.competitor_overview ? `\n## Positioning & Overview\n${payload.competitor_overview}` : '',
+      payload.competitor_overview ? `\n## Competitor Overview\n${payload.competitor_overview}` : '',
+      payload.why_customer_considers_them
+        ? `\n## Why Customer Considers Them\n${payload.why_customer_considers_them}`
+        : '',
+      payload.threat_summary ? `\n## Threat Summary\n${payload.threat_summary}` : '',
       costOfInactionText ? `\n## Cost of Inaction Framing\n${costOfInactionText}` : '',
       buildVsBuyText ? `\n## Build vs. Buy Framing\n${buildVsBuyText}` : ''
     ];
     const listMap: Array<[string, unknown[] | undefined]> = [
-      ['Where We Win', payload.where_we_win],
+      ['Our Competitive Advantages (Where We Win)', ourAdvantages],
+      ['Company-Level Advantages', compPositioning.company_level_advantages],
+      ['Solution-Level Advantages', compPositioning.solution_level_advantages],
+      ['Combined Advantages', compPositioning.combined_advantages],
       ['Where We Are Vulnerable', payload.where_we_are_vulnerable],
       ['Key Differentiators', payload.key_differentiators],
       ['Competitor Strengths', payload.competitor_strengths],
-      ['Competitor Weaknesses', payload.competitor_weaknesses],
-      ['Discovery & Trap-Setting Questions', payload.discovery_questions],
-      ['Landmines to Set', payload.landmines_to_set],
+      ['Competitor Vulnerabilities', compVulnerabilities],
+      ['Likely Competitor Arguments', payload.likely_competitor_arguments],
+      ['Recommended Counterarguments', payload.recommended_counterarguments],
+      ['SWOT-Based Responses', payload.swot_based_responses],
+      ['Customer-Facing Messages', payload.customer_facing_messages],
+      ['Discovery Questions', payload.discovery_questions],
+      ['Trap Questions & Landmines', trapQuestions],
       ['Landmines to Defuse', payload.landmines_to_defuse],
-      ['Proof Points Required', payload.proof_points_required],
-      ['Recommended Sales Actions', payload.recommended_sales_actions]
+      ['Proof Points', proofPoints],
+      ['Evidence Requirements', payload.evidence_requirements],
+      ['Validation Requirements', payload.validation_requirements],
+      ['Recommended Sales Actions', payload.recommended_sales_actions],
+      ['Information Gaps', infoGaps]
     ];
     for (const [title, items] of listMap) {
       const clean = toStringList(items);
@@ -299,7 +341,7 @@ export const CiBattlecardsTab: React.FC<CiBattlecardsTabProps> = ({
                 {Array.isArray(activeBattlecard.stale_reasons) &&
                 activeBattlecard.stale_reasons.length > 0
                   ? activeBattlecard.stale_reasons.join('; ')
-                  : 'Upstream competitor profile, evidence, or comparison scores were updated since this battlecard was generated.'}
+                  : 'Upstream profiles, evidence, comparison scores, or Competitive SWOT were updated since this battlecard was generated.'}
               </div>
             </div>
           </div>
@@ -329,31 +371,47 @@ export const CiBattlecardsTab: React.FC<CiBattlecardsTabProps> = ({
               ? 'Generating this battlecard will automatically include Cost-of-Inaction framing.'
               : isBuildInHouse
                 ? 'Generating this battlecard will automatically include Build-vs-Buy framing.'
-                : 'Generate a battlecard grounded in your competitor profile, evidence ledger, and comparison matrix.'}
+                : 'Generate a battlecard grounded in your company/solution profiles, competitor profile, evidence ledger, dual comparison matrix, and Competitive SWOT.'}
           </p>
         </div>
       ) : (
         <div className="space-y-3 print:text-black">
-          {/* Positioning & Executive Summary */}
+          {/* Positioning & Overview */}
           <div className="p-4 rounded-xl bg-bg-primary border border-border space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-secondary tabular-nums">
               <span className="font-semibold text-text-primary uppercase tracking-wide">
-                Positioning &amp; Executive Summary — {activeCompetitor?.competitor_name}
+                {payload.battlecard_title || `Positioning & Overview — ${activeCompetitor?.competitor_name}`}
               </span>
               <span>
                 v{activeBattlecard.version_number ?? 1} ·{' '}
                 {formatCiDate(activeBattlecard.generated_at || activeBattlecard.updated_at)}
               </span>
             </div>
-            {payload.executive_summary && (
-              <p className="text-xs text-text-primary leading-relaxed">
-                {payload.executive_summary}
-              </p>
+            {summaryOverview && (
+              <p className="text-xs text-text-primary leading-relaxed">{summaryOverview}</p>
             )}
-            {payload.competitor_overview && (
-              <p className="text-xs text-text-secondary leading-relaxed">
-                {payload.competitor_overview}
-              </p>
+            {payload.competitor_overview &&
+              payload.executive_summary &&
+              payload.competitor_overview !== payload.executive_summary && (
+                <p className="text-xs text-text-secondary leading-relaxed">
+                  {payload.executive_summary}
+                </p>
+              )}
+            {(payload.why_customer_considers_them || payload.threat_summary) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2 border-t border-border/60 text-xs">
+                {payload.why_customer_considers_them && (
+                  <div>
+                    <span className="font-semibold text-text-primary">Why Customer Considers Them: </span>
+                    <span className="text-text-secondary">{payload.why_customer_considers_them}</span>
+                  </div>
+                )}
+                {payload.threat_summary && (
+                  <div>
+                    <span className="font-semibold text-rose-500">Threat Summary: </span>
+                    <span className="text-text-secondary">{payload.threat_summary}</span>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
@@ -378,26 +436,97 @@ export const CiBattlecardsTab: React.FC<CiBattlecardsTabProps> = ({
             </div>
           )}
 
+          {/* Company-Level vs Solution-Level vs Combined Positioning */}
+          {hasPositioningBreakdown && (
+            <div className="p-4 rounded-xl bg-bg-primary border border-accent/30 space-y-2.5">
+              <h4 className="text-xs font-semibold text-accent uppercase tracking-wide">
+                Competitive Positioning Breakdown
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <BattlecardListBox
+                  title="Company-Level Advantages"
+                  items={compPositioning.company_level_advantages}
+                  tone="positive"
+                />
+                <BattlecardListBox
+                  title="Solution-Level Advantages"
+                  items={compPositioning.solution_level_advantages}
+                  tone="positive"
+                />
+                <BattlecardListBox
+                  title="Combined Advantages"
+                  items={compPositioning.combined_advantages}
+                  tone="positive"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <BattlecardListBox title="Where We Win" items={payload.where_we_win} tone="positive" />
+            <BattlecardListBox
+              title="Our Competitive Advantages (Where We Win)"
+              items={ourAdvantages}
+              tone="positive"
+            />
             <BattlecardListBox
               title="Where We Are Vulnerable"
               items={payload.where_we_are_vulnerable}
               tone="warning"
             />
-            <BattlecardListBox title="Key Differentiators" items={payload.key_differentiators} />
-            <BattlecardListBox title="Competitor Weaknesses" items={payload.competitor_weaknesses} />
+            <BattlecardListBox title="Competitor Strengths" items={payload.competitor_strengths} />
             <BattlecardListBox
-              title="Discovery & Trap-Setting Questions"
+              title="Competitor Vulnerabilities"
+              items={compVulnerabilities}
+            />
+            <BattlecardListBox
+              title="Likely Competitor Arguments"
+              items={payload.likely_competitor_arguments}
+              tone="warning"
+            />
+            <BattlecardListBox
+              title="Recommended Counterarguments"
+              items={payload.recommended_counterarguments}
+              tone="positive"
+            />
+            <BattlecardListBox
+              title="SWOT-Based Responses"
+              items={payload.swot_based_responses}
+            />
+            <BattlecardListBox
+              title="Customer-Facing Messages"
+              items={payload.customer_facing_messages}
+            />
+            <BattlecardListBox title="Key Differentiators" items={payload.key_differentiators} />
+            <BattlecardListBox
+              title="Discovery Questions"
               items={payload.discovery_questions}
             />
-            <BattlecardListBox title="Landmines to Set" items={payload.landmines_to_set} />
+            <BattlecardListBox title="Trap Questions & Landmines" items={trapQuestions} />
             <BattlecardListBox title="Landmines to Defuse" items={payload.landmines_to_defuse} />
             <BattlecardListBox
               title="Recommended Sales Actions"
               items={payload.recommended_sales_actions}
             />
+            <BattlecardListBox
+              title="Information Gaps"
+              items={infoGaps}
+              tone="warning"
+            />
           </div>
+
+          {(toStringList(payload.evidence_requirements).length > 0 ||
+            toStringList(payload.validation_requirements).length > 0) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <BattlecardListBox
+                title="Evidence Requirements"
+                items={payload.evidence_requirements}
+              />
+              <BattlecardListBox
+                title="Validation Requirements"
+                items={payload.validation_requirements}
+              />
+            </div>
+          )}
 
           {Array.isArray(payload.objection_handling) && payload.objection_handling.length > 0 && (
             <div className="p-4 rounded-xl bg-bg-primary border border-border space-y-2">
@@ -423,12 +552,12 @@ export const CiBattlecardsTab: React.FC<CiBattlecardsTabProps> = ({
           )}
 
           {/* Proof Evidence Links */}
-          {(toStringList(payload.proof_points_required).length > 0 || linkedEvidence.length > 0) && (
+          {(toStringList(proofPoints).length > 0 || linkedEvidence.length > 0) && (
             <div className="p-4 rounded-xl bg-bg-primary border border-border space-y-2.5">
               <h4 className="text-xs font-semibold text-text-primary">Proof Points &amp; Evidence Links</h4>
-              {toStringList(payload.proof_points_required).length > 0 && (
+              {toStringList(proofPoints).length > 0 && (
                 <ul className="list-disc list-inside space-y-1 text-xs text-text-secondary">
-                  {toStringList(payload.proof_points_required).map((p, idx) => (
+                  {toStringList(proofPoints).map((p, idx) => (
                     <li key={idx}>{p}</li>
                   ))}
                 </ul>

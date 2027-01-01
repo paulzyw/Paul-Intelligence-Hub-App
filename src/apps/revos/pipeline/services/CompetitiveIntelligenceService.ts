@@ -1,9 +1,12 @@
 import { supabase } from '../../../../lib/supabase';
 import {
   CiApproveArtifactResponse,
+  CiAutofillOurCompanyProfileResponse,
+  CiAutofillOurSolutionProfileResponse,
   CiBattlecardPayload,
   CiComparisonCriterionRecord,
   CiComparisonScoreRecord,
+  CiCompetitiveSwotInput,
   CiCompetitorInput,
   CiDeleteCompetitorResponse,
   CiDeleteEvidenceResponse,
@@ -11,13 +14,20 @@ import {
   CiEvaluateEvidenceResponse,
   CiEvidenceInput,
   CiGenerateBattlecardResponse,
+  CiGenerateCompetitiveSwotResponse,
   CiGenerateWinStrategyResponse,
   CiGetWorkspaceResponse,
+  CiOurCompanyProfileInput,
+  CiOurSolutionProfileInput,
   CiRefreshStaleBattlecardsResponse,
+  CiResolveDiscoveryAmbiguityResponse,
   CiReviewStatus,
   CiSaveComparisonResponse,
+  CiSaveCompetitiveSwotResponse,
   CiSaveCompetitorResponse,
   CiSaveEvidenceResponse,
+  CiSaveOurCompanyProfileResponse,
+  CiSaveOurSolutionProfileResponse,
   CiScoreComparisonResponse,
   CiSyncPaIntegrationResponse,
   CiSynthesizeProfileResponse,
@@ -45,7 +55,14 @@ export type CiActionName =
   | 'ci-generate-battlecard'
   | 'ci-refresh-stale-battlecards'
   | 'ci-generate-win-strategy'
-  | 'ci-sync-pa-integration';
+  | 'ci-sync-pa-integration'
+  | 'ci-save-our-company-profile'
+  | 'ci-autofill-our-company-profile'
+  | 'ci-save-our-solution-profile'
+  | 'ci-autofill-our-solution-profile'
+  | 'ci-generate-competitive-swot'
+  | 'ci-save-competitive-swot'
+  | 'ci-resolve-discovery-ambiguity';
 
 export interface CiServiceError extends Error {
   code?: string;
@@ -54,12 +71,22 @@ export interface CiServiceError extends Error {
 }
 
 export interface CiApproveArtifactParams {
-  artifact_type: 'competitor' | 'battlecard' | 'win_strategy' | 'score';
+  artifact_type:
+    | 'competitor'
+    | 'battlecard'
+    | 'win_strategy'
+    | 'score'
+    | 'our_company'
+    | 'our_solution'
+    | 'competitive_swot';
   artifact_id?: string | null;
   review_status?: Extract<CiReviewStatus, 'User Reviewed' | 'User Approved'>;
   clear_stale?: boolean;
+  accept_draft?: boolean;
+  discard_draft?: boolean;
   user_edits?: Record<string, unknown>;
   battlecard_payload?: CiBattlecardPayload;
+  win_strategy_payload?: Record<string, unknown>;
 }
 
 export interface CiSaveComparisonParams {
@@ -386,6 +413,102 @@ export class CompetitiveIntelligenceService {
       'ci-sync-pa-integration',
       'edit',
       { sync_actions_to_pipeline: Boolean(syncActionsToPipeline) }
+    );
+  }
+
+  public static async saveOurCompanyProfile(
+    pipelineId: string,
+    profile: CiOurCompanyProfileInput
+  ): Promise<CiSaveOurCompanyProfileResponse> {
+    return this.invokeCiAction<CiSaveOurCompanyProfileResponse>(
+      pipelineId,
+      'ci-save-our-company-profile',
+      'edit',
+      { our_company_profile: profile }
+    );
+  }
+
+  public static async autofillOurCompanyProfile(
+    pipelineId: string,
+    profile: CiOurCompanyProfileInput,
+    overwriteApproved = false
+  ): Promise<CiAutofillOurCompanyProfileResponse> {
+    return this.invokeCiAction<CiAutofillOurCompanyProfileResponse>(
+      pipelineId,
+      'ci-autofill-our-company-profile',
+      'edit',
+      {
+        our_company_profile: profile,
+        overwrite_approved: Boolean(overwriteApproved)
+      }
+    );
+  }
+
+  public static async saveOurSolutionProfile(
+    pipelineId: string,
+    profile: CiOurSolutionProfileInput
+  ): Promise<CiSaveOurSolutionProfileResponse> {
+    return this.invokeCiAction<CiSaveOurSolutionProfileResponse>(
+      pipelineId,
+      'ci-save-our-solution-profile',
+      'edit',
+      { our_solution_profile: profile }
+    );
+  }
+
+  public static async autofillOurSolutionProfile(
+    pipelineId: string,
+    profile: CiOurSolutionProfileInput,
+    overwriteApproved = false
+  ): Promise<CiAutofillOurSolutionProfileResponse> {
+    return this.invokeCiAction<CiAutofillOurSolutionProfileResponse>(
+      pipelineId,
+      'ci-autofill-our-solution-profile',
+      'edit',
+      {
+        our_solution_profile: profile,
+        overwrite_approved: Boolean(overwriteApproved)
+      }
+    );
+  }
+
+  public static async generateCompetitiveSwot(
+    pipelineId: string,
+    overwriteApproved = false
+  ): Promise<CiGenerateCompetitiveSwotResponse> {
+    return this.invokeCiAction<CiGenerateCompetitiveSwotResponse>(
+      pipelineId,
+      'ci-generate-competitive-swot',
+      'edit',
+      { overwrite_approved: Boolean(overwriteApproved) }
+    );
+  }
+
+  public static async saveCompetitiveSwot(
+    pipelineId: string,
+    competitiveSwot: CiCompetitiveSwotInput
+  ): Promise<CiSaveCompetitiveSwotResponse> {
+    return this.invokeCiAction<CiSaveCompetitiveSwotResponse>(
+      pipelineId,
+      'ci-save-competitive-swot',
+      'edit',
+      { competitive_swot: competitiveSwot }
+    );
+  }
+
+  public static async resolveDiscoveryAmbiguity(
+    pipelineId: string,
+    candidateName: string,
+    resolution: 'confirm_competitor' | 'exclude_own_entity'
+  ): Promise<CiResolveDiscoveryAmbiguityResponse> {
+    return this.invokeCiAction<CiResolveDiscoveryAmbiguityResponse>(
+      pipelineId,
+      'ci-resolve-discovery-ambiguity',
+      'edit',
+      {
+        candidate_name: candidateName,
+        resolution
+      }
     );
   }
 }
