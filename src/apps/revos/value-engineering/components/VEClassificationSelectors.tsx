@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Search, X } from 'lucide-react';
 import type {
   VEBusinessSector,
@@ -24,14 +24,28 @@ export const CustomerSegmentSelector: React.FC<CustomerSegmentSelectorProps> = (
   disabled = false
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedSectorId, setSelectedSectorId] = useState<string>(() => {
+  const primarySectorId = useMemo(() => {
     for (const sector of sectors) {
       if (sector.segments.some((s) => s.id === primarySegmentId)) {
         return sector.id;
       }
     }
-    return sectors[0]?.id || '';
-  });
+    return '';
+  }, [sectors, primarySegmentId]);
+
+  const [selectedSectorId, setSelectedSectorId] = useState<string>(
+    () => primarySectorId || sectors[0]?.id || ''
+  );
+
+  const prevPrimaryRef = useRef<string>(primarySegmentId);
+  useEffect(() => {
+    if (prevPrimaryRef.current !== primarySegmentId) {
+      prevPrimaryRef.current = primarySegmentId;
+      if (primarySectorId) {
+        setSelectedSectorId(primarySectorId);
+      }
+    }
+  }, [primarySegmentId, primarySectorId]);
 
   const flatSegments = useMemo(
     () =>
@@ -66,6 +80,17 @@ export const CustomerSegmentSelector: React.FC<CustomerSegmentSelectorProps> = (
     [sectors, selectedSectorId]
   );
 
+  const selectPrimarySegment = (segId: string, sectorId?: string) => {
+    if (disabled) return;
+    onChangePrimary(segId);
+    if (sectorId) {
+      setSelectedSectorId(sectorId);
+    }
+    if (secondarySegmentIds.includes(segId)) {
+      onChangeSecondary(secondarySegmentIds.filter((x) => x !== segId));
+    }
+  };
+
   const toggleSecondarySegment = (segId: string) => {
     if (disabled || segId === primarySegmentId) return;
     if (secondarySegmentIds.includes(segId)) {
@@ -88,7 +113,7 @@ export const CustomerSegmentSelector: React.FC<CustomerSegmentSelectorProps> = (
             </span>
           </p>
           <p className="text-[11px] text-text-secondary">
-            Represents the customer&apos;s operating business segment (distinct from your solution category).
+            Browse a Business Sector (Level 1) on the left, then select a Customer Business Segment (Level 2) on the right as Primary. The Business Sector is automatically derived from your Primary Segment.
           </p>
         </div>
         <button
@@ -137,13 +162,7 @@ export const CustomerSegmentSelector: React.FC<CustomerSegmentSelectorProps> = (
                   key={segment.id}
                   type="button"
                   disabled={disabled}
-                  onClick={() => {
-                    onChangePrimary(segment.id);
-                    setSelectedSectorId(sectorId);
-                    if (secondarySegmentIds.includes(segment.id)) {
-                      onChangeSecondary(secondarySegmentIds.filter((x) => x !== segment.id));
-                    }
-                  }}
+                  onClick={() => selectPrimarySegment(segment.id, sectorId)}
                   className={`w-full text-left px-3.5 py-2.5 transition-colors flex items-start justify-between gap-3 cursor-pointer ${
                     isPrimary ? 'bg-accent/10' : 'hover:bg-bg-surface'
                   }`}
@@ -159,10 +178,14 @@ export const CustomerSegmentSelector: React.FC<CustomerSegmentSelectorProps> = (
                       {segment.description}
                     </div>
                   </div>
-                  {isPrimary && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-accent shrink-0 mt-0.5">
-                      <Check className="h-3.5 w-3.5" />
+                  {isPrimary ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-accent bg-accent/15 text-[10px] font-bold text-accent shrink-0 mt-0.5 whitespace-nowrap">
+                      <Check className="h-3 w-3" />
                       Primary
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center px-2 py-1 rounded-md border border-border bg-bg-surface text-[10px] font-semibold text-text-secondary shrink-0 mt-0.5 whitespace-nowrap">
+                      Set Primary
                     </span>
                   )}
                 </button>
@@ -172,76 +195,115 @@ export const CustomerSegmentSelector: React.FC<CustomerSegmentSelectorProps> = (
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-5 max-h-64 overflow-y-auto custom-scrollbar-vertical rounded-xl border border-border divide-y divide-border bg-bg-primary/40">
-            {sectors.map((sector) => {
-              const active = activeSector?.id === sector.id;
-              return (
-                <button
-                  key={sector.id}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => setSelectedSectorId(sector.id)}
-                  className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-                    active
-                      ? 'bg-accent/10 text-text-primary font-semibold'
-                      : 'text-text-secondary hover:bg-bg-surface hover:text-text-primary'
-                  }`}
-                >
-                  <span className="truncate">{sector.name}</span>
-                  <span className="text-[10px] font-mono tabular-nums opacity-75 shrink-0">
-                    {sector.segments.length}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="md:col-span-7 max-h-64 overflow-y-auto custom-scrollbar-vertical rounded-xl border border-border divide-y divide-border bg-bg-primary/40">
-            {activeSector?.segments.map((segment) => {
-              const isPrimary = primarySegmentId === segment.id;
-              const isSecondary = secondarySegmentIds.includes(segment.id);
-              return (
-                <div
-                  key={segment.id}
-                  className={`px-3.5 py-2.5 flex items-start justify-between gap-3 ${
-                    isPrimary ? 'bg-accent/10' : 'hover:bg-bg-surface/80'
-                  }`}
-                >
+          <div className="md:col-span-5 space-y-1.5">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-text-secondary">
+                1. Business Sector (Auto-Derived)
+              </span>
+              <span className="text-[10px] font-mono text-text-secondary tabular-nums">
+                {sectors.length}
+              </span>
+            </div>
+            <div className="max-h-64 overflow-y-auto custom-scrollbar-vertical rounded-xl border border-border divide-y divide-border bg-bg-primary/40">
+              {sectors.map((sector) => {
+                const active = activeSector?.id === sector.id;
+                const holdsPrimary = primarySectorId === sector.id;
+                return (
                   <button
+                    key={sector.id}
                     type="button"
                     disabled={disabled}
-                    onClick={() => {
-                      onChangePrimary(segment.id);
-                      if (isSecondary) {
-                        onChangeSecondary(secondarySegmentIds.filter((x) => x !== segment.id));
-                      }
-                    }}
-                    className="text-left flex-1 min-w-0 cursor-pointer"
-                  >
-                    <div className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
-                      <span>{segment.name}</span>
-                      {isPrimary && <Check className="h-3.5 w-3.5 text-accent shrink-0" />}
-                    </div>
-                    <p className="text-[11px] text-text-secondary mt-0.5 line-clamp-2">
-                      {segment.description}
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={disabled || isPrimary}
-                    onClick={() => toggleSecondarySegment(segment.id)}
-                    className={`px-2 py-1 rounded-md border text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
-                      isSecondary
-                        ? 'border-accent bg-accent/15 text-accent'
-                        : 'border-border bg-bg-surface text-text-secondary hover:text-text-primary'
+                    onClick={() => setSelectedSectorId(sector.id)}
+                    className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                      active
+                        ? 'bg-accent/10 text-text-primary font-semibold'
+                        : 'text-text-secondary hover:bg-bg-surface hover:text-text-primary'
                     }`}
-                    title="Add or remove as secondary business segment"
                   >
-                    {isSecondary ? 'Secondary ✓' : '+ Secondary'}
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      {holdsPrimary && (
+                        <Check
+                          className="h-3 w-3 text-accent shrink-0"
+                          aria-label="Contains selected Primary Business Segment"
+                        />
+                      )}
+                      <span className="truncate">{sector.name}</span>
+                    </span>
+                    <span className="text-[10px] font-mono tabular-nums opacity-75 shrink-0">
+                      {sector.segments.length}
+                    </span>
                   </button>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="md:col-span-7 space-y-1.5">
+            <div className="flex items-center justify-between px-1 gap-2">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-text-secondary truncate">
+                2. Business Segment (Select Primary)
+              </span>
+              <span className="text-[10px] font-mono text-text-secondary tabular-nums shrink-0">
+                {activeSector?.segments.length ?? 0}
+              </span>
+            </div>
+            <div className="max-h-64 overflow-y-auto custom-scrollbar-vertical rounded-xl border border-border divide-y divide-border bg-bg-primary/40">
+              {activeSector?.segments.map((segment) => {
+                const isPrimary = primarySegmentId === segment.id;
+                const isSecondary = secondarySegmentIds.includes(segment.id);
+                return (
+                  <div
+                    key={segment.id}
+                    className={`px-3.5 py-2.5 flex items-start justify-between gap-3 ${
+                      isPrimary ? 'bg-accent/10' : 'hover:bg-bg-surface/80'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => selectPrimarySegment(segment.id)}
+                      className="text-left flex-1 min-w-0 cursor-pointer"
+                    >
+                      <div className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
+                        <span>{segment.name}</span>
+                        {isPrimary && <Check className="h-3.5 w-3.5 text-accent shrink-0" />}
+                      </div>
+                      <p className="text-[11px] text-text-secondary mt-0.5 line-clamp-2">
+                        {segment.description}
+                      </p>
+                    </button>
+                    <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => selectPrimarySegment(segment.id)}
+                        className={`px-2 py-1 rounded-md border text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 transition-colors ${
+                          isPrimary
+                            ? 'border-accent bg-accent/15 text-accent'
+                            : 'border-border bg-bg-surface text-text-secondary hover:text-accent hover:border-accent/50'
+                        }`}
+                        title="Select as Primary Business Segment"
+                      >
+                        {isPrimary ? 'Primary ✓' : 'Set Primary'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled || isPrimary}
+                        onClick={() => toggleSecondarySegment(segment.id)}
+                        className={`px-2 py-1 rounded-md border text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 transition-colors ${
+                          isSecondary
+                            ? 'border-accent bg-accent/15 text-accent'
+                            : 'border-border bg-bg-surface text-text-secondary hover:text-text-primary'
+                        }`}
+                        title="Add or remove as secondary business segment"
+                      >
+                        {isSecondary ? 'Secondary ✓' : '+ Secondary'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -423,14 +485,28 @@ export const SolutionCategorySelector: React.FC<SolutionCategorySelectorProps> =
   disabled = false
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedDomainId, setSelectedDomainId] = useState<string>(() => {
+  const primaryDomainId = useMemo(() => {
     for (const domain of domains) {
       if (domain.categories.some((c) => c.id === primaryCategoryId)) {
         return domain.id;
       }
     }
-    return domains[0]?.id || '';
-  });
+    return '';
+  }, [domains, primaryCategoryId]);
+
+  const [selectedDomainId, setSelectedDomainId] = useState<string>(
+    () => primaryDomainId || domains[0]?.id || ''
+  );
+
+  const prevPrimaryRef = useRef<string>(primaryCategoryId);
+  useEffect(() => {
+    if (prevPrimaryRef.current !== primaryCategoryId) {
+      prevPrimaryRef.current = primaryCategoryId;
+      if (primaryDomainId) {
+        setSelectedDomainId(primaryDomainId);
+      }
+    }
+  }, [primaryCategoryId, primaryDomainId]);
 
   const flatCategories = useMemo(
     () =>
@@ -465,6 +541,17 @@ export const SolutionCategorySelector: React.FC<SolutionCategorySelectorProps> =
     [domains, selectedDomainId]
   );
 
+  const selectPrimaryCategory = (catId: string, domainId?: string) => {
+    if (disabled) return;
+    onChangePrimary(catId);
+    if (domainId) {
+      setSelectedDomainId(domainId);
+    }
+    if (secondaryCategoryIds.includes(catId)) {
+      onChangeSecondary(secondaryCategoryIds.filter((x) => x !== catId));
+    }
+  };
+
   const toggleSecondaryCategory = (catId: string) => {
     if (disabled || catId === primaryCategoryId) return;
     if (secondaryCategoryIds.includes(catId)) {
@@ -487,7 +574,7 @@ export const SolutionCategorySelector: React.FC<SolutionCategorySelectorProps> =
             </span>
           </p>
           <p className="text-[11px] text-text-secondary">
-            Identifies general solution domain intelligence (distinct from the customer&apos;s specific proposed product).
+            Browse a Solution Domain (Level 1) on the left, then select a Solution Category (Level 2) on the right as Primary. The Solution Domain is automatically derived from your Primary Solution Category.
           </p>
         </div>
         <button
@@ -536,13 +623,7 @@ export const SolutionCategorySelector: React.FC<SolutionCategorySelectorProps> =
                   key={category.id}
                   type="button"
                   disabled={disabled}
-                  onClick={() => {
-                    onChangePrimary(category.id);
-                    setSelectedDomainId(domainId);
-                    if (secondaryCategoryIds.includes(category.id)) {
-                      onChangeSecondary(secondaryCategoryIds.filter((x) => x !== category.id));
-                    }
-                  }}
+                  onClick={() => selectPrimaryCategory(category.id, domainId)}
                   className={`w-full text-left px-3.5 py-2.5 transition-colors flex items-start justify-between gap-3 cursor-pointer ${
                     isPrimary ? 'bg-accent/10' : 'hover:bg-bg-surface'
                   }`}
@@ -558,10 +639,14 @@ export const SolutionCategorySelector: React.FC<SolutionCategorySelectorProps> =
                       {category.description}
                     </div>
                   </div>
-                  {isPrimary && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-accent shrink-0 mt-0.5">
-                      <Check className="h-3.5 w-3.5" />
+                  {isPrimary ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-accent bg-accent/15 text-[10px] font-bold text-accent shrink-0 mt-0.5 whitespace-nowrap">
+                      <Check className="h-3 w-3" />
                       Primary
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center px-2 py-1 rounded-md border border-border bg-bg-surface text-[10px] font-semibold text-text-secondary shrink-0 mt-0.5 whitespace-nowrap">
+                      Set Primary
                     </span>
                   )}
                 </button>
@@ -571,76 +656,115 @@ export const SolutionCategorySelector: React.FC<SolutionCategorySelectorProps> =
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-5 max-h-64 overflow-y-auto custom-scrollbar-vertical rounded-xl border border-border divide-y divide-border bg-bg-primary/40">
-            {domains.map((domain) => {
-              const active = activeDomain?.id === domain.id;
-              return (
-                <button
-                  key={domain.id}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => setSelectedDomainId(domain.id)}
-                  className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-                    active
-                      ? 'bg-accent/10 text-text-primary font-semibold'
-                      : 'text-text-secondary hover:bg-bg-surface hover:text-text-primary'
-                  }`}
-                >
-                  <span className="truncate">{domain.name}</span>
-                  <span className="text-[10px] font-mono tabular-nums opacity-75 shrink-0">
-                    {domain.categories.length}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="md:col-span-7 max-h-64 overflow-y-auto custom-scrollbar-vertical rounded-xl border border-border divide-y divide-border bg-bg-primary/40">
-            {activeDomain?.categories.map((category) => {
-              const isPrimary = primaryCategoryId === category.id;
-              const isSecondary = secondaryCategoryIds.includes(category.id);
-              return (
-                <div
-                  key={category.id}
-                  className={`px-3.5 py-2.5 flex items-start justify-between gap-3 ${
-                    isPrimary ? 'bg-accent/10' : 'hover:bg-bg-surface/80'
-                  }`}
-                >
+          <div className="md:col-span-5 space-y-1.5">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-text-secondary">
+                1. Solution Domain (Auto-Derived)
+              </span>
+              <span className="text-[10px] font-mono text-text-secondary tabular-nums">
+                {domains.length}
+              </span>
+            </div>
+            <div className="max-h-64 overflow-y-auto custom-scrollbar-vertical rounded-xl border border-border divide-y divide-border bg-bg-primary/40">
+              {domains.map((domain) => {
+                const active = activeDomain?.id === domain.id;
+                const holdsPrimary = primaryDomainId === domain.id;
+                return (
                   <button
+                    key={domain.id}
                     type="button"
                     disabled={disabled}
-                    onClick={() => {
-                      onChangePrimary(category.id);
-                      if (isSecondary) {
-                        onChangeSecondary(secondaryCategoryIds.filter((x) => x !== category.id));
-                      }
-                    }}
-                    className="text-left flex-1 min-w-0 cursor-pointer"
-                  >
-                    <div className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
-                      <span>{category.name}</span>
-                      {isPrimary && <Check className="h-3.5 w-3.5 text-accent shrink-0" />}
-                    </div>
-                    <p className="text-[11px] text-text-secondary mt-0.5 line-clamp-2">
-                      {category.description}
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={disabled || isPrimary}
-                    onClick={() => toggleSecondaryCategory(category.id)}
-                    className={`px-2 py-1 rounded-md border text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
-                      isSecondary
-                        ? 'border-accent bg-accent/15 text-accent'
-                        : 'border-border bg-bg-surface text-text-secondary hover:text-text-primary'
+                    onClick={() => setSelectedDomainId(domain.id)}
+                    className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                      active
+                        ? 'bg-accent/10 text-text-primary font-semibold'
+                        : 'text-text-secondary hover:bg-bg-surface hover:text-text-primary'
                     }`}
-                    title="Add or remove as secondary solution category"
                   >
-                    {isSecondary ? 'Secondary ✓' : '+ Secondary'}
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      {holdsPrimary && (
+                        <Check
+                          className="h-3 w-3 text-accent shrink-0"
+                          aria-label="Contains selected Primary Solution Category"
+                        />
+                      )}
+                      <span className="truncate">{domain.name}</span>
+                    </span>
+                    <span className="text-[10px] font-mono tabular-nums opacity-75 shrink-0">
+                      {domain.categories.length}
+                    </span>
                   </button>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="md:col-span-7 space-y-1.5">
+            <div className="flex items-center justify-between px-1 gap-2">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-text-secondary truncate">
+                2. Solution Category (Select Primary)
+              </span>
+              <span className="text-[10px] font-mono text-text-secondary tabular-nums shrink-0">
+                {activeDomain?.categories.length ?? 0}
+              </span>
+            </div>
+            <div className="max-h-64 overflow-y-auto custom-scrollbar-vertical rounded-xl border border-border divide-y divide-border bg-bg-primary/40">
+              {activeDomain?.categories.map((category) => {
+                const isPrimary = primaryCategoryId === category.id;
+                const isSecondary = secondaryCategoryIds.includes(category.id);
+                return (
+                  <div
+                    key={category.id}
+                    className={`px-3.5 py-2.5 flex items-start justify-between gap-3 ${
+                      isPrimary ? 'bg-accent/10' : 'hover:bg-bg-surface/80'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => selectPrimaryCategory(category.id)}
+                      className="text-left flex-1 min-w-0 cursor-pointer"
+                    >
+                      <div className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
+                        <span>{category.name}</span>
+                        {isPrimary && <Check className="h-3.5 w-3.5 text-accent shrink-0" />}
+                      </div>
+                      <p className="text-[11px] text-text-secondary mt-0.5 line-clamp-2">
+                        {category.description}
+                      </p>
+                    </button>
+                    <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => selectPrimaryCategory(category.id)}
+                        className={`px-2 py-1 rounded-md border text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 transition-colors ${
+                          isPrimary
+                            ? 'border-accent bg-accent/15 text-accent'
+                            : 'border-border bg-bg-surface text-text-secondary hover:text-accent hover:border-accent/50'
+                        }`}
+                        title="Select as Primary Solution Category"
+                      >
+                        {isPrimary ? 'Primary ✓' : 'Set Primary'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled || isPrimary}
+                        onClick={() => toggleSecondaryCategory(category.id)}
+                        className={`px-2 py-1 rounded-md border text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 transition-colors ${
+                          isSecondary
+                            ? 'border-accent bg-accent/15 text-accent'
+                            : 'border-border bg-bg-surface text-text-secondary hover:text-text-primary'
+                        }`}
+                        title="Add or remove as secondary solution category"
+                      >
+                        {isSecondary ? 'Secondary ✓' : '+ Secondary'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

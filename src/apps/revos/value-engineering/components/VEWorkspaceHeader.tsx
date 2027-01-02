@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Archive,
   ArchiveRestore,
-  ArrowLeft,
   BookOpen,
   Calculator,
   Download,
@@ -11,7 +10,8 @@ import {
   Plus,
   RefreshCw,
   Share2,
-  Upload
+  Upload,
+  X
 } from 'lucide-react';
 import type { VEAppViewMode, VEProjectRecord, VEQuotaStatus } from '../types';
 import type { RevOSVisibilityScope } from '../../utils/visibilityScope';
@@ -78,18 +78,7 @@ export const VEWorkspaceHeader: React.FC<VEWorkspaceHeaderProps> = ({
             </span>
           </div>
 
-          {activeProject ? (
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <button
-                type="button"
-                onClick={onExitProject}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-secondary hover:text-text-primary transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>VE Projects</span>
-              </button>
-            </div>
-          ) : (
+          {!activeProject && (
             <>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-text-primary">
                 Value Engineering
@@ -227,10 +216,19 @@ export const VEWorkspaceHeader: React.FC<VEWorkspaceHeaderProps> = ({
       </div>
 
       {activeProject && (
-        <div className="w-full">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-text-primary break-words">
+        <div className="w-full flex items-center justify-between gap-4">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-text-primary break-words min-w-0">
             {activeProject.project_name}
           </h1>
+          <button
+            type="button"
+            onClick={onExitProject}
+            title="Close project workspace"
+            aria-label="Close project workspace"
+            className="p-2 rounded-xl border border-border bg-bg-surface text-text-secondary hover:text-text-primary hover:border-accent/40 hover:bg-bg-primary transition-colors shrink-0 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 

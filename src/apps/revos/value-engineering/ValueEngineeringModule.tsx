@@ -158,6 +158,7 @@ export const ValueEngineeringModule: React.FC = () => {
 
   // Workspace UI & Portfolio State
   const [viewMode, setViewMode] = useState<VEAppViewMode>('dashboard');
+  const [returnViewMode, setReturnViewMode] = useState<'dashboard' | 'projects'>('dashboard');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [includeTrashed, setIncludeTrashed] = useState(false);
   const [projects, setProjects] = useState<VEProjectRecord[]>([]);
@@ -198,6 +199,7 @@ export const ValueEngineeringModule: React.FC = () => {
     setQuotaStatus(null);
     setActiveProjectDetail(null);
     setViewMode('dashboard');
+    setReturnViewMode('dashboard');
     setActiveSection('overview');
     setCreateWizardOpen(false);
     setExportModalOpen(false);
@@ -373,6 +375,9 @@ export const ValueEngineeringModule: React.FC = () => {
         expectedUserId: authorizedUserId,
         organizationId: org?.id ?? null
       });
+      if (viewMode === 'dashboard' || viewMode === 'projects') {
+        setReturnViewMode(viewMode);
+      }
       setActiveProjectDetail(detail);
       setActiveSection(initialSection);
       setViewMode('workspace');
@@ -508,6 +513,9 @@ export const ValueEngineeringModule: React.FC = () => {
 
   const handleCreatedProject = async (detail: VEProjectDetailPayload) => {
     setCreateWizardOpen(false);
+    if (viewMode === 'dashboard' || viewMode === 'projects') {
+      setReturnViewMode(viewMode);
+    }
     setActiveProjectDetail(detail);
     setActiveSection('overview');
     setViewMode('workspace');
@@ -606,13 +614,16 @@ export const ValueEngineeringModule: React.FC = () => {
         isEnterpriseOrg={org?.org_type === 'Enterprise'}
         viewMode={activeProjectDetail ? 'workspace' : viewMode}
         onChangeViewMode={(next) => {
+          if (next === 'dashboard' || next === 'projects') {
+            setReturnViewMode(next);
+          }
           setActiveProjectDetail(null);
           setViewMode(next);
         }}
         activeProject={activeProjectDetail?.project ?? null}
         onExitProject={() => {
           setActiveProjectDetail(null);
-          setViewMode('projects');
+          setViewMode(returnViewMode);
           loadPortfolio();
         }}
         quotaStatus={quotaStatus}

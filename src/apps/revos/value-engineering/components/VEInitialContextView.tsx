@@ -123,11 +123,20 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
   const [rebuildingSnapshot, setRebuildingSnapshot] = useState(false);
   const [runningAi, setRunningAi] = useState(false);
   const [updatingStep, setUpdatingStep] = useState(false);
+  const [resolvingFlagId, setResolvingFlagId] = useState<string | null>(null);
+  const [resolvingAllFlags, setResolvingAllFlags] = useState(false);
+
+  const linkedOppValue =
+    project.primary_opportunity_id &&
+    (project.primary_opportunity_source === 'opportunities' ||
+      project.primary_opportunity_source === 'pipeline_opportunities')
+      ? `${project.primary_opportunity_source}:${project.primary_opportunity_id}`
+      : '';
 
   // Opportunity linking (strictly sourced from Pipeline Canvas, deduplicated 1:1)
   const [linkableOpps, setLinkableOpps] = useState<PipelineCanvasLinkOption[]>([]);
   const [loadingOpps, setLoadingOpps] = useState(false);
-  const [selectedOppToLink, setSelectedOppToLink] = useState('');
+  const [selectedOppToLink, setSelectedOppToLink] = useState(linkedOppValue);
   const [linkingOpp, setLinkingOpp] = useState(false);
 
   const step1 = (detail.workflow_steps || []).find((s) => s.step_number === 1);
@@ -146,7 +155,8 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
     setSolutionCategoryId(project.primary_solution_category_id || 'not_yet_determined');
     setSecondarySolutionCategoryIds(project.secondary_solution_category_ids || []);
     setAnalysisHorizonYears(String(currentAnnualHorizon));
-  }, [project, currentAnnualHorizon]);
+    setSelectedOppToLink(linkedOppValue);
+  }, [project, currentAnnualHorizon, linkedOppValue]);
 
   useEffect(() => {
     let active = true;
@@ -441,7 +451,7 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
         },
         { organizationId }
       );
-      setSelectedOppToLink('');
+      setSelectedOppToLink(`${src}:${id}`);
       await onRefreshProject();
       onNotice('Linked RevOS opportunity context and recorded a new snapshot.');
     } catch (err: any) {
@@ -482,6 +492,61 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
       onError(err?.message || 'Failed to update Step 1 status.');
     } finally {
       setUpdatingStep(false);
+    }
+  };
+
+  const handleResolveImpactFlag = async (flagId: string, status: 'resolved' | 'dismissed') => {
+    setResolvingFlagId(flagId);
+    try {
+      await valueEngineeringService.resolveImpactFlag(
+        {
+          ve_project_id: project.id,
+          flag_id: flagId,
+          flag_status: status
+        },
+        { organizationId }
+      );
+      await onRefreshProject();
+      onNotice(status === 'resolved' ? 'Impact flag marked as resolved.' : 'Impact flag dismissed.');
+    } catch (err: any) {
+      onError(err?.message || `Failed to mark impact flag as ${status}.`);
+    } finally {
+      setResolvingFlagId(null);
+    }
+  };
+
+  const handleResolveAllImpactFlags = async () => {
+    if (open_impact_flags.length === 0) return;
+    setResolvingAllFlags(true);
+    try {
+      const results = await Promise.allSettled(
+        open_impact_flags.map((flag) =>
+          valueEngineeringService.resolveImpactFlag(
+            {
+              ve_project_id: project.id,
+              flag_id: flag.id,
+              flag_status: 'resolved'
+            },
+            { organizationId }
+          )
+        )
+      );
+      const failedCount = results.filter((r) => r.status === 'rejected').length;
+      const succeededCount = results.length - failedCount;
+      await onRefreshProject();
+      if (failedCount > 0) {
+        onError(
+          `Resolved ${succeededCount} flag${succeededCount === 1 ? '' : 's'}, but ${failedCount} failed to update.`
+        );
+      } else {
+        onNotice(
+          `Resolved all ${succeededCount} open impact flag${succeededCount === 1 ? '' : 's'}.`
+        );
+      }
+    } catch (err: any) {
+      onError(err?.message || 'Failed to resolve impact flags.');
+    } finally {
+      setResolvingAllFlags(false);
     }
   };
 
@@ -562,20 +627,68 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
       </section>
 
       {open_impact_flags.length > 0 && (
-        <section className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>Open Downstream Impact Flags ({open_impact_flags.length})</span>
+        <section className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>Open Downstream Impact Flags ({open_impact_flags.length})</span>
+            </div>
+            {open_impact_flags.length > 1 && (
+              <button
+                type="button"
+                disabled={resolvingAllFlags || Boolean(resolvingFlagId)}
+                onClick={handleResolveAllImpactFlags}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-black text-[11px] font-bold hover:opacity-90 disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {resolvingAllFlags ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3 w-3" />
+                )}
+                <span>{resolvingAllFlags ? 'Resolving...' : 'Resolve All'}</span>
+              </button>
+            )}
           </div>
-          <ul className="space-y-1 text-xs text-amber-800 dark:text-amber-200 list-disc pl-5">
-            {open_impact_flags.map((flag) => (
-              <li key={flag.id}>
-                {flag.change_summary}{' '}
-                <span className="font-mono text-[11px] opacity-80">
-                  ({formatVEDateTime(flag.created_at)})
-                </span>
-              </li>
-            ))}
+          <ul className="space-y-2 text-xs text-amber-800 dark:text-amber-200">
+            {open_impact_flags.map((flag) => {
+              const busy = resolvingFlagId === flag.id || resolvingAllFlags;
+              return (
+                <li
+                  key={flag.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-amber-500/20 first:pt-0 first:border-t-0"
+                >
+                  <div className="min-w-0 leading-relaxed">
+                    <span>{flag.change_summary}</span>{' '}
+                    <span className="font-mono text-[11px] opacity-80 whitespace-nowrap">
+                      ({formatVEDateTime(flag.created_at)})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busy || Boolean(resolvingFlagId)}
+                      onClick={() => handleResolveImpactFlag(flag.id, 'resolved')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-600/40 dark:border-amber-400/40 bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-semibold text-amber-900 dark:text-amber-200 disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      {resolvingFlagId === flag.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="h-3 w-3" />
+                      )}
+                      <span>Resolve</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || Boolean(resolvingFlagId)}
+                      onClick={() => handleResolveImpactFlag(flag.id, 'dismissed')}
+                      className="px-2.5 py-1 rounded-lg border border-amber-600/30 dark:border-amber-400/30 bg-bg-surface/60 hover:bg-bg-surface text-[11px] font-medium text-amber-900 dark:text-amber-200 disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
@@ -743,11 +856,23 @@ export const VEInitialContextView: React.FC<VEInitialContextViewProps> = ({
                           ? 'No opportunities found in Pipeline Canvas'
                           : 'Select Pipeline Canvas opportunity to link or refresh context...'}
                     </option>
-                    {linkableOpps.map((opp) => (
-                      <option key={`${opp.source}:${opp.id}`} value={`${opp.source}:${opp.id}`}>
-                        {opp.customer_name} — {opp.opportunity_name} ({opp.canvas_column})
-                      </option>
-                    ))}
+                    {linkedOppValue &&
+                      !linkableOpps.some((opp) => `${opp.source}:${opp.id}` === linkedOppValue) && (
+                        <option value={linkedOppValue}>
+                          {`✓ ${
+                            oppCtx?.customer_name ? `${String(oppCtx.customer_name)} — ` : ''
+                          }${String(oppCtx?.opportunity_name || project.primary_opportunity_id)}`}
+                        </option>
+                      )}
+                    {linkableOpps.map((opp) => {
+                      const optionValue = `${opp.source}:${opp.id}`;
+                      const isLinked = optionValue === linkedOppValue;
+                      return (
+                        <option key={optionValue} value={optionValue}>
+                          {`${isLinked ? '✓ ' : ''}${opp.customer_name} — ${opp.opportunity_name} (${opp.canvas_column})`}
+                        </option>
+                      );
+                    })}
                   </select>
                   <button
                     type="button"
